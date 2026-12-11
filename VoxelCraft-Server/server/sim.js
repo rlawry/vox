@@ -82,7 +82,7 @@ class ServerWorld {
 
   isSolidAt(x, y, z) {
     const id = this.getBlock(x, y, z);
-    return id !== 0 && id !== WATER_ID && id !== TORCH_ID;
+    return id !== 0 && !V.IS_WATER[id] && id !== TORCH_ID;
   }
 }
 
@@ -105,6 +105,22 @@ class Sim {
     this.furnaceTimer = 0;
     this.hostileTimers = new Map(); // player name -> seconds until next night spawn
     this.dirtyFurnaces = new Set();
+
+    // Flowing water runs here for everyone; changes go out as block edits.
+    this.flowEdits = [];
+    this.dirty = false; // world changed outside a player's edit (needs saving)
+    this.flow = new V.WaterFlow(
+      (x, y, z) => this.world.getBlock(x, y, z),
+      (x, y, z, id) => {
+        this.world.setBlock(x, y, z, id);
+        this.state.modifications[`${x},${y},${z}`] = id;
+        this.flowEdits.push([x, y, z, id]);
+      },
+      (x, y, z, id) => this.spawnDrop(x, y, z, id, 1),
+      1000
+    );
+    // Water that was still on the move when the server last stopped.
+    for (const c of state.flow || []) if (Array.isArray(c) && c.length === 3) this.flow.schedule(c[0], c[1], c[2]);
   }
 
   // ---- players ------------------------------------------------------------
@@ -125,6 +141,7 @@ class Sim {
   // ---- block edits from players --------------------------------------------
   onBlockEdit(x, y, z, id) {
     this.world.setBlock(x, y, z, id);
+    this.flow.scheduleAround(x, y, z);
     const key = `${x},${y},${z}`;
     if (id !== FURNACE_ID && this.state.furnaces[key]) {
       delete this.state.furnaces[key]; // the breaker's client spilled the contents
@@ -504,6 +521,11 @@ class Sim {
     }
     for (const m of Array.from(this.mobs.values())) this.updateMob(m, dt, players);
     this.updateArrows(dt, players);
+    if (this.flow.step(dt) > 0) {
+      this.net.broadcast({ t: 'blocks', list: this.flowEdits });
+      this.flowEdits = [];
+      this.dirty = true;
+    }
     this.updateDrops(dt);
     this.updateFurnaces(dt);
 

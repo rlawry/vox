@@ -160,6 +160,127 @@
     }
   }
 
+  // ---- Flowing water ----------------------------------------------------------
+  // Still water (id 9: oceans, rivers, a bucket's worth) is a source. Water
+  // that has run out of a source uses its own block ids, which can't be mined
+  // or picked up:
+  //   60..67  flowing water 1..8 blocks out from where it was fed (65 = 6 out)
+  //   68      falling water, pouring straight down
+  // Every cell works out what it should be from its neighbours, one step at a
+  // time, so water spreads a block per step and dries up the same way when its
+  // source is taken away or dammed.
+  const FLOW_BASE = 60;
+  const FLOW_MAX = 8;
+  const FALLING_WATER_ID = FLOW_BASE + FLOW_MAX; // 68
+  const FLOW_STEP_SECONDS = 0.2;
+  const IS_WATER = new Uint8Array(256);
+  IS_WATER[WATER_ID] = 1;
+  for (let i = FLOW_BASE; i <= FALLING_WATER_ID; i++) IS_WATER[i] = 1;
+
+  const isFlowingWater = (id) => id >= FLOW_BASE && id <= FALLING_WATER_ID;
+
+  // How full a water cell looks, 0..1 (sources sit a little below the brim).
+  function waterHeight(id) {
+    if (id === WATER_ID || id === FALLING_WATER_ID) return 0.88;
+    const level = id - FLOW_BASE + 1;
+    return Math.max(0.1, 0.88 * (FLOW_MAX + 1 - level) / (FLOW_MAX + 1));
+  }
+
+  class WaterFlow {
+    // get(x, y, z) -> block id; set(x, y, z, id) changes a block;
+    // washAway(x, y, z, id) is told when water knocks out a torch.
+    constructor(get, set, washAway, maxPerStep) {
+      this.get = get;
+      this.set = set;
+      this.washAway = washAway || (() => {});
+      this.maxPerStep = maxPerStep || 600;
+      this.queue = new Map();
+      this.timer = 0;
+    }
+
+    clear() {
+      this.queue.clear();
+      this.timer = 0;
+    }
+
+    schedule(x, y, z) {
+      if (y <= MIN_Y + 1 || y >= MAX_Y) return;
+      this.queue.set(x + ',' + y + ',' + z, [x, y, z]);
+    }
+
+    // Something changed at (x, y, z): it and everything whose water depends
+    // on it gets another look next step.
+    scheduleAround(x, y, z) {
+      this.schedule(x, y, z);
+      this.schedule(x + 1, y, z); this.schedule(x - 1, y, z);
+      this.schedule(x, y, z + 1); this.schedule(x, y, z - 1);
+      this.schedule(x, y + 1, z); this.schedule(x, y - 1, z);
+      // Cells above-and-beside rest on this one, which decides whether they
+      // spread sideways.
+      this.schedule(x + 1, y + 1, z); this.schedule(x - 1, y + 1, z);
+      this.schedule(x, y + 1, z + 1); this.schedule(x, y + 1, z - 1);
+    }
+
+    pending() {
+      return Array.from(this.queue.values());
+    }
+
+    // Water can run into air, torches and other flowing water.
+    replaceable(id) {
+      return id === 0 || id === TORCH_ID || isFlowingWater(id);
+    }
+
+    // Water only spreads sideways from a cell that can't pour downward.
+    rests(x, y, z) {
+      return !this.replaceable(this.get(x, y - 1, z));
+    }
+
+    desired(x, y, z) {
+      if (IS_WATER[this.get(x, y + 1, z)]) return FALLING_WATER_ID;
+      let best = 99, sources = 0;
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (const [dx, dz] of dirs) {
+        const n = this.get(x + dx, y, z + dz);
+        if (!IS_WATER[n] || !this.rests(x + dx, y, z + dz)) continue;
+        if (n === WATER_ID) sources++;
+        const level = (n === WATER_ID || n === FALLING_WATER_ID) ? 0 : n - FLOW_BASE + 1;
+        if (level < best) best = level;
+      }
+      // Two still-water neighbours over solid ground make a new source, so a
+      // hole dug at the edge of a lake fills up properly.
+      if (sources >= 2 && this.rests(x, y, z)) return WATER_ID;
+      return best + 1 <= FLOW_MAX ? FLOW_BASE + best : 0;
+    }
+
+    // Advance the water. Each call does nothing until a step is due, then
+    // updates at most maxPerStep cells; the rest wait for the next step.
+    // Returns how many blocks changed.
+    step(dt) {
+      this.timer += dt;
+      if (this.timer < FLOW_STEP_SECONDS || this.queue.size === 0) return 0;
+      this.timer = 0;
+      const batch = [];
+      for (const [key, c] of this.queue) {
+        batch.push(c);
+        this.queue.delete(key);
+        if (batch.length >= this.maxPerStep) break;
+      }
+      let changed = 0;
+      for (const [x, y, z] of batch) {
+        const cur = this.get(x, y, z);
+        if (!this.replaceable(cur)) continue;
+        const want = this.desired(x, y, z);
+        if (want === cur) continue;
+        if (want === 0 && !isFlowingWater(cur)) continue; // dry air stays air, torches stay put
+        if (cur === TORCH_ID) this.washAway(x, y, z, cur);
+        this.set(x, y, z, want);
+        this.scheduleAround(x, y, z);
+        changed++;
+      }
+      return changed;
+    }
+  }
+
   // ---- Arrows ---------------------------------------------------------------
   const ARROW_GRAVITY = 20;
   const ARROW_LIFETIME = 8;
@@ -535,6 +656,7 @@
     MOUNTAIN, STONE_LINE, SNOW_LINE, RIVER, WORLD_MIN_BOUND, WORLD_MAX_BOUND,
     TORCH_ID, WATER_ID, FURNACE_ID, DAY_LENGTH_SECONDS,
     SMELT_RECIPES, FUEL_VALUES, SMELT_SECONDS, furnaceCanOutput, tickFurnace,
+    FLOW_BASE, FLOW_MAX, FALLING_WATER_ID, FLOW_STEP_SECONDS, IS_WATER, isFlowingWater, waterHeight, WaterFlow,
     ARROW_ID, BOW_ID, rollMobDrops, moveMob, MOB_JUMP,
     ARROW_GRAVITY, ARROW_LIFETIME, SKELETON_ARROW_SPEED, SKELETON_ARROW_DAMAGE, SKELETON_AIM_ERROR,
     aimArrow, stepArrow, insideBody, hostilePlan,

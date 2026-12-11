@@ -12,7 +12,7 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 5;
+const PROTOCOL = 6;
 
 const { DAY_LENGTH_SECONDS } = require('../public/shared/voxel-shared.js');
 const SIM_HZ = 20;
@@ -77,8 +77,13 @@ world.furnaces = world.furnaces || {};
 let worldDirty = isNewWorld;
 
 function saveWorld() {
+  if (sim.dirty) {
+    worldDirty = true;
+    sim.dirty = false;
+  }
   if (!worldDirty) return;
   try {
+    world.flow = sim.flow.pending();
     writeJson(WORLD_FILE, world);
     worldDirty = false;
   } catch (e) {

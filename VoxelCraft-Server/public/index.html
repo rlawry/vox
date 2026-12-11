@@ -921,7 +921,7 @@
   // Opened from the server (http://...) the game joins the shared world.
   // Opened as a local file it stays single-player with local save slots.
   // =========================================================================
-  const NET_PROTOCOL = 5; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 6; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -1733,8 +1733,19 @@
     50: { name: 'Stone Sword',    isBlock: false, icon: '🗡️', damage: 15, iconColor: '#8a8a8a' },
     51: { name: 'Iron Sword',     isBlock: false, icon: '🗡️', damage: 20, iconColor: '#e4e4e7' },
     // Hold right-click to draw, release to shoot; uses one Arrow per shot.
-    52: { name: 'Bow',            isBlock: false, icon: '🏹', iconColor: '#8b5a2b', bow: true }
+    52: { name: 'Bow',            isBlock: false, icon: '🏹', iconColor: '#8b5a2b', bow: true },
+    // Right-click still water to scoop it up; right-click again to pour it out.
+    53: { name: 'Bucket',         isBlock: false, icon: '🪣', iconColor: '#d4d4d8' },
+    54: { name: 'Water Bucket',   isBlock: false, icon: '💧', iconColor: '#2d6cdf' }
   };
+  // Water running out of a source (see VoxelShared.WaterFlow). These are world
+  // blocks only: they can't be mined, picked up or carried.
+  for (let id = VoxelShared.FLOW_BASE; id <= VoxelShared.FALLING_WATER_ID; id++) {
+    ITEMS[id] = { name: id === VoxelShared.FALLING_WATER_ID ? 'Falling Water' : 'Flowing Water', isBlock: true,
+                  tex: 10, drop: 0, swatch: '#2d6cdf', liquid: true, flowing: true, hardness: 0 };
+  }
+  const IS_WATER = VoxelShared.IS_WATER;
+  const BUCKET_ID = 53, WATER_BUCKET_ID = 54;
 
   const TORCH_ID = VoxelShared.TORCH_ID;
 
@@ -1766,7 +1777,8 @@
     { name: 'Brick Block (x2)',   ingredients: [{ id: 2, count: 4 }], output: { id: 14, count: 2 } },
 
     { name: 'Bow',                ingredients: [{ id: 30, count: 3 }, { id: 21, count: 2 }], output: { id: 52, count: 1 } },
-    { name: 'Arrows (x4)',        ingredients: [{ id: 30, count: 1 }, { id: 4, count: 1 }], output: { id: 37, count: 4 } }
+    { name: 'Arrows (x4)',        ingredients: [{ id: 30, count: 1 }, { id: 4, count: 1 }], output: { id: 37, count: 4 } },
+    { name: 'Bucket',             ingredients: [{ id: 40, count: 3 }], output: { id: 53, count: 1 } }
   ];
 
   // ---- Furnace smelting & fuel tables -------------------------------------
@@ -2153,7 +2165,7 @@
   // Light reaches through air, water, glass and leaves; everything else blocks it.
   const LIGHT_PASSABLE = new Uint8Array(256);
   LIGHT_PASSABLE[0] = 1;  // air
-  LIGHT_PASSABLE[9] = 1;  // water
+  for (let id = 0; id < 256; id++) if (IS_WATER[id]) LIGHT_PASSABLE[id] = 1; // all water
   LIGHT_PASSABLE[10] = 1; // glass
   LIGHT_PASSABLE[7] = 1;  // leaves
   LIGHT_PASSABLE[TORCH_ID] = 1;
@@ -2356,6 +2368,7 @@
       this.modifications.set(`${wx},${y},${wz}`, blockId);
       this.setBlockRaw(wx, y, wz, blockId);
       if (net.online && !net.applyingRemote) net.queueBlock(wx, y, wz, blockId);
+      if (!net.online && prevId !== blockId) waterFlow.scheduleAround(wx, y, wz);
 
       // Any change to the block grid can redirect skylight (punching through a
       // cave roof, or sealing one up), not just placing a lantern, so the whole
@@ -2707,11 +2720,29 @@
               emitBox(mx - g, y + 0.58, mz - g, mx + g, y + 0.8, mz + g, 28, 1.0, skyN);
               continue;
             }
-            const isWater = bId === 9;
+            const isWater = IS_WATER[bId] === 1;
             const isGlass = bId === 10;
-            // Water's surface sits a little low, but only at the top of a
-            // column, so stacked water has no seams.
-            const waterDrop = isWater && y + 1 < MAX_Y && blocks[lIdx(lx + pad, y + 1, lz + pad)] !== 9 ? -0.12 : 0;
+            // Water surface height at each top corner [x0z0, x1z0, x0z1, x1z1]:
+            // the fullest of the (up to 4) water cells sharing that corner, or
+            // the brim if any of them has water on top. Neighbours share their
+            // corners, so flowing water slopes smoothly down from its source.
+            let wc0 = 1, wc1 = 1, wc2 = 1, wc3 = 1;
+            if (isWater) {
+              const cornerH = (ox, oz) => {
+                let h = 0;
+                for (let dx = ox - 1; dx <= ox; dx++) {
+                  for (let dz = oz - 1; dz <= oz; dz++) {
+                    const id = blocks[lIdx(lx + pad + dx, y, lz + pad + dz)];
+                    if (!IS_WATER[id]) continue;
+                    if (y + 1 < MAX_Y && IS_WATER[blocks[lIdx(lx + pad + dx, y + 1, lz + pad + dz)]]) return 1;
+                    const wh = VoxelShared.waterHeight(id);
+                    if (wh > h) h = wh;
+                  }
+                }
+                return h;
+              };
+              wc0 = cornerH(0, 0); wc1 = cornerH(1, 0); wc2 = cornerH(0, 1); wc3 = cornerH(1, 1);
+            }
             const selfEmit = STATEFUL_EMIT[bId] ? this.getEmitAt(wx, y, wz, bId) : STATIC_EMIT[bId];
 
             for (let f = 0; f < 6; f++) {
@@ -2730,8 +2761,8 @@
               // against glass and water.
               if (!SEE_THROUGH[nb]) {
                 if (isWater && nb !== 10) continue;
-                if (isGlass && (nb === 10 || nb === 9)) continue;
-                if (!isWater && !isGlass && nb !== 9 && nb !== 10) continue;
+                if (isGlass && (nb === 10 || IS_WATER[nb])) continue;
+                if (!isWater && !isGlass && !IS_WATER[nb] && nb !== 10) continue;
               }
 
               const ny = y + dir.dy;
@@ -2766,7 +2797,8 @@
               for (let q = 0; q < 6; q++) {
                 const qi = QUAD_ORDER[q];
                 const v = dir.verts[qi];
-                const yOff = v[1] === 1 ? waterDrop : 0;
+                const yOff = (isWater && v[1] === 1)
+                  ? (v[2] ? (v[0] ? wc3 : wc2) : (v[0] ? wc1 : wc0)) - 1 : 0;
                 out[n++] = wx + v[0];
                 out[n++] = y + v[1] + yOff;
                 out[n++] = wz + v[2];
@@ -3062,6 +3094,7 @@
       claimedQuests: Array.from(game.claimedQuests),
       recipes: Array.from(game.knownRecipes),
       furnaces: serializeFurnaces(),
+      flow: waterFlow.pending(),
       modifications: modObj
     };
 
@@ -3098,6 +3131,7 @@
     cancelMining();
     const newSeed = Math.floor(10000 + Math.random() * 89999);
     world = new VoxelWorld(newSeed);
+    waterFlow.clear();
     findSafeSpawn();
     setDefaultStarterInventory();
     warmUpChunks();
@@ -3139,6 +3173,8 @@
     game.knownRecipes = new Set(data.recipes || []);
 
     world = new VoxelWorld(data.seed || 42109);
+    waterFlow.clear();
+    for (const c of data.flow || []) waterFlow.schedule(c[0], c[1], c[2]);
     world.applySavedModifications(data.modifications || {});
     restoreFurnaces(data.furnaces);
 
@@ -3254,6 +3290,13 @@
   const { ARROW_ID, BOW_ID, ARROW_LIFETIME } = VoxelShared;
   const arrows = []; // arrows in flight (and briefly stuck), drawn every frame
   const DROP_LIFETIME = 300;
+  // Single-player water flow (on a server the server runs it).
+  const waterFlow = new VoxelShared.WaterFlow(
+    (x, y, z) => world.getBlock(x, y, z),
+    (x, y, z, id) => world.setBlock(x, y, z, id),
+    (x, y, z, id) => spawnDrop(x, y, z, id, 1),
+    400
+  );
 
   function randomSpotNearPlayer(minR, maxR) {
     const a = Math.random() * Math.PI * 2;
@@ -3416,7 +3459,7 @@
       const bz = Math.floor(rz);
 
       const bId = world.getBlock(bx, by, bz);
-      if (bId !== 0 && bId !== 9) {
+      if (bId !== 0 && !IS_WATER[bId]) {
         return {
           x: bx, y: by, z: bz,
           nx: prevX - bx, ny: prevY - by, nz: prevZ - bz,
@@ -3746,10 +3789,71 @@
   }
 
   // Secondary Use / Place Action (RMB)
+  // Swap the held item for one `newId` (a bucket filling or emptying).
+  function exchangeHeld(newId) {
+    const held = game.inventory[game.selectedSlot];
+    if (held.count <= 1) {
+      game.inventory[game.selectedSlot] = { id: newId, count: 1 };
+    } else {
+      held.count--;
+      if (!addItemToInventory(newId, 1)) {
+        spawnDrop(player.x - 0.5, player.y + 1, player.z - 0.5, newId, 1); // no room: drop it
+      }
+    }
+    renderHotbar();
+  }
+
+  // First still-water cell along the view ray, looking through flowing water
+  // (you may be standing in it) but not through anything solid. Returns
+  // { x, y, z, id: 9 }, { flowingOnly: true } if only flowing water was in
+  // reach, or null.
+  function raycastWater(maxDist) {
+    const dir = getLookDir();
+    const eyeY = player.y + (player.crouching ? 1.32 : 1.62);
+    let sawFlowing = false;
+    for (let t = 0; t <= maxDist; t += 0.05) {
+      const bx = Math.floor(player.x + dir.x * t), by = Math.floor(eyeY + dir.y * t), bz = Math.floor(player.z + dir.z * t);
+      const id = world.getBlock(bx, by, bz);
+      if (id === 9) return { x: bx, y: by, z: bz, id };
+      if (IS_WATER[id]) sawFlowing = true;
+      else if (id !== 0 && id !== TORCH_ID) break;
+    }
+    return sawFlowing ? { flowingOnly: true } : null;
+  }
+
+  function useBucket(held, t) {
+    if (held.id === BUCKET_ID) {
+      const w = raycastWater(PLAYER_REACH);
+      if (!w) return;
+      if (w.flowingOnly) {
+        showToast('Only still water can be scooped up.');
+        return;
+      }
+      world.setBlock(w.x, w.y, w.z, 0);
+      sfx.pickup();
+      exchangeHeld(WATER_BUCKET_ID);
+      return;
+    }
+    // Pour: into the space in front of the block you're looking at.
+    if (!t) return;
+    const px = t.x + t.nx, py = t.y + t.ny, pz = t.z + t.nz;
+    const into = world.getBlock(px, py, pz);
+    if (into !== 0 && !VoxelShared.isFlowingWater(into)) return;
+    world.setBlock(px, py, pz, 9);
+    sfx.blockPlace();
+    exchangeHeld(BUCKET_ID);
+  }
+
   function performSecondaryPlaceOrUse() {
     player.swinging = true;
     const held = game.inventory[game.selectedSlot];
     const t = raycastBlock(PLAYER_REACH);
+
+    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15);
+    if (held && (held.id === BUCKET_ID || held.id === WATER_BUCKET_ID) && !usable) {
+      useBucket(held, t);
+      return;
+    }
 
     if (t) {
       if (t.blockId === 12) {
@@ -3772,7 +3876,8 @@
         const inBody = !ITEMS[held.id].passable && Math.abs((px + 0.5) - player.x) < 0.72 &&
                        Math.abs((pz + 0.5) - player.z) < 0.72 &&
                        py >= Math.floor(player.y) && py <= Math.floor(player.y + 1.6);
-        if (!inBody && world.getBlock(px, py, pz) === 0) {
+        const into = world.getBlock(px, py, pz);
+        if (!inBody && (into === 0 || IS_WATER[into])) {
           world.setBlock(px, py, pz, held.id);
           sfx.blockPlace();
           if (game.mode === 'survival') {
@@ -3835,7 +3940,7 @@
   // =========================================================================
   function isSolidAt(bx, by, bz) {
     const id = world.getBlock(bx, by, bz);
-    return id !== 0 && id !== 9 && id !== TORCH_ID;
+    return id !== 0 && !IS_WATER[id] && id !== TORCH_ID;
   }
 
   function collidesAt(px, py, pz) {
@@ -4032,7 +4137,7 @@
     player.vx = moveX * speed;
     player.vz = moveZ * speed;
 
-    const inWater = world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.5), Math.floor(player.z)) === 9;
+    const inWater = IS_WATER[world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.5), Math.floor(player.z))] === 1;
 
     if (player.flying && game.mode === 'creative') {
       const flyY = (keys.has('Space') ? 1 : 0) - (shiftHeld ? 1 : 0);
@@ -4152,6 +4257,7 @@
     // Update Mobs (on a server they move in net.tick instead)
     if (!net.online) updateMobs(dt);
     updateArrows(dt);
+    if (!net.online) waterFlow.step(dt);
     updateDrops(dt);
     updateParticlesAndChunks(dt);
   }
@@ -4584,6 +4690,9 @@
     }
     switch (id) {
       case 30: return [[[0, 0, 0], [0.04, 0.4, 0.04], WOOD]];  // Stick
+      case 53: case 54:                                          // Buckets
+        return [[[0, -0.02, 0], [0.2, 0.2, 0.2], hexRgb('#b4b4bb')], [[0, -0.13, 0], [0.16, 0.03, 0.16], hexRgb('#8e8e96')],
+                [[0, 0.09, 0], [0.17, 0.02, 0.17], id === 54 ? hexRgb('#2d6cdf') : hexRgb('#3f3f46')]];
       case 52: return [[[0, 0, 0], [0.05, 0.14, 0.05], dark],    // Bow: grip,
                        [[0, 0.15, -0.035], [0.035, 0.16, 0.035], mat], [[0, -0.15, -0.035], [0.035, 0.16, 0.035], mat],
                        [[0, 0.28, -0.09], [0.03, 0.12, 0.03], mat], [[0, -0.28, -0.09], [0.03, 0.12, 0.03], mat],
@@ -5020,14 +5129,27 @@
       gl.uniformMatrix4fv(uViewLoc, false, view);
     }
 
-    // 4. Translucent Water Pass
+    // 4. Translucent Water Pass. Water faces aren't sorted, so drawing them
+    // straight would let some faces behind others show through and some not,
+    // depending on draw order: blotchy dark patches. Instead, lay down the
+    // depth of all water first, then colour only the nearest water surface.
     gl.uniform1f(uUseTexLoc, 1.0);
-    for (const mesh of world.chunkMeshes.values()) {
-      if (mesh.waterBuf && mesh.waterCount > 0 && inDrawRange(mesh)) {
-        bindVertexLayout(mesh.waterBuf);
-        gl.drawArrays(gl.TRIANGLES, 0, mesh.waterCount);
+    const drawWater = () => {
+      for (const mesh of world.chunkMeshes.values()) {
+        if (mesh.waterBuf && mesh.waterCount > 0 && inDrawRange(mesh)) {
+          bindVertexLayout(mesh.waterBuf);
+          gl.drawArrays(gl.TRIANGLES, 0, mesh.waterCount);
+        }
       }
-    }
+    };
+    gl.colorMask(false, false, false, false);
+    drawWater();
+    gl.colorMask(true, true, true, true);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(false);
+    drawWater();
+    gl.depthMask(true);
+    gl.depthFunc(gl.LESS);
 
     // HUD: position and day. Written only on change to avoid per-frame DOM work.
     const coordText = `X ${Math.floor(player.x)}  Y ${Math.floor(player.y)}  Z ${Math.floor(player.z)}`;
