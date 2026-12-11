@@ -1,0 +1,4234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>VOXEL CRAFT 64</title>
+<style>
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #141820;
+    font-family: 'Courier New', Courier, monospace;
+    color: #f8fafc;
+    touch-action: none;
+  }
+
+  #glCanvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: #7bc0fa;
+  }
+
+  .pixel-box {
+    background: rgba(20, 24, 34, 0.78);
+    border: 2px solid #94a3b8;
+    box-shadow: inset 0 0 0 2px #0f172a, 0 4px 12px rgba(0, 0, 0, 0.45);
+    border-radius: 6px;
+  }
+
+  .pixel-btn {
+    background: linear-gradient(180deg, #475569 0%, #334155 100%);
+    border: 2px solid #cbd5e1;
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.2), 0 3px 0 #0f172a;
+    color: #f8fafc;
+    font-family: inherit;
+    font-weight: bold;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: transform 0.08s ease, filter 0.12s ease;
+  }
+
+  .pixel-btn:hover {
+    filter: brightness(1.12);
+  }
+
+  .pixel-btn:active {
+    transform: translateY(2px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 1px 0 #0f172a;
+  }
+
+  .pixel-btn.danger {
+    background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
+    border-color: #fca5a5;
+  }
+
+  .pixel-btn.punch-btn {
+    background: linear-gradient(180deg, #f59e0b 0%, #b45309 100%);
+    border-color: #fde68a;
+  }
+
+  .pixel-btn.herd-btn {
+    background: linear-gradient(180deg, #ec4899 0%, #be185d 100%);
+    border-color: #fbcfe8;
+  }
+
+  .pixel-btn.seed-btn {
+    background: linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%);
+    border-color: #bae6fd;
+  }
+
+  .pixel-btn.box-btn {
+    background: linear-gradient(180deg, #a16207 0%, #713f12 100%);
+    border-color: #fde047;
+  }
+
+  .pixel-btn.deposit-btn {
+    background: linear-gradient(180deg, #10b981 0%, #047857 100%);
+    border-color: #a7f3d0;
+  }
+
+  .pixel-btn.inspect-btn {
+    background: linear-gradient(180deg, #6366f1 0%, #4338ca 100%);
+    border-color: #c7d2fe;
+  }
+
+  .pixel-btn.save-btn {
+    background: linear-gradient(180deg, #16a34a 0%, #15803d 100%);
+    border-color: #bbf7d0;
+  }
+
+  .pixel-btn.load-btn {
+    background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+    border-color: #bfdbfe;
+  }
+
+  #crosshair {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: 20px;
+    height: 20px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  #crosshair::before,
+  #crosshair::after {
+    content: '';
+    position: absolute;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.85);
+  }
+
+  #crosshair::before {
+    left: 9px;
+    top: 2px;
+    width: 2px;
+    height: 16px;
+  }
+
+  #crosshair::after {
+    top: 9px;
+    left: 2px;
+    width: 16px;
+    height: 2px;
+  }
+
+  #fistArm {
+    position: fixed;
+    right: 16%;
+    bottom: -14px;
+    width: 74px;
+    height: 104px;
+    background: linear-gradient(135deg, #f1c29b 0%, #d49a6a 65%, #b3784a 100%);
+    border: 3px solid #4a2e18;
+    border-radius: 8px 8px 0 0;
+    box-shadow: inset 0 6px 0 rgba(255, 255, 255, 0.25), 0 8px 18px rgba(0, 0, 0, 0.5);
+    transform-origin: 70% 90%;
+    transform: rotate(-14deg) translate(0, 0);
+    transition: transform 0.08s ease-out;
+    pointer-events: none;
+    z-index: 11;
+  }
+
+  #fistArm.punching {
+    transform: rotate(-42deg) translate(-34px, -28px) scale(1.06);
+  }
+
+  #topHud {
+    position: fixed;
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    z-index: 15;
+    pointer-events: none;
+  }
+
+  #infoBadge {
+    pointer-events: auto;
+    padding: 6px 10px;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  #topActions {
+    pointer-events: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .hud-btn {
+    padding: 6px 9px;
+    font-size: 11px;
+  }
+
+  #toast {
+    position: fixed;
+    top: 76px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: bold;
+    color: #fef08a;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+    z-index: 25;
+    text-align: center;
+    max-width: 90vw;
+  }
+
+  #toast.show {
+    opacity: 1;
+  }
+
+  #hotbarContainer {
+    position: fixed;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    z-index: 15;
+    pointer-events: none;
+  }
+
+  #selectedBlockName {
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: bold;
+    background: rgba(15, 23, 42, 0.8);
+    border-radius: 4px;
+    color: #f8fafc;
+    text-shadow: 0 1px 2px #000;
+    white-space: nowrap;
+  }
+
+  #hotbar {
+    pointer-events: auto;
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .slot {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    border: 2px solid #475569;
+    border-radius: 4px;
+    background: rgba(15, 23, 42, 0.72);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .slot.active {
+    border-color: #facc15;
+    box-shadow: 0 0 10px rgba(250, 204, 21, 0.65);
+    transform: translateY(-2px);
+  }
+
+  .slot canvas {
+    width: 28px;
+    height: 28px;
+    image-rendering: pixelated;
+  }
+
+  .slot-key {
+    position: absolute;
+    top: 1px;
+    left: 3px;
+    font-size: 9px;
+    font-weight: bold;
+    color: #e2e8f0;
+    text-shadow: 0 1px 1px #000;
+  }
+
+  .slot-inf {
+    position: absolute;
+    bottom: 1px;
+    right: 3px;
+    font-size: 10px;
+    font-weight: bold;
+    color: #fde047;
+    text-shadow: 0 1px 1px #000;
+  }
+
+  #touchControls {
+    display: none;
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 14;
+  }
+
+  @media (pointer: coarse), (max-width: 820px), (max-height: 520px) {
+    #touchControls {
+      display: block;
+    }
+    #hotbarContainer {
+      bottom: 6px;
+    }
+    .slot {
+      width: 34px;
+      height: 34px;
+    }
+    .slot canvas {
+      width: 24px;
+      height: 24px;
+    }
+    #fistArm {
+      width: 58px;
+      height: 82px;
+      right: 22%;
+    }
+  }
+
+  #lookZone {
+    position: absolute;
+    top: 48px;
+    right: 0;
+    bottom: 68px;
+    left: 36%;
+    pointer-events: auto;
+  }
+
+  #joyZone {
+    position: absolute;
+    left: 16px;
+    bottom: 78px;
+    width: 106px;
+    height: 106px;
+    border-radius: 50%;
+    background: rgba(15, 23, 42, 0.45);
+    border: 2px solid rgba(226, 232, 240, 0.5);
+    pointer-events: auto;
+  }
+
+  #joyKnob {
+    position: absolute;
+    left: 33px;
+    top: 33px;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: rgba(248, 250, 252, 0.78);
+    border: 2px solid #0f172a;
+    pointer-events: none;
+  }
+
+  #touchActions {
+    position: absolute;
+    right: 12px;
+    bottom: 78px;
+    display: grid;
+    grid-template-columns: repeat(2, 58px);
+    gap: 6px;
+    pointer-events: auto;
+  }
+
+  .touch-btn {
+    height: 40px;
+    border-radius: 8px;
+    background: rgba(30, 41, 59, 0.82);
+    border: 2px solid rgba(226, 232, 240, 0.7);
+    color: #f8fafc;
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: bold;
+    line-height: 1.15;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .touch-btn:active {
+    background: rgba(100, 116, 139, 0.9);
+  }
+
+  .touch-btn.fly-btn {
+    background: rgba(2, 132, 199, 0.85);
+    border-color: #7dd3fc;
+  }
+
+  .touch-btn.jump-btn {
+    background: rgba(22, 163, 74, 0.85);
+    border-color: #86efac;
+  }
+
+  .touch-btn.punch-touch {
+    background: rgba(217, 119, 6, 0.9);
+    border-color: #fde68a;
+  }
+
+  .touch-btn.tnt-btn {
+    background: rgba(220, 38, 38, 0.88);
+    border-color: #fca5a5;
+  }
+
+  .touch-btn.herd-touch {
+    background: rgba(219, 39, 119, 0.88);
+    border-color: #fbcfe8;
+  }
+
+  .touch-btn.save-touch {
+    background: rgba(22, 163, 74, 0.88);
+    border-color: #bbf7d0;
+  }
+
+  .touch-btn.load-touch {
+    background: rgba(37, 99, 235, 0.88);
+    border-color: #bfdbfe;
+  }
+
+  #boxInspector {
+    position: fixed;
+    inset: 0;
+    background: rgba(9, 13, 22, 0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    z-index: 28;
+  }
+
+  #boxInspector.hidden {
+    display: none;
+  }
+
+  #boxInspectorCard {
+    width: 100%;
+    max-width: 440px;
+    padding: 16px;
+    text-align: left;
+  }
+
+  .inspector-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+
+  .inspector-title {
+    font-size: 16px;
+    font-weight: bold;
+    color: #fde047;
+  }
+
+  .inspector-hint {
+    font-size: 11px;
+    color: #93c5fd;
+    margin-bottom: 10px;
+  }
+
+  #boxItemList {
+    max-height: 220px;
+    overflow-y: auto;
+    border: 1px solid #475569;
+    background: rgba(15, 23, 42, 0.85);
+    border-radius: 6px;
+    padding: 6px;
+    margin-bottom: 12px;
+  }
+
+  .box-item-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 10px;
+    margin-bottom: 5px;
+    border-radius: 4px;
+    background: rgba(30, 41, 59, 0.75);
+    border: 1px solid #334155;
+    font-size: 12px;
+  }
+
+  .box-item-row:last-child {
+    margin-bottom: 0;
+  }
+
+  .box-item-row.selected {
+    background: rgba(56, 189, 248, 0.24);
+    border-color: #38bdf8;
+    box-shadow: inset 0 0 0 1px rgba(186, 230, 253, 0.5);
+  }
+
+  .inspector-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  #overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(9, 13, 22, 0.76);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    z-index: 30;
+  }
+
+  #overlay.hidden {
+    display: none;
+  }
+
+  #menuCard {
+    width: 100%;
+    max-width: 720px;
+    max-height: 92vh;
+    overflow-y: auto;
+    padding: 20px;
+    text-align: center;
+  }
+
+  .game-title {
+    font-size: 28px;
+    font-weight: 900;
+    letter-spacing: 2px;
+    color: #fde047;
+    text-shadow: 0 3px 0 #713f12, 0 5px 12px rgba(0, 0, 0, 0.7);
+    margin-bottom: 4px;
+  }
+
+  .game-subtitle {
+    font-size: 12px;
+    color: #cbd5e1;
+    margin-bottom: 14px;
+  }
+
+  #playBtn {
+    padding: 12px 26px;
+    font-size: 15px;
+    background: linear-gradient(180deg, #22c55e 0%, #15803d 100%);
+    border-color: #bbf7d0;
+    margin-bottom: 12px;
+  }
+
+  .save-panel {
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+    text-align: center;
+  }
+
+  .save-panel-title {
+    font-size: 12px;
+    font-weight: bold;
+    color: #86efac;
+    margin-bottom: 4px;
+  }
+
+  .save-status-line {
+    font-size: 11px;
+    color: #cbd5e1;
+    margin-bottom: 8px;
+  }
+
+  .save-btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .controls-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 8px;
+    text-align: left;
+    font-size: 12px;
+    background: rgba(15, 23, 42, 0.65);
+    padding: 12px;
+    border-radius: 6px;
+    border: 1px solid #334155;
+  }
+
+  .controls-grid b {
+    color: #93c5fd;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="glCanvas"></canvas>
+<div id="crosshair"></div>
+<div id="fistArm"></div>
+
+<!-- Top HUD -->
+<div id="topHud">
+  <div id="infoBadge" class="pixel-box">
+    <div id="posText">POS: 48.5, 42.0, 50.5 (Depth y=0..111)</div>
+    <div id="envText">CREATIVE &bull; DAYLIGHT &bull; 1ST-PERSON &bull; 65 PIGS &amp; 65 SHEEP</div>
+    <div id="oreHudText">STASH &bull; Coal 0 | Gold 0 | Emerald 0 | Diamond 0 &bull; BOXES: 0</div>
+  </div>
+  <div id="topActions">
+    <button id="btnSave" class="pixel-btn save-btn hud-btn" title="Save Current World & Progress (K)">Save [K]</button>
+    <button id="btnLoad" class="pixel-btn load-btn hud-btn" title="Load Saved World & Progress (O)">Load [O]</button>
+    <button id="btnExport" class="pixel-btn hud-btn" title="Download Save File (.json)">Export Save</button>
+    <button id="btnImport" class="pixel-btn hud-btn" title="Load Save File (.json)">Import Save</button>
+    <button id="btnSeed" class="pixel-btn seed-btn hud-btn" title="Generate Randomized World (R)">New Seed [R]</button>
+    <button id="btnBox" class="pixel-btn box-btn hud-btn" title="Place Storage Box (V)">Place Box [V]</button>
+    <button id="btnDeposit" class="pixel-btn deposit-btn hud-btn" title="Deposit Collected Ore Into Box (C)">Deposit Ore [C]</button>
+    <button id="btnInspect" class="pixel-btn inspect-btn hud-btn" title="Inspect & Scroll Box Contents (I)">Inspect Box [I]</button>
+    <button id="btnPunch" class="pixel-btn punch-btn hud-btn" title="Punch Trees, Sheep & Pigs (M)">Punch [M]</button>
+    <button id="btnHerd" class="pixel-btn herd-btn hud-btn" title="Call Animals to You (P)">Call Herd [P]</button>
+    <button id="btnIgnite" class="pixel-btn danger hud-btn" title="Ignite TNT (F)">Ignite TNT [F]</button>
+    <button id="btnFire" class="pixel-btn danger hud-btn" title="Wildfire on Grass & Blocks (L)">Wildfire [L]</button>
+    <button id="btnDoor" class="pixel-btn hud-btn" title="Open/Close Door (D)">Door [D]</button>
+    <button id="btnTime" class="pixel-btn hud-btn" title="Cycle Time (T)">Time [T]</button>
+    <button id="btnLantern" class="pixel-btn hud-btn" title="Toggle Lantern (H)">Lantern [H]</button>
+    <button id="btnMute" class="pixel-btn hud-btn" title="Toggle Audio">Audio: ON</button>
+    <button id="btnMenu" class="pixel-btn hud-btn" title="Controls, Saves & Help (Esc)">Help</button>
+  </div>
+</div>
+
+<input type="file" id="importSaveInput" accept=".json,application/json" style="display:none">
+
+<div id="toast" class="pixel-box"></div>
+
+<!-- Storage Box Inspector Overlay (Opened with I) -->
+<div id="boxInspector" class="hidden">
+  <div id="boxInspectorCard" class="pixel-box">
+    <div class="inspector-header">
+      <div id="inspectorTitle" class="inspector-title">Storage Box Contents</div>
+      <button id="btnCloseInspector" class="pixel-btn hud-btn">Close [I]</button>
+    </div>
+    <div id="inspectorHint" class="inspector-hint">
+      Scroll with Up/Down Arrows, Wheel, or Buttons &bull; Press C to Deposit Ore &bull; Press I or Esc to Close
+    </div>
+    <div id="boxItemList"></div>
+    <div class="inspector-footer">
+      <button id="btnScrollUp" class="pixel-btn hud-btn">Scroll Up [&uarr;]</button>
+      <button id="btnScrollDown" class="pixel-btn hud-btn">Scroll Down [&darr;]</button>
+      <button id="btnInspectorDeposit" class="pixel-btn deposit-btn hud-btn">Deposit Stash [C]</button>
+    </div>
+  </div>
+</div>
+
+<!-- Hotbar -->
+<div id="hotbarContainer">
+  <div id="selectedBlockName">Grass Block</div>
+  <div id="hotbar" class="pixel-box"></div>
+</div>
+
+<!-- Touch Controls -->
+<div id="touchControls">
+  <div id="lookZone"></div>
+  <div id="joyZone"><div id="joyKnob"></div></div>
+  <div id="touchActions">
+    <button class="touch-btn fly-btn" id="tFlyUp">FLY UP<br>[W]</button>
+    <button class="touch-btn jump-btn" id="tJump">JUMP<br>[SPC]</button>
+    <button class="touch-btn save-touch" id="tSave">SAVE<br>[K]</button>
+    <button class="touch-btn load-touch" id="tLoad">LOAD<br>[O]</button>
+    <button class="touch-btn" id="tBox">BOX<br>[V]</button>
+    <button class="touch-btn" id="tDeposit">DEPOSIT<br>[C]</button>
+    <button class="touch-btn" id="tInspect">OPEN BOX<br>[I]</button>
+    <button class="touch-btn punch-touch" id="tPunch">PUNCH<br>[M]</button>
+    <button class="touch-btn herd-touch" id="tHerd">HERD<br>[P]</button>
+    <button class="touch-btn tnt-btn" id="tIgnite">TNT<br>[F]</button>
+    <button class="touch-btn tnt-btn" id="tFire">FIRE<br>[L]</button>
+    <button class="touch-btn" id="tDoor">DOOR<br>[D]</button>
+    <button class="touch-btn" id="tPlace">PLACE</button>
+  </div>
+</div>
+
+<!-- Help & Save Manager Modal Overlay -->
+<div id="overlay" class="hidden">
+  <div id="menuCard" class="pixel-box">
+    <div class="game-title">VOXEL CRAFT 64</div>
+    <div class="game-subtitle">DEEP 112-LAYER CREATIVE SANDBOX &bull; 1ST-PERSON &bull; 65 PIGS &amp; 65 SHEEP</div>
+    <button id="playBtn" class="pixel-btn">RESUME CREATIVE WORLD</button>
+
+    <div class="save-panel">
+      <div class="save-panel-title">SAVE &amp; LOAD WORLD MANAGER (AUTO-SAVES ON EXIT)</div>
+      <div id="saveSlotStatus" class="save-status-line">Checking saved world data...</div>
+      <div class="save-btn-row">
+        <button id="menuSaveBtn" class="pixel-btn save-btn hud-btn">Save Manual Slot [K]</button>
+        <button id="menuLoadBtn" class="pixel-btn load-btn hud-btn">Load Manual Slot [O]</button>
+        <button id="menuLoadAutoBtn" class="pixel-btn load-btn hud-btn">Load Exit Autosave</button>
+        <button id="menuExportBtn" class="pixel-btn hud-btn">Download .JSON Save</button>
+        <button id="menuImportBtn" class="pixel-btn hud-btn">Upload .JSON Save</button>
+      </div>
+    </div>
+
+    <div class="controls-grid">
+      <div><b>Save &amp; Load Game:</b> Press <b>K</b> to Save, <b>O</b> to Load (Also auto-saves on exit &amp; exports .json)</div>
+      <div><b>Punch Trees &amp; Animals:</b> Press <b>M</b> (Knockback, flash, defeat sheep/pigs with respawns elsewhere; punch logs/leaves)</div>
+      <div><b>Fly Upward:</b> Hold <b>W</b> (Release to fall into pits/craters!)</div>
+      <div><b>Jump:</b> Press <b>Space</b></div>
+      <div><b>Walk &amp; Strafe:</b> <b>Arrow Keys</b> (Up / Down / Left / Right)</div>
+      <div><b>Look Around:</b> Move/Drag Mouse (Pointer Lock on click)</div>
+      <div><b>Call Herd:</b> Press <b>P</b> (65 pigs &amp; 65 sheep, solid, anti-trap, no hopping)</div>
+      <div><b>Diamond &amp; Ore Stash:</b> Rare Diamonds dig up deep (y=2..28); ores auto-collect</div>
+      <div><b>Storage Box &amp; Scroll:</b> Press <b>V</b> to place box, <b>C</b> to deposit ore, <b>I</b> to inspect &amp; scroll</div>
+      <div><b>Ignite TNT:</b> Press <b>F</b> (Slot 9 TNT, fuses &amp; chain booms)</div>
+      <div><b>Grass Wildfire:</b> Press <b>L</b> (Spreads across grass, turning burned grass to dirt)</div>
+      <div><b>Doors &amp; New Seed:</b> Press <b>D</b> for doors; <b>R</b> for a fresh randomized world</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================================
+// 1. PROCEDURAL WEB AUDIO SYNTHESIZER (ZERO EXTERNAL SOUND FILES)
+// ============================================================================
+class SoundEngine {
+  constructor() {
+    this.ctx = null;
+    this.muted = false;
+  }
+
+  init() {
+    try {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+        }
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  tone(freqStart, freqEnd, duration, type = 'square', gainVal = 0.1) {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(20, freqStart), now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    } catch (_) {}
+  }
+
+  playStep() {
+    this.tone(135 + Math.random() * 35, 75, 0.06, 'triangle', 0.07);
+  }
+
+  playJump() {
+    this.tone(210, 420, 0.12, 'square', 0.08);
+  }
+
+  playPunchSwing() {
+    this.tone(260, 110, 0.08, 'triangle', 0.08);
+  }
+
+  playPunchHit(defeated = false) {
+    this.tone(defeated ? 190 : 155, defeated ? 45 : 58, defeated ? 0.22 : 0.11, 'sawtooth', 0.15);
+    if (defeated) {
+      this.tone(110, 38, 0.25, 'square', 0.12);
+    }
+  }
+
+  playBreak() {
+    this.tone(180 + Math.random() * 60, 65, 0.1, 'sawtooth', 0.1);
+  }
+
+  playPlace() {
+    this.tone(290 + Math.random() * 50, 380, 0.08, 'triangle', 0.11);
+  }
+
+  playFuse() {
+    this.tone(860, 1280, 0.16, 'sawtooth', 0.11);
+    setTimeout(() => this.tone(960, 640, 0.22, 'sine', 0.08), 80);
+  }
+
+  playFire() {
+    this.tone(480 + Math.random() * 160, 135, 0.14, 'sawtooth', 0.1);
+  }
+
+  playDoor(opening = true) {
+    this.tone(opening ? 145 : 210, opening ? 235 : 120, 0.15, 'triangle', 0.15);
+  }
+
+  playOreCollect(isDiamond = false) {
+    if (isDiamond) {
+      this.tone(780, 1320, 0.14, 'triangle', 0.13);
+      setTimeout(() => this.tone(1180, 1760, 0.18, 'sine', 0.12), 75);
+    } else {
+      this.tone(520, 780, 0.11, 'triangle', 0.1);
+    }
+  }
+
+  playBoxPlace() {
+    this.tone(175, 115, 0.13, 'triangle', 0.14);
+    setTimeout(() => this.tone(240, 190, 0.09, 'square', 0.07), 65);
+  }
+
+  playDeposit() {
+    this.tone(420, 620, 0.1, 'triangle', 0.11);
+    setTimeout(() => this.tone(620, 880, 0.12, 'triangle', 0.1), 70);
+  }
+
+  playSaveLoad(isSave = true) {
+    if (isSave) {
+      this.tone(440, 660, 0.1, 'triangle', 0.11);
+      setTimeout(() => this.tone(660, 880, 0.14, 'triangle', 0.11), 80);
+    } else {
+      this.tone(330, 520, 0.1, 'triangle', 0.11);
+      setTimeout(() => this.tone(520, 780, 0.12, 'triangle', 0.11), 75);
+      setTimeout(() => this.tone(780, 1040, 0.14, 'sine', 0.1), 150);
+    }
+  }
+
+  playOink(happy = false) {
+    const base = (happy ? 230 : 190) + Math.random() * 45;
+    this.tone(base, base * 1.42, 0.085, 'sawtooth', 0.045);
+    setTimeout(() => {
+      this.tone(base * 1.28, base * 0.85, 0.1, 'triangle', 0.04);
+    }, 90);
+  }
+
+  playBaa(happy = false) {
+    const base = (happy ? 340 : 290) + Math.random() * 55;
+    this.tone(base, base * 0.92, 0.18, 'sawtooth', 0.045);
+    setTimeout(() => {
+      this.tone(base * 0.96, base * 0.78, 0.16, 'triangle', 0.04);
+    }, 110);
+  }
+
+  playBump() {
+    this.tone(125, 68, 0.07, 'sine', 0.07);
+  }
+
+  playExplosion() {
+    if (this.muted) return;
+    this.init();
+    if (!this.ctx) return;
+
+    this.tone(115, 26, 0.55, 'sawtooth', 0.24);
+    this.tone(72, 22, 0.65, 'triangle', 0.22);
+
+    try {
+      const sampleCount = Math.floor(this.ctx.sampleRate * 0.45);
+      const buffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / sampleCount, 1.5);
+      }
+      const noise = this.ctx.createBufferSource();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(950, this.ctx.currentTime);
+      filter.frequency.exponentialRampToValueAtTime(140, this.ctx.currentTime + 0.45);
+
+      gain.gain.setValueAtTime(0.26, this.ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.45);
+
+      noise.buffer = buffer;
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      noise.start();
+    } catch (_) {}
+  }
+}
+
+const sfx = new SoundEngine();
+
+// ============================================================================
+// 2. BLOCK DEFINITIONS & PROCEDURAL 16x16 ATLAS (ZERO WATER)
+// ============================================================================
+const BLOCK = {
+  AIR: 0,
+  GRASS: 1,
+  DIRT: 2,
+  STONE: 3,
+  COBBLESTONE: 4,
+  OAK_LOG: 5,
+  OAK_PLANKS: 6,
+  LEAVES: 7,
+  SAND: 8,
+  BRICK: 9,
+  GLASS: 10,
+  COAL_ORE: 12,
+  GOLD_ORE: 13,
+  TNT: 14,
+  DEEP_SLATE: 15,
+  EMERALD_ORE: 16,
+  DOOR: 17,
+  DIAMOND_ORE: 18,
+  STORAGE_BOX: 19
+};
+
+const HOTBAR_BLOCKS = [
+  BLOCK.GRASS,
+  BLOCK.STONE,
+  BLOCK.OAK_PLANKS,
+  BLOCK.BRICK,
+  BLOCK.GLASS,
+  BLOCK.COBBLESTONE,
+  BLOCK.GOLD_ORE,
+  BLOCK.DOOR,
+  BLOCK.TNT
+];
+
+const FLAMMABLE_BLOCKS = new Set([
+  BLOCK.GRASS,
+  BLOCK.LEAVES,
+  BLOCK.OAK_PLANKS,
+  BLOCK.OAK_LOG,
+  BLOCK.TNT
+]);
+
+const TEX = {
+  GRASS_TOP: 0,
+  GRASS_SIDE: 1,
+  DIRT: 2,
+  STONE: 3,
+  COBBLESTONE: 4,
+  LOG_SIDE: 5,
+  LOG_TOP: 6,
+  PLANKS: 7,
+  LEAVES: 8,
+  SAND: 9,
+  BRICK: 10,
+  GLASS: 11,
+  COAL_ORE: 13,
+  GOLD_ORE: 14,
+  TNT_SIDE: 15,
+  TNT_TOP: 16,
+  DEEP_SLATE: 17,
+  EMERALD_ORE: 18,
+  DOOR: 19,
+  DIAMOND_ORE: 20,
+  STORAGE_BOX_TOP: 21,
+  STORAGE_BOX_SIDE: 22
+};
+
+const BLOCK_DEFS = {
+  [BLOCK.GRASS]: { name: 'Grass Block', solid: true, transparent: false, faces: [TEX.GRASS_SIDE, TEX.GRASS_SIDE, TEX.GRASS_TOP, TEX.DIRT, TEX.GRASS_SIDE, TEX.GRASS_SIDE] },
+  [BLOCK.DIRT]: { name: 'Dirt', solid: true, transparent: false, faces: [TEX.DIRT, TEX.DIRT, TEX.DIRT, TEX.DIRT, TEX.DIRT, TEX.DIRT] },
+  [BLOCK.STONE]: { name: 'Stone', solid: true, transparent: false, faces: [TEX.STONE, TEX.STONE, TEX.STONE, TEX.STONE, TEX.STONE, TEX.STONE] },
+  [BLOCK.COBBLESTONE]: { name: 'Cobblestone', solid: true, transparent: false, faces: [TEX.COBBLESTONE, TEX.COBBLESTONE, TEX.COBBLESTONE, TEX.COBBLESTONE, TEX.COBBLESTONE, TEX.COBBLESTONE] },
+  [BLOCK.OAK_LOG]: { name: 'Oak Log', solid: true, transparent: false, faces: [TEX.LOG_SIDE, TEX.LOG_SIDE, TEX.LOG_TOP, TEX.LOG_TOP, TEX.LOG_SIDE, TEX.LOG_SIDE] },
+  [BLOCK.OAK_PLANKS]: { name: 'Oak Planks', solid: true, transparent: false, faces: [TEX.PLANKS, TEX.PLANKS, TEX.PLANKS, TEX.PLANKS, TEX.PLANKS, TEX.PLANKS] },
+  [BLOCK.LEAVES]: { name: 'Oak Leaves', solid: true, transparent: false, faces: [TEX.LEAVES, TEX.LEAVES, TEX.LEAVES, TEX.LEAVES, TEX.LEAVES, TEX.LEAVES] },
+  [BLOCK.SAND]: { name: 'Sand', solid: true, transparent: false, faces: [TEX.SAND, TEX.SAND, TEX.SAND, TEX.SAND, TEX.SAND, TEX.SAND] },
+  [BLOCK.BRICK]: { name: 'Red Bricks', solid: true, transparent: false, faces: [TEX.BRICK, TEX.BRICK, TEX.BRICK, TEX.BRICK, TEX.BRICK, TEX.BRICK] },
+  [BLOCK.GLASS]: { name: 'Glass Block', solid: true, transparent: true, faces: [TEX.GLASS, TEX.GLASS, TEX.GLASS, TEX.GLASS, TEX.GLASS, TEX.GLASS] },
+  [BLOCK.COAL_ORE]: { name: 'Coal Ore', solid: true, transparent: false, faces: [TEX.COAL_ORE, TEX.COAL_ORE, TEX.COAL_ORE, TEX.COAL_ORE, TEX.COAL_ORE, TEX.COAL_ORE] },
+  [BLOCK.GOLD_ORE]: { name: 'Gold Ore', solid: true, transparent: false, faces: [TEX.GOLD_ORE, TEX.GOLD_ORE, TEX.GOLD_ORE, TEX.GOLD_ORE, TEX.GOLD_ORE, TEX.GOLD_ORE] },
+  [BLOCK.TNT]: { name: 'TNT Explosive (Press F)', solid: true, transparent: false, faces: [TEX.TNT_SIDE, TEX.TNT_SIDE, TEX.TNT_TOP, TEX.TNT_TOP, TEX.TNT_SIDE, TEX.TNT_SIDE] },
+  [BLOCK.DEEP_SLATE]: { name: 'Deep Slate', solid: true, transparent: false, faces: [TEX.DEEP_SLATE, TEX.DEEP_SLATE, TEX.DEEP_SLATE, TEX.DEEP_SLATE, TEX.DEEP_SLATE, TEX.DEEP_SLATE] },
+  [BLOCK.EMERALD_ORE]: { name: 'Crystal Emerald Ore', solid: true, transparent: false, faces: [TEX.EMERALD_ORE, TEX.EMERALD_ORE, TEX.EMERALD_ORE, TEX.EMERALD_ORE, TEX.EMERALD_ORE, TEX.EMERALD_ORE] },
+  [BLOCK.DIAMOND_ORE]: { name: 'Rare Diamond Ore', solid: true, transparent: false, faces: [TEX.DIAMOND_ORE, TEX.DIAMOND_ORE, TEX.DIAMOND_ORE, TEX.DIAMOND_ORE, TEX.DIAMOND_ORE, TEX.DIAMOND_ORE] },
+  [BLOCK.DOOR]: { name: 'Wooden Door (Press D)', solid: true, transparent: true, isDoor: true, faces: [TEX.DOOR, TEX.DOOR, TEX.PLANKS, TEX.PLANKS, TEX.DOOR, TEX.DOOR] },
+  [BLOCK.STORAGE_BOX]: { name: 'Storage Box [V / C / I]', solid: true, transparent: false, faces: [TEX.STORAGE_BOX_SIDE, TEX.STORAGE_BOX_SIDE, TEX.STORAGE_BOX_TOP, TEX.STORAGE_BOX_TOP, TEX.STORAGE_BOX_SIDE, TEX.STORAGE_BOX_SIDE] }
+};
+
+let cachedAtlasCanvas = null;
+
+function generateTextureAtlas() {
+  if (cachedAtlasCanvas) return cachedAtlasCanvas;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  function tileOrigin(idx) {
+    return [(idx % 16) * 16, Math.floor(idx / 16) * 16];
+  }
+
+  function putPx(idx, x, y, color) {
+    const [ox, oy] = tileOrigin(idx);
+    ctx.fillStyle = color;
+    ctx.fillRect(ox + x, oy + y, 1, 1);
+  }
+
+  function noiseTile(idx, palette, seedOffset = 0) {
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const n = Math.sin((x + seedOffset) * 12.9898 + (y - seedOffset) * 78.233) * 43758.5453;
+        const frac = n - Math.floor(n);
+        const col = palette[Math.floor(frac * palette.length) % palette.length];
+        putPx(idx, x, y, col);
+      }
+    }
+  }
+
+  noiseTile(TEX.GRASS_TOP, ['#4ea832', '#58b839', '#43962a', '#63c442'], 1);
+  noiseTile(TEX.GRASS_SIDE, ['#8b5a2b', '#7a4d22', '#966332'], 2);
+  for (let x = 0; x < 16; x++) {
+    const drip = 3 + ((x * 7) % 3);
+    for (let y = 0; y < drip; y++) {
+      putPx(TEX.GRASS_SIDE, x, y, (x + y) % 2 === 0 ? '#52b034' : '#43962a');
+    }
+  }
+
+  noiseTile(TEX.DIRT, ['#8b5a2b', '#7a4d22', '#966332', '#6e441d'], 3);
+  noiseTile(TEX.STONE, ['#7e828a', '#6d7178', '#8e939c', '#5f6369'], 4);
+
+  noiseTile(TEX.COBBLESTONE, ['#666a70', '#54575c', '#777b82'], 5);
+  for (let y = 0; y < 16; y += 4) {
+    for (let x = 0; x < 16; x++) putPx(TEX.COBBLESTONE, x, y, '#3b3e42');
+  }
+  for (let x = 0; x < 16; x += 8) {
+    for (let y = 0; y < 4; y++) putPx(TEX.COBBLESTONE, x, y, '#3b3e42');
+    for (let y = 4; y < 8; y++) putPx(TEX.COBBLESTONE, (x + 4) % 16, y, '#3b3e42');
+    for (let y = 8; y < 12; y++) putPx(TEX.COBBLESTONE, x, y, '#3b3e42');
+    for (let y = 12; y < 16; y++) putPx(TEX.COBBLESTONE, (x + 4) % 16, y, '#3b3e42');
+  }
+
+  noiseTile(TEX.LOG_SIDE, ['#6d4c2f', '#5c3f26', '#7d5837'], 6);
+  for (let x = 2; x < 16; x += 4) {
+    for (let y = 0; y < 16; y++) putPx(TEX.LOG_SIDE, x, y, '#4a311c');
+  }
+
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const d = Math.hypot(x - 7.5, y - 7.5);
+      const col = d > 6.5 ? '#5c3f26' : (Math.round(d) % 2 === 0 ? '#b88b58' : '#c99c67');
+      putPx(TEX.LOG_TOP, x, y, col);
+    }
+  }
+
+  noiseTile(TEX.PLANKS, ['#b58347', '#a6753c', '#c28f51'], 7);
+  for (let y = 0; y < 16; y += 4) {
+    for (let x = 0; x < 16; x++) putPx(TEX.PLANKS, x, y, '#754e23');
+  }
+
+  noiseTile(TEX.LEAVES, ['#2e7d24', '#38912c', '#25691c', '#43a334'], 8);
+  noiseTile(TEX.SAND, ['#e6d595', '#dbc884', '#efe0a5', '#cfb974'], 9);
+
+  noiseTile(TEX.BRICK, ['#a8382b', '#942e22', '#b84235'], 10);
+  for (let y = 0; y < 16; y += 4) {
+    for (let x = 0; x < 16; x++) putPx(TEX.BRICK, x, y, '#cbd5e1');
+  }
+  for (let x = 0; x < 16; x += 8) {
+    for (let y = 0; y < 4; y++) putPx(TEX.BRICK, x, y, '#cbd5e1');
+    for (let y = 4; y < 8; y++) putPx(TEX.BRICK, (x + 4) % 16, y, '#cbd5e1');
+    for (let y = 8; y < 12; y++) putPx(TEX.BRICK, x, y, '#cbd5e1');
+    for (let y = 12; y < 16; y++) putPx(TEX.BRICK, (x + 4) % 16, y, '#cbd5e1');
+  }
+
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const border = x === 0 || x === 15 || y === 0 || y === 15;
+      const glint = (x + y === 5) || (x + y === 6);
+      if (border) putPx(TEX.GLASS, x, y, '#bae6fd');
+      else if (glint) putPx(TEX.GLASS, x, y, '#ffffff');
+      else putPx(TEX.GLASS, x, y, (x + y) % 2 === 0 ? '#7dd3fc' : '#38bdf8');
+    }
+  }
+
+  noiseTile(TEX.COAL_ORE, ['#7e828a', '#6d7178', '#8e939c'], 13);
+  [[3,3],[4,3],[3,4],[11,4],[12,4],[6,10],[7,10],[7,11],[11,11],[12,12]].forEach(([x, y]) => {
+    putPx(TEX.COAL_ORE, x, y, '#1e2024');
+  });
+
+  noiseTile(TEX.GOLD_ORE, ['#7e828a', '#6d7178', '#8e939c'], 14);
+  [[3,3],[4,3],[3,4],[11,4],[12,4],[6,10],[7,10],[7,11],[11,11],[12,12]].forEach(([x, y]) => {
+    putPx(TEX.GOLD_ORE, x, y, '#facc15');
+  });
+  [[4,4],[12,5],[7,11]].forEach(([x, y]) => {
+    putPx(TEX.GOLD_ORE, x, y, '#fef08a');
+  });
+
+  noiseTile(TEX.TNT_SIDE, ['#dc2626', '#b91c1c', '#ef4444'], 15);
+  for (let y = 5; y <= 10; y++) {
+    for (let x = 0; x < 16; x++) putPx(TEX.TNT_SIDE, x, y, '#f8fafc');
+  }
+  const tntGlyphs = [
+    [2,6],[3,6],[4,6],[3,7],[3,8],[3,9],
+    [6,6],[6,7],[6,8],[6,9],[7,7],[8,8],[8,6],[8,7],[8,9],
+    [10,6],[11,6],[12,6],[11,7],[11,8],[11,9]
+  ];
+  tntGlyphs.forEach(([x, y]) => putPx(TEX.TNT_SIDE, x, y, '#111827'));
+
+  noiseTile(TEX.TNT_TOP, ['#dc2626', '#b91c1c'], 16);
+  for (let y = 5; y <= 10; y++) {
+    for (let x = 5; x <= 10; x++) putPx(TEX.TNT_TOP, x, y, '#e2e8f0');
+  }
+  putPx(TEX.TNT_TOP, 7, 7, '#1e293b');
+  putPx(TEX.TNT_TOP, 8, 8, '#1e293b');
+
+  noiseTile(TEX.DEEP_SLATE, ['#333845', '#282c36', '#3d4352', '#1f232b'], 17);
+
+  noiseTile(TEX.EMERALD_ORE, ['#333845', '#282c36', '#3d4352'], 18);
+  [[3,3],[4,3],[3,4],[11,4],[12,4],[6,10],[7,10],[7,11],[11,11],[12,12]].forEach(([x, y]) => {
+    putPx(TEX.EMERALD_ORE, x, y, '#10b981');
+  });
+  [[4,4],[12,5],[7,11]].forEach(([x, y]) => {
+    putPx(TEX.EMERALD_ORE, x, y, '#6ee7b7');
+  });
+
+  noiseTile(TEX.DIAMOND_ORE, ['#383d4a', '#2c303b', '#454b5c'], 19);
+  const diamondClusters = [
+    [3,3],[4,3],[3,4],[4,4],
+    [11,4],[12,4],[11,5],
+    [6,10],[7,10],[6,11],[7,11],
+    [11,11],[12,11]
+  ];
+  diamondClusters.forEach(([x, y], idx) => {
+    putPx(TEX.DIAMOND_ORE, x, y, idx % 3 === 0 ? '#a5f3fc' : '#22d3ee');
+  });
+  [[3,3],[11,4],[6,10]].forEach(([x, y]) => putPx(TEX.DIAMOND_ORE, x, y, '#ecfeff'));
+
+  noiseTile(TEX.STORAGE_BOX_TOP, ['#9a672b', '#875720', '#ab7536'], 21);
+  for (let i = 0; i < 16; i++) {
+    putPx(TEX.STORAGE_BOX_TOP, i, 0, '#d97706');
+    putPx(TEX.STORAGE_BOX_TOP, i, 15, '#d97706');
+    putPx(TEX.STORAGE_BOX_TOP, 0, i, '#d97706');
+    putPx(TEX.STORAGE_BOX_TOP, 15, i, '#d97706');
+  }
+  for (let x = 6; x <= 9; x++) {
+    for (let y = 6; y <= 9; y++) putPx(TEX.STORAGE_BOX_TOP, x, y, '#fef08a');
+  }
+
+  noiseTile(TEX.STORAGE_BOX_SIDE, ['#9a672b', '#875720', '#ab7536'], 22);
+  for (let x = 0; x < 16; x++) {
+    putPx(TEX.STORAGE_BOX_SIDE, x, 0, '#5c3812');
+    putPx(TEX.STORAGE_BOX_SIDE, x, 1, '#5c3812');
+    putPx(TEX.STORAGE_BOX_SIDE, x, 14, '#5c3812');
+    putPx(TEX.STORAGE_BOX_SIDE, x, 15, '#5c3812');
+  }
+  for (let y = 2; y <= 13; y++) {
+    putPx(TEX.STORAGE_BOX_SIDE, 0, y, '#d97706');
+    putPx(TEX.STORAGE_BOX_SIDE, 15, y, '#d97706');
+  }
+  for (let y = 6; y <= 9; y++) {
+    for (let x = 7; x <= 8; x++) putPx(TEX.STORAGE_BOX_SIDE, x, y, '#fde047');
+  }
+
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const frame = x <= 1 || x >= 14 || y <= 1 || y >= 14 || y === 7;
+      const recess =
+        (x >= 3 && x <= 6 && y >= 3 && y <= 6) ||
+        (x >= 9 && x <= 12 && y >= 3 && y <= 6) ||
+        (x >= 3 && x <= 6 && y >= 9 && y <= 12) ||
+        (x >= 9 && x <= 12 && y >= 9 && y <= 12);
+      if (frame) putPx(TEX.DOOR, x, y, '#5c3c1b');
+      else if (recess) putPx(TEX.DOOR, x, y, '#9b6d34');
+      else putPx(TEX.DOOR, x, y, '#b88646');
+    }
+  }
+  putPx(TEX.DOOR, 12, 8, '#facc15');
+  putPx(TEX.DOOR, 13, 8, '#facc15');
+
+  cachedAtlasCanvas = canvas;
+  return canvas;
+}
+
+// ============================================================================
+// 3. 96x112x96 SEEDED VOXEL WORLD (y = 0..111, ZERO WATER)
+// ============================================================================
+const CHUNK_SIZE = 16;
+const WORLD_X = 96;
+const WORLD_Z = 96;
+const WORLD_Y = 112;
+const CHUNKS_X = WORLD_X / CHUNK_SIZE;
+const CHUNKS_Z = WORLD_Z / CHUNK_SIZE;
+
+function randomSeedValue() {
+  return Math.floor(Math.random() * 899999) + 100000;
+}
+
+class VoxelWorld {
+  constructor(seed = randomSeedValue()) {
+    this.seed = seed;
+    this.data = new Uint8Array(WORLD_X * WORLD_Y * WORLD_Z);
+    this.dirtyChunks = new Set();
+    this.pitX = 55;
+    this.pitZ = 48;
+    this.regenerate(seed);
+  }
+
+  idx(x, y, z) {
+    return x + WORLD_X * (z + WORLD_Z * y);
+  }
+
+  inBounds(x, y, z) {
+    return x >= 0 && x < WORLD_X && y >= 0 && y < WORLD_Y && z >= 0 && z < WORLD_Z;
+  }
+
+  getBlock(x, y, z) {
+    if (!this.inBounds(x, y, z)) return BLOCK.AIR;
+    return this.data[this.idx(x, y, z)];
+  }
+
+  setBlock(x, y, z, id, markDirty = true) {
+    if (!this.inBounds(x, y, z)) return;
+    this.data[this.idx(x, y, z)] = id;
+    if (markDirty) {
+      const cx = Math.floor(x / CHUNK_SIZE);
+      const cz = Math.floor(z / CHUNK_SIZE);
+      this.markChunkDirty(cx, cz);
+      if (x % CHUNK_SIZE === 0 && cx > 0) this.markChunkDirty(cx - 1, cz);
+      if (x % CHUNK_SIZE === CHUNK_SIZE - 1 && cx < CHUNKS_X - 1) this.markChunkDirty(cx + 1, cz);
+      if (z % CHUNK_SIZE === 0 && cz > 0) this.markChunkDirty(cx, cz - 1);
+      if (z % CHUNK_SIZE === CHUNK_SIZE - 1 && cz < CHUNKS_Z - 1) this.markChunkDirty(cx, cz + 1);
+    }
+  }
+
+  markChunkDirty(cx, cz) {
+    if (cx >= 0 && cx < CHUNKS_X && cz >= 0 && cz < CHUNKS_Z) {
+      this.dirtyChunks.add(`${cx},${cz}`);
+    }
+  }
+
+  markAllDirty() {
+    for (let cz = 0; cz < CHUNKS_Z; cz++) {
+      for (let cx = 0; cx < CHUNKS_X; cx++) {
+        this.dirtyChunks.add(`${cx},${cz}`);
+      }
+    }
+  }
+
+  hash2(x, z) {
+    const s = Math.sin((x + this.seed * 0.13) * 127.1 + (z - this.seed * 0.19) * 311.7) * 43758.5453123;
+    return s - Math.floor(s);
+  }
+
+  hash3(x, y, z) {
+    const s = Math.sin((x + this.seed * 0.07) * 12.9898 + (y + this.seed * 0.11) * 78.233 + (z - this.seed * 0.05) * 37.719) * 43758.5453;
+    return s - Math.floor(s);
+  }
+
+  surfaceHeight(x, z) {
+    const p1 = (this.seed % 97) * 0.31;
+    const p2 = ((this.seed >> 4) % 89) * 0.27;
+    const freqScale = 0.052 + ((this.seed % 23) * 0.0012);
+    const h1 = Math.sin(x * freqScale + p1) * Math.cos(z * freqScale - p2) * 10.5;
+    const h2 = Math.sin((x + p2 * 7) * (freqScale * 2.1) + (z - p1 * 5) * (freqScale * 1.9)) * 4.4;
+    const ridge = Math.abs(Math.sin(x * (freqScale * 0.55) - z * (freqScale * 0.48) + p1)) * 6.5;
+    return Math.max(22, Math.min(64, Math.floor(40 + h1 + h2 + ridge)));
+  }
+
+  regenerate(newSeed = randomSeedValue()) {
+    this.seed = newSeed;
+    this.data.fill(BLOCK.AIR);
+
+    const p1 = (this.seed % 97) * 0.31;
+    const p2 = ((this.seed >> 4) % 89) * 0.27;
+    this.pitX = Math.max(24, Math.min(WORLD_X - 24, Math.floor(48 + Math.cos(p1) * 14)));
+    this.pitZ = Math.max(24, Math.min(WORLD_Z - 24, Math.floor(48 + Math.sin(p2) * 14)));
+
+    const heightMap = new Int32Array(WORLD_X * WORLD_Z);
+
+    for (let z = 0; z < WORLD_Z; z++) {
+      for (let x = 0; x < WORLD_X; x++) {
+        const surfY = this.surfaceHeight(x, z);
+        heightMap[x + WORLD_X * z] = surfY;
+
+        for (let y = 0; y < WORLD_Y; y++) {
+          if (y === 0) {
+            this.setBlock(x, y, z, BLOCK.DEEP_SLATE, false);
+            continue;
+          }
+
+          if (y > surfY) {
+            this.setBlock(x, y, z, BLOCK.AIR, false);
+            continue;
+          }
+
+          if (y >= 3 && y <= surfY - 4) {
+            const c1 = Math.sin(x * 0.14 + y * 0.18 + p1) * Math.cos(z * 0.14 - y * 0.16 - p2);
+            const c2 = Math.cos((x - y * 1.25 + p2) * 0.1) * Math.sin((z + y * 1.15 - p1) * 0.1);
+            if (Math.abs(c1 + c2) > 1.32) {
+              this.setBlock(x, y, z, BLOCK.AIR, false);
+              continue;
+            }
+          }
+
+          if (y === surfY) {
+            this.setBlock(x, y, z, BLOCK.GRASS, false);
+          } else if (y >= surfY - 3) {
+            this.setBlock(x, y, z, BLOCK.DIRT, false);
+          } else if (y >= 2 && y <= 28 && this.hash3(x, y, z) > 0.986) {
+            this.setBlock(x, y, z, BLOCK.DIAMOND_ORE, false);
+          } else if (y < 20) {
+            const n = this.hash3(x, y, z);
+            if (n > 0.96) this.setBlock(x, y, z, BLOCK.EMERALD_ORE, false);
+            else if (n > 0.93) this.setBlock(x, y, z, BLOCK.GOLD_ORE, false);
+            else if (n > 0.89) this.setBlock(x, y, z, BLOCK.COAL_ORE, false);
+            else this.setBlock(x, y, z, BLOCK.DEEP_SLATE, false);
+          } else {
+            const n = this.hash3(x, y, z);
+            if (n > 0.955) this.setBlock(x, y, z, BLOCK.GOLD_ORE, false);
+            else if (n > 0.91) this.setBlock(x, y, z, BLOCK.COAL_ORE, false);
+            else this.setBlock(x, y, z, BLOCK.STONE, false);
+          }
+        }
+      }
+    }
+
+    const pitX = this.pitX, pitZ = this.pitZ, pitRadius = 4.6;
+    for (let z = pitZ - 6; z <= pitZ + 6; z++) {
+      for (let x = pitX - 6; x <= pitX + 6; x++) {
+        if (x < 1 || x >= WORLD_X - 1 || z < 1 || z >= WORLD_Z - 1) continue;
+        const d = Math.hypot(x - pitX, z - pitZ);
+        if (d <= pitRadius) {
+          const depthDrop = Math.floor((1 - d / (pitRadius + 0.6)) * 30);
+          const topY = heightMap[x + WORLD_X * z];
+          const bottomY = Math.max(5, topY - depthDrop);
+          for (let y = bottomY; y <= topY + 2; y++) {
+            this.setBlock(x, y, z, BLOCK.AIR, false);
+          }
+          this.setBlock(x, bottomY - 1, z, d < 2.2 ? BLOCK.GOLD_ORE : BLOCK.COBBLESTONE, false);
+        }
+      }
+    }
+
+    for (let z = 4; z < WORLD_Z - 4; z += 4) {
+      for (let x = 4; x < WORLD_X - 4; x += 4) {
+        if (Math.hypot(x - 48, z - 50) < 7) continue;
+        if (Math.hypot(x - pitX, z - pitZ) < 8) continue;
+        if (this.hash2(x, z) > 0.68) {
+          let sy = WORLD_Y - 2;
+          while (sy > 1 && this.getBlock(x, sy, z) !== BLOCK.GRASS) sy--;
+          if (sy > 1 && this.getBlock(x, sy + 1, z) === BLOCK.AIR) {
+            this.spawnTree(x, sy + 1, z);
+          }
+        }
+      }
+    }
+
+    const cabX = 40 + (this.seed % 7);
+    const cabZ = 40 + ((this.seed >> 3) % 7);
+    let cabinSy = WORLD_Y - 2;
+    while (cabinSy > 1 && this.getBlock(cabX, cabinSy, cabZ) !== BLOCK.GRASS) cabinSy--;
+    this.spawnStarterCabin(cabX, Math.max(2, cabinSy + 1), cabZ);
+
+    this.markAllDirty();
+  }
+
+  spawnTree(x, y, z) {
+    const trunkH = 4 + Math.floor(this.hash2(x, z) * 2);
+    for (let i = 0; i < trunkH; i++) {
+      this.setBlock(x, y + i, z, BLOCK.OAK_LOG, false);
+    }
+    const crownY = y + trunkH;
+    for (let dy = -1; dy <= 1; dy++) {
+      const r = dy === 1 ? 1 : 2;
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
+          if (dy === 1 && Math.abs(dx) === 1 && Math.abs(dz) === 1) continue;
+          if (this.getBlock(x + dx, crownY + dy, z + dz) === BLOCK.AIR) {
+            this.setBlock(x + dx, crownY + dy, z + dz, BLOCK.LEAVES, false);
+          }
+        }
+      }
+    }
+  }
+
+  spawnStarterCabin(x, y, z) {
+    for (let dy = 0; dy <= 3; dy++) {
+      for (let dz = 0; dz < 5; dz++) {
+        for (let dx = 0; dx < 5; dx++) {
+          if (dy === 0) {
+            this.setBlock(x + dx, y + dy, z + dz, BLOCK.OAK_PLANKS, false);
+          } else if (dy <= 2) {
+            const wall = dx === 0 || dx === 4 || dz === 0 || dz === 4;
+            this.setBlock(x + dx, y + dy, z + dz, wall ? BLOCK.OAK_PLANKS : BLOCK.AIR, false);
+          } else {
+            this.setBlock(x + dx, y + dy, z + dz, BLOCK.BRICK, false);
+          }
+        }
+      }
+    }
+    this.setBlock(x + 2, y + 1, z, BLOCK.DOOR, false);
+    this.setBlock(x + 2, y + 2, z, BLOCK.AIR, false);
+    this.setBlock(x, y + 1, z + 2, BLOCK.GLASS, false);
+    this.setBlock(x + 4, y + 1, z + 2, BLOCK.GLASS, false);
+  }
+}
+
+// ============================================================================
+// 4. 130 SOLID ANIMATED VOXEL ANIMALS (65 PIGS & 65 SHEEP) — ANTI-TRAP & NO HOP
+// ============================================================================
+class VoxelAnimal {
+  constructor(world, openDoors, kind, index, totalOfKind) {
+    this.world = world;
+    this.openDoors = openDoors;
+    this.kind = kind;
+    this.index = index;
+    this.totalOfKind = totalOfKind;
+    this.hp = 3;
+    this.flashTimer = 0;
+    this.respawnSalt = 0;
+    this.resetPlacement(false);
+  }
+
+  resetPlacement(respawnElsewhere = false) {
+    this.hp = 3;
+    this.flashTimer = 0;
+    if (respawnElsewhere) this.respawnSalt += 17.3;
+
+    const kindOffset = this.kind === 'sheep' ? 2.2 : 0.0;
+    const jitter = Math.sin(this.world.seed * 0.17 + this.index * 1.9 + this.respawnSalt) * 1.4;
+    const angle = (this.index / this.totalOfKind) * Math.PI * 2 + kindOffset + (this.index % 5) * 0.27 + this.respawnSalt * 0.37;
+    const radius = respawnElsewhere
+      ? 9.0 + ((this.index * 7 + Math.floor(this.respawnSalt)) % 18) * 2.4
+      : 3.8 + (this.index % 13) * 3.1;
+
+    const tx = Math.max(4.5, Math.min(WORLD_X - 5.5, 48.5 + Math.cos(angle) * (radius + jitter)));
+    const tz = Math.max(4.5, Math.min(WORLD_Z - 5.5, 50.5 + Math.sin(angle) * (radius - jitter)));
+    let ty = this.findGroundY(Math.floor(tx), Math.floor(tz));
+
+    if (this.isBlockedByWorld(tx, ty, tz)) {
+      ty += 1.05;
+    }
+
+    this.x = tx;
+    this.y = ty;
+    this.z = tz;
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.yaw = ((this.index * 1.37 + this.world.seed * 0.05 + this.respawnSalt) % (Math.PI * 2));
+    this.targetYaw = this.yaw;
+    this.walking = this.index % 2 === 0;
+    this.aiTimer = 0.8 + ((this.index * 0.37) % 2.2);
+    this.walkPhase = (this.index * 0.9) % (Math.PI * 2);
+    this.voiceTimer = 4.5 + ((this.index * 1.13) % 12.0);
+    this.calledTimer = 0;
+  }
+
+  findGroundY(gx, gz) {
+    for (let y = WORLD_Y - 2; y > 2; y--) {
+      const b = this.world.getBlock(gx, y, gz);
+      if (b !== BLOCK.AIR && BLOCK_DEFS[b] && BLOCK_DEFS[b].solid) {
+        return y + 1.005;
+      }
+    }
+    return 44;
+  }
+
+  callToPlayer() {
+    this.calledTimer = 9.0;
+    this.walking = true;
+    this.voiceTimer = Math.min(this.voiceTimer, 0.2 + (this.index % 7) * 0.08);
+  }
+
+  applyPunch(dirX, dirZ) {
+    this.hp -= 1;
+    this.flashTimer = 0.22;
+    const len = Math.hypot(dirX, dirZ) || 1;
+    const kx = (dirX / len) * 6.5;
+    const kz = (dirZ / len) * 6.5;
+    const testX = Math.max(2.0, Math.min(WORLD_X - 2.0, this.x + kx * 0.14));
+    const testZ = Math.max(2.0, Math.min(WORLD_Z - 2.0, this.z + kz * 0.14));
+    if (!this.isBlockedByWorld(testX, this.y, testZ)) {
+      this.x = testX;
+      this.z = testZ;
+    }
+    if (this.hp <= 0) {
+      return true;
+    }
+    if (this.kind === 'pig') sfx.playOink(false);
+    else sfx.playBaa(false);
+    return false;
+  }
+
+  isBlockedByWorld(nx, ny, nz) {
+    const hw = 0.36;
+    const h = 0.82;
+    const minX = Math.floor(nx - hw + 1e-4);
+    const maxX = Math.floor(nx + hw - 1e-4);
+    const minY = Math.floor(ny + 0.01);
+    const maxY = Math.floor(ny + h - 1e-4);
+    const minZ = Math.floor(nz - hw + 1e-4);
+    const maxZ = Math.floor(nz + hw - 1e-4);
+
+    for (let y = minY; y <= maxY; y++) {
+      for (let z = minZ; z <= maxZ; z++) {
+        for (let x = minX; x <= maxX; x++) {
+          const b = this.world.getBlock(x, y, z);
+          if (b === BLOCK.DOOR && this.openDoors.has(`${x},${y},${z}`)) continue;
+          if (b !== BLOCK.AIR && BLOCK_DEFS[b] && BLOCK_DEFS[b].solid) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  depenetrateWorld() {
+    if (!this.isBlockedByWorld(this.x, this.y, this.z)) return;
+
+    const offsets = [
+      [0, 0.2, 0], [0, 0.5, 0], [0, 1.05, 0],
+      [0.5, 0, 0], [-0.5, 0, 0], [0, 0, 0.5], [0, 0, -0.5],
+      [0.85, 0, 0], [-0.85, 0, 0], [0, 0, 0.85], [0, 0, -0.85],
+      [0.85, 1.05, 0], [-0.85, 1.05, 0], [0, 1.05, 0.85], [0, 1.05, -0.85]
+    ];
+
+    for (const [ox, oy, oz] of offsets) {
+      const tx = Math.max(1.5, Math.min(WORLD_X - 1.5, this.x + ox));
+      const ty = Math.max(1.05, Math.min(WORLD_Y - 2.0, this.y + oy));
+      const tz = Math.max(1.5, Math.min(WORLD_Z - 1.5, this.z + oz));
+      if (!this.isBlockedByWorld(tx, ty, tz)) {
+        this.x = tx;
+        this.y = ty;
+        this.z = tz;
+        this.vy = 0;
+        return;
+      }
+    }
+
+    const gx = Math.max(2, Math.min(WORLD_X - 3, Math.floor(this.x)));
+    const gz = Math.max(2, Math.min(WORLD_Z - 3, Math.floor(this.z)));
+    this.y = this.findGroundY(gx, gz);
+    this.vy = 0;
+  }
+
+  isBlockedByOtherAnimal(nx, ny, nz, allAnimals) {
+    const minDist = 0.74;
+    for (let i = 0; i < allAnimals.length; i++) {
+      const other = allAnimals[i];
+      if (other === this) continue;
+      if (Math.abs(other.y - ny) > 0.85) continue;
+      const dx = nx - other.x;
+      const dz = nz - other.z;
+      if (dx * dx + dz * dz < minDist * minDist) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  isBlockedByPlayer(nx, ny, nz, player) {
+    const minDist = 0.68;
+    const dx = nx - player.x;
+    const dz = nz - player.z;
+    if (dx * dx + dz * dz >= minDist * minDist) return false;
+    const topY = ny + 0.84;
+    const playerTop = player.y + 1.72;
+    return ny < playerTop && topY > player.y;
+  }
+
+  update(dt, player, allAnimals) {
+    if (this.flashTimer > 0) {
+      this.flashTimer = Math.max(0, this.flashTimer - dt);
+    }
+    this.depenetrateWorld();
+
+    if (this.calledTimer > 0) this.calledTimer -= dt;
+
+    const toPlayerX = player.x - this.x;
+    const toPlayerZ = player.z - this.z;
+    const horizDist = Math.hypot(toPlayerX, toPlayerZ);
+    const vertDiff = Math.abs(player.y - this.y);
+
+    const slotBias = this.kind === 'pig' ? -0.45 : 0.45;
+    const trailAngle = ((this.index - this.totalOfKind * 0.5) / this.totalOfKind) * 2.4 + Math.PI + slotBias;
+    const trailDist = this.calledTimer > 0 ? 1.9 : 3.0 + (this.index % 5) * 0.75;
+    const goalX = player.x + Math.cos(trailAngle) * trailDist;
+    const goalZ = player.z + Math.sin(trailAngle) * trailDist;
+    const dGoalX = goalX - this.x;
+    const dGoalZ = goalZ - this.z;
+    const goalDist = Math.hypot(dGoalX, dGoalZ);
+
+    const shouldFollow =
+      (this.calledTimer > 0 && horizDist > 1.45) ||
+      (horizDist > 3.5 && horizDist < 26.0 && vertDiff < 5.5 && goalDist > 1.25);
+
+    if (shouldFollow) {
+      this.walking = true;
+      this.targetYaw = Math.atan2(dGoalX, -dGoalZ);
+    } else {
+      this.aiTimer -= dt;
+      if (this.aiTimer <= 0) {
+        if (this.walking) {
+          this.walking = false;
+          this.aiTimer = 1.0 + Math.random() * 2.2;
+        } else {
+          this.walking = true;
+          this.targetYaw = this.yaw + (Math.random() - 0.5) * 2.5;
+          this.aiTimer = 1.4 + Math.random() * 2.6;
+        }
+      }
+    }
+
+    let diff = this.targetYaw - this.yaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    this.yaw += diff * Math.min(1, dt * 6.0);
+
+    let moveX = 0;
+    let moveZ = 0;
+    if (this.walking) {
+      const speed = shouldFollow ? (this.calledTimer > 0 ? 4.0 : 2.9) : 1.55;
+      moveX = Math.sin(this.yaw) * speed;
+      moveZ = -Math.cos(this.yaw) * speed;
+      this.walkPhase += dt * (shouldFollow ? 11.0 : 7.5);
+    }
+
+    for (let i = 0; i < allAnimals.length; i++) {
+      const other = allAnimals[i];
+      if (other === this) continue;
+      if (Math.abs(other.y - this.y) > 0.85) continue;
+      const dx = this.x - other.x;
+      const dz = this.z - other.z;
+      const d2 = dx * dx + dz * dz;
+      const minD = 0.76;
+      if (d2 > 1e-6 && d2 < minD * minD) {
+        const d = Math.sqrt(d2);
+        const push = (minD - d) * 5.5;
+        moveX += (dx / d) * push;
+        moveZ += (dz / d) * push;
+      }
+    }
+
+    const pdx = this.x - player.x;
+    const pdz = this.z - player.z;
+    const pd2 = pdx * pdx + pdz * pdz;
+    const minPD = 0.72;
+    if (pd2 > 1e-6 && pd2 < minPD * minPD && Math.abs(this.y - player.y) < 1.3) {
+      const pd = Math.sqrt(pd2);
+      const push = (minPD - pd) * 7.5;
+      moveX += (pdx / pd) * push;
+      moveZ += (pdz / pd) * push;
+    }
+
+    this.vx = moveX;
+    this.vz = moveZ;
+
+    // Horizontal X movement — NO 1-block hopping so pens trap herds
+    const nx = Math.max(2.0, Math.min(WORLD_X - 2.0, this.x + this.vx * dt));
+    if (!this.isBlockedByWorld(nx, this.y, this.z) && !this.isBlockedByOtherAnimal(nx, this.y, this.z, allAnimals) && !this.isBlockedByPlayer(nx, this.y, this.z, player)) {
+      this.x = nx;
+    } else if (!shouldFollow) {
+      this.targetYaw = this.yaw + Math.PI * (0.55 + Math.random() * 0.7);
+    }
+
+    // Horizontal Z movement — NO 1-block hopping
+    const nz = Math.max(2.0, Math.min(WORLD_Z - 2.0, this.z + this.vz * dt));
+    if (!this.isBlockedByWorld(this.x, this.y, nz) && !this.isBlockedByOtherAnimal(this.x, this.y, nz, allAnimals) && !this.isBlockedByPlayer(this.x, this.y, nz, player)) {
+      this.z = nz;
+    } else if (!shouldFollow) {
+      this.targetYaw = this.yaw + Math.PI * (0.55 + Math.random() * 0.7);
+    }
+
+    // Gravity & landing on solid ground/pits/craters
+    this.vy -= 22.0 * dt;
+    this.vy = Math.max(this.vy, -30.0);
+    const nextY = this.y + this.vy * dt;
+    if (!this.isBlockedByWorld(this.x, nextY, this.z)) {
+      this.y = nextY;
+    } else {
+      if (this.vy < 0) {
+        this.y = Math.floor(nextY) + 1.005;
+      }
+      this.vy = 0;
+    }
+
+    if (this.y < 1.05) {
+      this.y = 1.05;
+      this.vy = 0;
+    }
+
+    this.voiceTimer -= dt;
+    if (this.voiceTimer <= 0) {
+      this.voiceTimer = shouldFollow ? (5.5 + Math.random() * 7.5) : (10.0 + Math.random() * 16.0);
+      if (this.kind === 'pig') sfx.playOink(this.calledTimer > 0);
+      else sfx.playBaa(this.calledTimer > 0);
+    }
+  }
+}
+
+// ============================================================================
+// 5. WEBGL 1.0 RENDERER (CLEAN ORIENTED BOXES FOR PIGS & SHEEP)
+// ============================================================================
+const FACE_DEFS = [
+  { dir: [1, 0, 0], shade: 0.85, corners: [[1,0,1],[1,0,0],[1,1,0],[1,1,1]], uvs: [[0,0],[1,0],[1,1],[0,1]] },
+  { dir: [-1, 0, 0], shade: 0.78, corners: [[0,0,0],[0,0,1],[0,1,1],[0,1,0]], uvs: [[0,0],[1,0],[1,1],[0,1]] },
+  { dir: [0, 1, 0], shade: 1.0, corners: [[0,1,1],[1,1,1],[1,1,0],[0,1,0]], uvs: [[0,0],[1,0],[1,1],[0,1]] },
+  { dir: [0, -1, 0], shade: 0.58, corners: [[0,0,0],[1,0,0],[1,0,1],[0,0,1]], uvs: [[0,0],[1,0],[1,1],[0,1]] },
+  { dir: [0, 0, 1], shade: 0.9, corners: [[0,0,1],[1,0,1],[1,1,1],[0,1,1]], uvs: [[0,0],[1,0],[1,1],[0,1]] },
+  { dir: [0, 0, -1], shade: 0.82, corners: [[1,0,0],[0,0,0],[0,1,0],[1,1,0]], uvs: [[0,0],[1,0],[1,1],[0,1]] }
+];
+
+function mat4Multiply(a, b) {
+  const out = new Float32Array(16);
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 4; j++) {
+      out[j * 4 + i] =
+        a[0 * 4 + i] * b[j * 4 + 0] +
+        a[1 * 4 + i] * b[j * 4 + 1] +
+        a[2 * 4 + i] * b[j * 4 + 2] +
+        a[3 * 4 + i] * b[j * 4 + 3];
+    }
+  }
+  return out;
+}
+
+function mat4Perspective(fovRad, aspect, near, far) {
+  const f = 1.0 / Math.tan(fovRad / 2);
+  const nf = 1 / (near - far);
+  return new Float32Array([
+    f / aspect, 0, 0, 0,
+    0, f, 0, 0,
+    0, 0, (far + near) * nf, -1,
+    0, 0, 2 * far * near * nf, 0
+  ]);
+}
+
+function mat4LookAt(eye, center, up) {
+  let zx = eye[0] - center[0];
+  let zy = eye[1] - center[1];
+  let zz = eye[2] - center[2];
+  let len = Math.hypot(zx, zy, zz) || 1;
+  zx /= len; zy /= len; zz /= len;
+
+  let xx = up[1] * zz - up[2] * zy;
+  let xy = up[2] * zx - up[0] * zz;
+  let xz = up[0] * zy - up[1] * zx;
+  len = Math.hypot(xx, xy, xz) || 1;
+  xx /= len; xy /= len; xz /= len;
+
+  const yx = zy * xz - zz * xy;
+  const yy = zz * xx - zx * xz;
+  const yz = zx * xy - zy * xx;
+
+  return new Float32Array([
+    xx, yx, zx, 0,
+    xy, yy, zy, 0,
+    xz, yz, zz, 0,
+    -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+    -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+    -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+    1
+  ]);
+}
+
+class VoxelRenderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    const gl = canvas.getContext('webgl', { antialias: false, powerPreference: 'high-performance' }) ||
+               canvas.getContext('experimental-webgl');
+    if (!gl) {
+      throw new Error('WebGL not supported in this browser.');
+    }
+    this.gl = gl;
+    this.chunkBuffers = new Map();
+    this.initPrograms();
+    this.initAtlasTexture();
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+  }
+
+  compileShader(type, src) {
+    const gl = this.gl;
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      const info = gl.getShaderInfoLog(sh);
+      gl.deleteShader(sh);
+      throw new Error('Shader compile error: ' + info);
+    }
+    return sh;
+  }
+
+  initPrograms() {
+    const gl = this.gl;
+
+    const vsVoxel = `
+      attribute vec3 aPos;
+      attribute vec2 aUv;
+      attribute float aShade;
+      uniform mat4 uViewProj;
+      varying vec2 vUv;
+      varying float vShade;
+      void main() {
+        vUv = aUv;
+        vShade = aShade;
+        gl_Position = uViewProj * vec4(aPos, 1.0);
+      }
+    `;
+
+    const fsVoxel = `
+      precision mediump float;
+      varying vec2 vUv;
+      varying float vShade;
+      uniform sampler2D uTex;
+      uniform float uAmbient;
+      uniform vec3 uSky;
+      void main() {
+        vec4 texel = texture2D(uTex, vUv);
+        if (texel.a < 0.1) discard;
+        float dist = gl_FragCoord.z / gl_FragCoord.w;
+        float fog = clamp((dist - 44.0) / 46.0, 0.0, 0.72);
+        vec3 lit = texel.rgb * vShade * uAmbient;
+        vec3 finalCol = mix(lit, uSky, fog);
+        gl_FragColor = vec4(finalCol, texel.a);
+      }
+    `;
+
+    this.voxelProg = gl.createProgram();
+    gl.attachShader(this.voxelProg, this.compileShader(gl.VERTEX_SHADER, vsVoxel));
+    gl.attachShader(this.voxelProg, this.compileShader(gl.FRAGMENT_SHADER, fsVoxel));
+    gl.linkProgram(this.voxelProg);
+
+    this.aPos = gl.getAttribLocation(this.voxelProg, 'aPos');
+    this.aUv = gl.getAttribLocation(this.voxelProg, 'aUv');
+    this.aShade = gl.getAttribLocation(this.voxelProg, 'aShade');
+    this.uViewProj = gl.getUniformLocation(this.voxelProg, 'uViewProj');
+    this.uTex = gl.getUniformLocation(this.voxelProg, 'uTex');
+    this.uAmbient = gl.getUniformLocation(this.voxelProg, 'uAmbient');
+    this.uSky = gl.getUniformLocation(this.voxelProg, 'uSky');
+
+    const vsFlat = `
+      attribute vec3 aPos;
+      attribute vec4 aColor;
+      uniform mat4 uViewProj;
+      varying vec4 vColor;
+      void main() {
+        vColor = aColor;
+        gl_Position = uViewProj * vec4(aPos, 1.0);
+      }
+    `;
+
+    const fsFlat = `
+      precision mediump float;
+      varying vec4 vColor;
+      void main() {
+        gl_FragColor = vColor;
+      }
+    `;
+
+    this.flatProg = gl.createProgram();
+    gl.attachShader(this.flatProg, this.compileShader(gl.VERTEX_SHADER, vsFlat));
+    gl.attachShader(this.flatProg, this.compileShader(gl.FRAGMENT_SHADER, fsFlat));
+    gl.linkProgram(this.flatProg);
+
+    this.fPos = gl.getAttribLocation(this.flatProg, 'aPos');
+    this.fColor = gl.getAttribLocation(this.flatProg, 'aColor');
+    this.fViewProj = gl.getUniformLocation(this.flatProg, 'uViewProj');
+
+    this.flatBuf = gl.createBuffer();
+    this.lineBuf = gl.createBuffer();
+  }
+
+  initAtlasTexture() {
+    const gl = this.gl;
+    const atlas = generateTextureAtlas();
+    this.atlasTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+    const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+    this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+  }
+
+  rebuildDirtyChunks(world, openDoors) {
+    if (world.dirtyChunks.size === 0) return;
+    for (const key of world.dirtyChunks) {
+      const [cxStr, czStr] = key.split(',');
+      const cx = parseInt(cxStr, 10);
+      const cz = parseInt(czStr, 10);
+      this.buildChunkMesh(world, cx, cz, openDoors);
+    }
+    world.dirtyChunks.clear();
+  }
+
+  buildChunkMesh(world, cx, cz, openDoors) {
+    const gl = this.gl;
+    const solid = [];
+    const trans = [];
+    const startX = cx * CHUNK_SIZE;
+    const startZ = cz * CHUNK_SIZE;
+    const step = 1 / 16;
+    const pad = 0.0005;
+
+    for (let y = 0; y < WORLD_Y; y++) {
+      for (let lz = 0; lz < CHUNK_SIZE; lz++) {
+        const z = startZ + lz;
+        for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+          const x = startX + lx;
+          const id = world.getBlock(x, y, z);
+          if (id === BLOCK.AIR) continue;
+          const def = BLOCK_DEFS[id];
+          if (!def) continue;
+
+          const outArr = def.transparent ? trans : solid;
+          const isOpen = def.isDoor && openDoors.has(`${x},${y},${z}`);
+
+          for (let f = 0; f < 6; f++) {
+            const face = FACE_DEFS[f];
+            const nx = x + face.dir[0];
+            const ny = y + face.dir[1];
+            const nz = z + face.dir[2];
+            const nId = world.getBlock(nx, ny, nz);
+
+            if (nId !== BLOCK.AIR) {
+              const nDef = BLOCK_DEFS[nId];
+              if (nDef && !nDef.transparent) continue;
+              if (id === nId) continue;
+            }
+
+            const tIdx = def.faces[f];
+            const u0 = (tIdx % 16) * step + pad;
+            const v0 = Math.floor(tIdx / 16) * step + pad;
+            const u1 = u0 + step - pad * 2;
+            const v1 = v0 + step - pad * 2;
+
+            let ox = x, oy = y, oz = z;
+            let sx = 1, sy = 1, sz = 1;
+
+            if (def.isDoor) {
+              if (isOpen) {
+                ox = x + 0.85;
+                sx = 0.15;
+              } else {
+                oz = z + 0.42;
+                sz = 0.16;
+              }
+            }
+
+            const qPos = face.corners.map(([cxOff, cyOff, czOff]) => [
+              ox + cxOff * sx,
+              oy + cyOff * sy,
+              oz + czOff * sz
+            ]);
+            const qUv = face.uvs.map(([u, v]) => [u ? u1 : u0, v ? v1 : v0]);
+
+            const tri = [0, 1, 2, 0, 2, 3];
+            for (let t = 0; t < 6; t++) {
+              const k = tri[t];
+              outArr.push(
+                qPos[k][0], qPos[k][1], qPos[k][2],
+                qUv[k][0], qUv[k][1],
+                face.shade
+              );
+            }
+          }
+        }
+      }
+    }
+
+    const key = `${cx},${cz}`;
+    const existing = this.chunkBuffers.get(key);
+    if (existing) {
+      gl.deleteBuffer(existing.solidBuf);
+      gl.deleteBuffer(existing.transBuf);
+    }
+
+    const solidBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, solidBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(solid), gl.STATIC_DRAW);
+
+    const transBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, transBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(trans), gl.STATIC_DRAW);
+
+    this.chunkBuffers.set(key, {
+      solidBuf,
+      solidCount: solid.length / 6,
+      transBuf,
+      transCount: trans.length / 6
+    });
+  }
+
+  pushFilledBox(arr, x, y, z, w, h, d, col) {
+    const x0 = x, y0 = y, z0 = z;
+    const x1 = x + w, y1 = y + h, z1 = z + d;
+    const quads = [
+      [[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1], 0.86],
+      [[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0], 0.78],
+      [[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0], 1.0],
+      [[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1], 0.6],
+      [[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1], 0.92],
+      [[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0], 0.84]
+    ];
+    for (const q of quads) {
+      const sh = q[4];
+      for (const k of [0, 1, 2, 0, 2, 3]) {
+        arr.push(
+          q[k][0], q[k][1], q[k][2],
+          col[0] * sh, col[1] * sh, col[2] * sh, col[3]
+        );
+      }
+    }
+  }
+
+  pushOrientedBox(arr, animal, lx0, ly0, lz0, lx1, ly1, lz1, col) {
+    const cosY = Math.cos(animal.yaw);
+    const sinY = Math.sin(animal.yaw);
+    const ox = animal.x;
+    const oy = animal.y;
+    const oz = animal.z;
+
+    const toWorld = (lx, ly, lz) => [
+      ox + lx * cosY + lz * sinY,
+      oy + ly,
+      oz - lx * sinY + lz * cosY
+    ];
+
+    const c000 = toWorld(lx0, ly0, lz0);
+    const c100 = toWorld(lx1, ly0, lz0);
+    const c110 = toWorld(lx1, ly1, lz0);
+    const c010 = toWorld(lx0, ly1, lz0);
+    const c001 = toWorld(lx0, ly0, lz1);
+    const c101 = toWorld(lx1, ly0, lz1);
+    const c111 = toWorld(lx1, ly1, lz1);
+    const c011 = toWorld(lx0, ly1, lz1);
+
+    const quads = [
+      [c101, c100, c110, c111, 0.86],
+      [c000, c001, c011, c010, 0.78],
+      [c011, c111, c110, c010, 1.0],
+      [c000, c100, c101, c001, 0.62],
+      [c001, c101, c111, c011, 0.92],
+      [c100, c000, c010, c110, 0.84]
+    ];
+
+    for (const q of quads) {
+      const sh = q[4];
+      for (const k of [0, 1, 2, 0, 2, 3]) {
+        arr.push(
+          q[k][0], q[k][1], q[k][2],
+          col[0] * sh, col[1] * sh, col[2] * sh, col[3]
+        );
+      }
+    }
+  }
+
+  pushAnimalMesh(arr, animal) {
+    const stepOff = animal.walking ? Math.sin(animal.walkPhase) * 0.08 : 0;
+    const flash = animal.flashTimer > 0;
+
+    if (animal.kind === 'pig') {
+      const bodyPink = flash ? [1.0, 0.25, 0.25, 1.0] : [0.96, 0.65, 0.68, 1.0];
+      const legPink = flash ? [0.95, 0.2, 0.2, 1.0] : [0.85, 0.48, 0.54, 1.0];
+      const snoutPink = flash ? [1.0, 0.4, 0.4, 1.0] : [0.99, 0.78, 0.80, 1.0];
+      const darkCol = [0.12, 0.12, 0.14, 1.0];
+
+      this.pushOrientedBox(arr, animal, -0.24, 0.0, -0.32 + stepOff, -0.10, 0.22, -0.18 + stepOff, legPink);
+      this.pushOrientedBox(arr, animal,  0.10, 0.0, -0.32 - stepOff,  0.24, 0.22, -0.18 - stepOff, legPink);
+      this.pushOrientedBox(arr, animal, -0.24, 0.0,  0.18 - stepOff, -0.10, 0.22,  0.32 - stepOff, legPink);
+      this.pushOrientedBox(arr, animal,  0.10, 0.0,  0.18 + stepOff,  0.24, 0.22,  0.32 + stepOff, legPink);
+      this.pushOrientedBox(arr, animal, -0.28, 0.22, -0.38, 0.28, 0.64, 0.38, bodyPink);
+      this.pushOrientedBox(arr, animal, -0.21, 0.32, -0.72, 0.21, 0.70, -0.36, bodyPink);
+      this.pushOrientedBox(arr, animal, -0.11, 0.36, -0.82, 0.11, 0.50, -0.72, snoutPink);
+      this.pushOrientedBox(arr, animal, -0.22, 0.54, -0.58, -0.18, 0.61, -0.52, darkCol);
+      this.pushOrientedBox(arr, animal,  0.18, 0.54, -0.58,  0.22, 0.61, -0.52, darkCol);
+      this.pushOrientedBox(arr, animal, -0.22, 0.70, -0.54, -0.12, 0.80, -0.44, legPink);
+      this.pushOrientedBox(arr, animal,  0.12, 0.70, -0.54,  0.22, 0.80, -0.44, legPink);
+    } else {
+      const woolWhite = flash ? [1.0, 0.28, 0.28, 1.0] : [0.95, 0.95, 0.96, 1.0];
+      const faceCharcoal = flash ? [0.85, 0.18, 0.18, 1.0] : [0.24, 0.24, 0.27, 1.0];
+      const earDark = flash ? [0.75, 0.15, 0.15, 1.0] : [0.18, 0.18, 0.20, 1.0];
+      const eyeCol = [0.08, 0.08, 0.10, 1.0];
+
+      this.pushOrientedBox(arr, animal, -0.23, 0.0, -0.30 + stepOff, -0.10, 0.24, -0.17 + stepOff, faceCharcoal);
+      this.pushOrientedBox(arr, animal,  0.10, 0.0, -0.30 - stepOff,  0.23, 0.24, -0.17 - stepOff, faceCharcoal);
+      this.pushOrientedBox(arr, animal, -0.23, 0.0,  0.17 - stepOff, -0.10, 0.24,  0.30 - stepOff, faceCharcoal);
+      this.pushOrientedBox(arr, animal,  0.10, 0.0,  0.17 + stepOff,  0.23, 0.24,  0.30 + stepOff, faceCharcoal);
+      this.pushOrientedBox(arr, animal, -0.31, 0.24, -0.40, 0.31, 0.74, 0.40, woolWhite);
+      this.pushOrientedBox(arr, animal, -0.19, 0.42, -0.72, 0.19, 0.76, -0.38, faceCharcoal);
+      this.pushOrientedBox(arr, animal, -0.21, 0.70, -0.68, 0.21, 0.80, -0.42, woolWhite);
+      this.pushOrientedBox(arr, animal, -0.26, 0.58, -0.58, -0.19, 0.66, -0.48, earDark);
+      this.pushOrientedBox(arr, animal,  0.19, 0.58, -0.58,  0.26, 0.66, -0.48, earDark);
+      this.pushOrientedBox(arr, animal, -0.20, 0.58, -0.73, -0.14, 0.64, -0.70, eyeCol);
+      this.pushOrientedBox(arr, animal,  0.14, 0.58, -0.73,  0.20, 0.64, -0.70, eyeCol);
+    }
+  }
+
+  render(world, player, env, targetHit, particles, primedTnts, fires, animals, shakeOffset) {
+    this.resize();
+    const gl = this.gl;
+    const [sr, sg, sb] = env.skyColor;
+    gl.clearColor(sr, sg, sb, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    const eye = player.getEyePos();
+    const look = player.getLookDir();
+    const viewEye = [eye[0] + shakeOffset[0], eye[1] + shakeOffset[1], eye[2]];
+    const center = [viewEye[0] + look[0], viewEye[1] + look[1], viewEye[2] + look[2]];
+
+    const aspect = this.canvas.width / Math.max(1, this.canvas.height);
+    const proj = mat4Perspective(72 * Math.PI / 180, aspect, 0.08, 150.0);
+    const view = mat4LookAt(viewEye, center, [0, 1, 0]);
+    const viewProj = mat4Multiply(proj, view);
+
+    gl.useProgram(this.voxelProg);
+    gl.uniformMatrix4fv(this.uViewProj, false, viewProj);
+    gl.uniform1f(this.uAmbient, env.ambient);
+    gl.uniform3f(this.uSky, sr, sg, sb);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+    gl.uniform1i(this.uTex, 0);
+
+    const stride = 6 * 4;
+    for (const bufInfo of this.chunkBuffers.values()) {
+      if (bufInfo.solidCount === 0) continue;
+      gl.bindBuffer(gl.ARRAY_BUFFER, bufInfo.solidBuf);
+      gl.enableVertexAttribArray(this.aPos);
+      gl.vertexAttribPointer(this.aPos, 3, gl.FLOAT, false, stride, 0);
+      gl.enableVertexAttribArray(this.aUv);
+      gl.vertexAttribPointer(this.aUv, 2, gl.FLOAT, false, stride, 3 * 4);
+      gl.enableVertexAttribArray(this.aShade);
+      gl.vertexAttribPointer(this.aShade, 1, gl.FLOAT, false, stride, 5 * 4);
+      gl.drawArrays(gl.TRIANGLES, 0, bufInfo.solidCount);
+    }
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    for (const bufInfo of this.chunkBuffers.values()) {
+      if (bufInfo.transCount === 0) continue;
+      gl.bindBuffer(gl.ARRAY_BUFFER, bufInfo.transBuf);
+      gl.enableVertexAttribArray(this.aPos);
+      gl.vertexAttribPointer(this.aPos, 3, gl.FLOAT, false, stride, 0);
+      gl.enableVertexAttribArray(this.aUv);
+      gl.vertexAttribPointer(this.aUv, 2, gl.FLOAT, false, stride, 3 * 4);
+      gl.enableVertexAttribArray(this.aShade);
+      gl.vertexAttribPointer(this.aShade, 1, gl.FLOAT, false, stride, 5 * 4);
+      gl.drawArrays(gl.TRIANGLES, 0, bufInfo.transCount);
+    }
+    gl.depthMask(true);
+
+    const flatVerts = [];
+    const now = performance.now();
+
+    for (let i = 0; i < animals.length; i++) {
+      this.pushAnimalMesh(flatVerts, animals[i]);
+    }
+
+    const sunAngle = env.timeOfDay * Math.PI * 2 - Math.PI * 0.5;
+    const sunDist = 78;
+    const sx = player.x + Math.cos(sunAngle) * sunDist * 0.5;
+    const sy = Math.max(10, player.y + Math.sin(sunAngle) * sunDist);
+    const sz = player.z - 55;
+    this.pushFilledBox(flatVerts, sx - 3.5, sy - 3.5, sz - 3.5, 7, 7, 7, [1.0, 0.92, 0.35, 0.95]);
+
+    const moonAngle = sunAngle + Math.PI;
+    const mx = player.x + Math.cos(moonAngle) * sunDist * 0.5;
+    const my = Math.max(10, player.y + Math.sin(moonAngle) * sunDist);
+    const mz = player.z - 55;
+    this.pushFilledBox(flatVerts, mx - 2.6, my - 2.6, mz - 2.6, 5.2, 5.2, 5.2, [0.85, 0.92, 1.0, 0.9]);
+
+    for (const tnt of primedTnts) {
+      const flash = Math.floor(now / 90) % 2 === 0;
+      const pulse = 1.0 + Math.sin(now * 0.03) * 0.05;
+      const size = 0.98 * pulse;
+      const off = (1 - size) * 0.5;
+      this.pushFilledBox(
+        flatVerts,
+        tnt.x + off,
+        tnt.y + off,
+        tnt.z + off,
+        size,
+        size,
+        size,
+        flash ? [1.0, 0.96, 0.85, 1.0] : [0.92, 0.14, 0.14, 1.0]
+      );
+    }
+
+    for (const fire of fires) {
+      const flick = 0.30 + Math.sin(now * 0.02 + fire.x + fire.z) * 0.08;
+      this.pushFilledBox(
+        flatVerts,
+        fire.x + 0.5 - flick * 0.5,
+        fire.y + 0.08,
+        fire.z + 0.5 - flick * 0.5,
+        flick,
+        0.58 + Math.cos(now * 0.018 + fire.y) * 0.12,
+        flick,
+        [1.0, 0.48, 0.08, 0.95]
+      );
+    }
+
+    for (const p of particles) {
+      this.pushFilledBox(
+        flatVerts,
+        p.x - p.size * 0.5,
+        p.y - p.size * 0.5,
+        p.z - p.size * 0.5,
+        p.size,
+        p.size,
+        p.size,
+        p.color
+      );
+    }
+
+    if (flatVerts.length > 0) {
+      gl.useProgram(this.flatProg);
+      gl.uniformMatrix4fv(this.fViewProj, false, viewProj);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.flatBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(flatVerts), gl.DYNAMIC_DRAW);
+      const fStride = 7 * 4;
+      gl.enableVertexAttribArray(this.fPos);
+      gl.vertexAttribPointer(this.fPos, 3, gl.FLOAT, false, fStride, 0);
+      gl.enableVertexAttribArray(this.fColor);
+      gl.vertexAttribPointer(this.fColor, 4, gl.FLOAT, false, fStride, 3 * 4);
+      gl.drawArrays(gl.TRIANGLES, 0, flatVerts.length / 7);
+    }
+
+    if (targetHit) {
+      const { bx, by, bz } = targetHit;
+      const e = 0.006;
+      const x0 = bx - e, y0 = by - e, z0 = bz - e;
+      const x1 = bx + 1 + e, y1 = by + 1 + e, z1 = bz + 1 + e;
+      const edges = [
+        [x0,y0,z0],[x1,y0,z0], [x1,y0,z0],[x1,y0,z1], [x1,y0,z1],[x0,y0,z1], [x0,y0,z1],[x0,y0,z0],
+        [x0,y1,z0],[x1,y1,z0], [x1,y1,z0],[x1,y1,z1], [x1,y1,z1],[x0,y1,z1], [x0,y1,z1],[x0,y1,z0],
+        [x0,y0,z0],[x0,y1,z0], [x1,y0,z0],[x1,y1,z0], [x1,y0,z1],[x1,y1,z1], [x0,y0,z1],[x0,y1,z1]
+      ];
+      const lineData = [];
+      for (const pt of edges) {
+        lineData.push(pt[0], pt[1], pt[2], 1.0, 1.0, 0.25, 0.95);
+      }
+      gl.useProgram(this.flatProg);
+      gl.uniformMatrix4fv(this.fViewProj, false, viewProj);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lineBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lineData), gl.DYNAMIC_DRAW);
+      const lStride = 7 * 4;
+      gl.enableVertexAttribArray(this.fPos);
+      gl.vertexAttribPointer(this.fPos, 3, gl.FLOAT, false, lStride, 0);
+      gl.enableVertexAttribArray(this.fColor);
+      gl.vertexAttribPointer(this.fColor, 4, gl.FLOAT, false, lStride, 3 * 4);
+      gl.drawArrays(gl.LINES, 0, edges.length);
+    }
+
+    gl.disable(gl.BLEND);
+  }
+}
+
+// ============================================================================
+// 6. FIRST-PERSON PLAYER PHYSICS (SOLID WORLD + SOLID ANIMAL COLLISION)
+// ============================================================================
+class Player {
+  constructor(world, openDoors) {
+    this.world = world;
+    this.openDoors = openDoors;
+    this.resetPosition();
+  }
+
+  resetPosition() {
+    this.x = 48.5;
+    this.z = 50.5;
+    this.y = this.findSafeSpawnY(48, 50);
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.yaw = 0;
+    this.pitch = -0.08;
+    this.eyeHeight = 1.62;
+    this.onGround = false;
+    this.stepAccum = 0;
+    this.bumpCooldown = 0;
+  }
+
+  findSafeSpawnY(sx, sz) {
+    for (let y = WORLD_Y - 2; y > 2; y--) {
+      const b = this.world.getBlock(sx, y, sz);
+      if (b !== BLOCK.AIR && BLOCK_DEFS[b] && BLOCK_DEFS[b].solid) {
+        return y + 1.02;
+      }
+    }
+    return 44;
+  }
+
+  getEyePos() {
+    return [this.x, this.y + this.eyeHeight, this.z];
+  }
+
+  getLookDir() {
+    const cp = Math.cos(this.pitch);
+    return [
+      Math.sin(this.yaw) * cp,
+      Math.sin(this.pitch),
+      -Math.cos(this.yaw) * cp
+    ];
+  }
+
+  collidesBlockAt(nx, ny, nz) {
+    const hw = 0.28;
+    const h = 1.72;
+    const minX = Math.floor(nx - hw);
+    const maxX = Math.floor(nx + hw);
+    const minY = Math.floor(ny);
+    const maxY = Math.floor(ny + h);
+    const minZ = Math.floor(nz - hw);
+    const maxZ = Math.floor(nz + hw);
+
+    for (let y = minY; y <= maxY; y++) {
+      for (let z = minZ; z <= maxZ; z++) {
+        for (let x = minX; x <= maxX; x++) {
+          const b = this.world.getBlock(x, y, z);
+          if (b === BLOCK.DOOR && this.openDoors.has(`${x},${y},${z}`)) continue;
+          if (b !== BLOCK.AIR && BLOCK_DEFS[b] && BLOCK_DEFS[b].solid) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  collidesAnimalAt(nx, ny, nz, animals) {
+    const minDist = 0.65;
+    for (let i = 0; i < animals.length; i++) {
+      const a = animals[i];
+      const dx = nx - a.x;
+      const dz = nz - a.z;
+      if (dx * dx + dz * dz < minDist * minDist) {
+        const topY = a.y + 0.84;
+        const playerTop = ny + 1.72;
+        if (ny < topY && playerTop > a.y) {
+          return a;
+        }
+      }
+    }
+    return null;
+  }
+
+  canOccupy(nx, ny, nz, animals) {
+    if (this.collidesBlockAt(nx, ny, nz)) return false;
+    if (this.collidesAnimalAt(nx, ny, nz, animals)) return false;
+    return true;
+  }
+
+  triggerJump() {
+    if (this.onGround) {
+      this.vy = 8.4;
+      this.onGround = false;
+      sfx.playJump();
+    }
+  }
+
+  update(dt, input, animals, onLandDust) {
+    if (this.bumpCooldown > 0) this.bumpCooldown -= dt;
+
+    let moveForward = input.joyY;
+    let moveRight = input.joyX;
+    if (input.keys.has('ArrowUp')) moveForward += 1;
+    if (input.keys.has('ArrowDown')) moveForward -= 1;
+    if (input.keys.has('ArrowLeft')) moveRight -= 1;
+    if (input.keys.has('ArrowRight')) moveRight += 1;
+
+    const len = Math.hypot(moveForward, moveRight);
+    if (len > 1) {
+      moveForward /= len;
+      moveRight /= len;
+    }
+
+    const fwdX = Math.sin(this.yaw);
+    const fwdZ = -Math.cos(this.yaw);
+    const rightX = Math.cos(this.yaw);
+    const rightZ = Math.sin(this.yaw);
+
+    const speed = 7.8;
+    const wishVx = (fwdX * moveForward + rightX * moveRight) * speed;
+    const wishVz = (fwdZ * moveForward + rightZ * moveRight) * speed;
+
+    this.vx += (wishVx - this.vx) * Math.min(1, dt * 14);
+    this.vz += (wishVz - this.vz) * Math.min(1, dt * 14);
+
+    const liftingWithW = input.keys.has('KeyW') || input.touchFlyUp;
+    if (liftingWithW) {
+      this.vy += (9.8 - this.vy) * Math.min(1, dt * 12);
+      this.onGround = false;
+    } else {
+      this.vy -= 24.0 * dt;
+      this.vy = Math.max(this.vy, -38.0);
+    }
+
+    const nextX = this.x + this.vx * dt;
+    if (this.canOccupy(nextX, this.y, this.z, animals)) {
+      this.x = nextX;
+    } else {
+      const hitA = this.collidesAnimalAt(nextX, this.y, this.z, animals);
+      if (hitA && this.bumpCooldown <= 0) {
+        this.bumpCooldown = 0.5;
+        sfx.playBump();
+      }
+      this.vx = 0;
+    }
+
+    const nextZ = this.z + this.vz * dt;
+    if (this.canOccupy(this.x, this.y, nextZ, animals)) {
+      this.z = nextZ;
+    } else {
+      const hitA = this.collidesAnimalAt(this.x, this.y, nextZ, animals);
+      if (hitA && this.bumpCooldown <= 0) {
+        this.bumpCooldown = 0.5;
+        sfx.playBump();
+      }
+      this.vz = 0;
+    }
+
+    const wasOnGround = this.onGround;
+    const impactVy = this.vy;
+    const nextY = this.y + this.vy * dt;
+    if (this.canOccupy(this.x, nextY, this.z, animals)) {
+      this.y = nextY;
+      this.onGround = false;
+    } else {
+      if (this.vy < 0) {
+        this.onGround = true;
+        if (!wasOnGround && impactVy < -6.5) {
+          sfx.playStep();
+          if (onLandDust) onLandDust(this.x, this.y, this.z);
+        }
+      }
+      this.vy = 0;
+    }
+
+    this.x = Math.max(0.4, Math.min(WORLD_X - 0.4, this.x));
+    this.z = Math.max(0.4, Math.min(WORLD_Z - 0.4, this.z));
+    if (this.y < 1.05) {
+      this.y = 1.05;
+      this.vy = 0;
+      this.onGround = true;
+    } else if (this.y > WORLD_Y + 30) {
+      this.y = WORLD_Y + 30;
+      this.vy = Math.min(this.vy, 0);
+    }
+
+    const horizSpeed = Math.hypot(this.vx, this.vz);
+    if (this.onGround && horizSpeed > 1.2) {
+      this.stepAccum += horizSpeed * dt;
+      if (this.stepAccum > 2.6) {
+        this.stepAccum = 0;
+        sfx.playStep();
+      }
+    }
+  }
+}
+
+// ============================================================================
+// 7. RAYCASTING & INTERACTIVE SANDBOX MECHANICS
+// ============================================================================
+function raycastVoxel(world, origin, dir, maxDist = 7.5) {
+  let x = Math.floor(origin[0]);
+  let y = Math.floor(origin[1]);
+  let z = Math.floor(origin[2]);
+
+  const stepX = dir[0] >= 0 ? 1 : -1;
+  const stepY = dir[1] >= 0 ? 1 : -1;
+  const stepZ = dir[2] >= 0 ? 1 : -1;
+
+  const tDeltaX = Math.abs(dir[0]) > 1e-6 ? Math.abs(1 / dir[0]) : 1e9;
+  const tDeltaY = Math.abs(dir[1]) > 1e-6 ? Math.abs(1 / dir[1]) : 1e9;
+  const tDeltaZ = Math.abs(dir[2]) > 1e-6 ? Math.abs(1 / dir[2]) : 1e9;
+
+  let tMaxX = Math.abs(dir[0]) > 1e-6
+    ? ((dir[0] > 0 ? x + 1 - origin[0] : origin[0] - x) * tDeltaX)
+    : 1e9;
+  let tMaxY = Math.abs(dir[1]) > 1e-6
+    ? ((dir[1] > 0 ? y + 1 - origin[1] : origin[1] - y) * tDeltaY)
+    : 1e9;
+  let tMaxZ = Math.abs(dir[2]) > 1e-6
+    ? ((dir[2] > 0 ? z + 1 - origin[2] : origin[2] - z) * tDeltaZ)
+    : 1e9;
+
+  let prev = null;
+  let dist = 0;
+
+  while (dist <= maxDist) {
+    if (world.inBounds(x, y, z)) {
+      const b = world.getBlock(x, y, z);
+      if (b !== BLOCK.AIR) {
+        return { bx: x, by: y, bz: z, blockId: b, prev };
+      }
+    }
+    prev = [x, y, z];
+    if (tMaxX < tMaxY) {
+      if (tMaxX < tMaxZ) {
+        x += stepX; dist = tMaxX; tMaxX += tDeltaX;
+      } else {
+        z += stepZ; dist = tMaxZ; tMaxZ += tDeltaZ;
+      }
+    } else {
+      if (tMaxY < tMaxZ) {
+        y += stepY; dist = tMaxY; tMaxY += tDeltaY;
+      } else {
+        z += stepZ; dist = tMaxZ; tMaxZ += tDeltaZ;
+      }
+    }
+  }
+  return null;
+}
+
+// ============================================================================
+// 8. SAVE & LOAD SERIALIZATION (RLE VOXEL COMPRESSION + STORAGE + JSON)
+// ============================================================================
+const MANUAL_SAVE_KEY = 'voxel_craft_64_manual_save_v1';
+const AUTO_SAVE_KEY = 'voxel_craft_64_exit_autosave_v1';
+
+function encodeVoxelDataRLE(uint8Arr) {
+  const out = [];
+  let i = 0;
+  const n = uint8Arr.length;
+  while (i < n) {
+    const val = uint8Arr[i];
+    let run = 1;
+    while (i + run < n && uint8Arr[i + run] === val && run < 65535) {
+      run++;
+    }
+    out.push(val, run & 0xff, (run >> 8) & 0xff);
+    i += run;
+  }
+  const bytes = new Uint8Array(out);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function decodeVoxelDataRLE(base64Str, targetArr) {
+  const binary = atob(base64Str);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  targetArr.fill(0);
+  let writeIdx = 0;
+  for (let i = 0; i + 2 < bytes.length && writeIdx < targetArr.length; i += 3) {
+    const val = bytes[i];
+    const run = bytes[i + 1] | (bytes[i + 2] << 8);
+    const end = Math.min(targetArr.length, writeIdx + run);
+    targetArr.fill(val, writeIdx, end);
+    writeIdx = end;
+  }
+  return writeIdx === targetArr.length;
+}
+
+function safeStorageGet(key) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch (_) {
+    return null;
+  }
+}
+
+function safeStorageSet(key, value) {
+  try {
+    window.localStorage.setItem(key, value);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function formatSaveTimestamp(ts) {
+  if (!ts) return 'Unknown time';
+  try {
+    const d = new Date(ts);
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) +
+      ' (' + d.toLocaleDateString() + ')';
+  } catch (_) {
+    return 'Saved';
+  }
+}
+
+// ============================================================================
+// 9. GAME STATE, 65 PIGS + 65 SHEEP HERD, ORE BOXES & MAIN LOOP
+// ============================================================================
+const PIG_COUNT = 65;
+const SHEEP_COUNT = 65;
+
+const ORE_META = {
+  coal: { label: 'Coal Ore', color: [0.22, 0.23, 0.27, 1], badge: '#94a3b8' },
+  gold: { label: 'Gold Ore', color: [0.98, 0.84, 0.14, 1], badge: '#facc15' },
+  emerald: { label: 'Crystal Emerald Ore', color: [0.12, 0.82, 0.54, 1], badge: '#34d399' },
+  diamond: { label: 'Rare Diamond Ore', color: [0.18, 0.88, 0.99, 1], badge: '#22d3ee' }
+};
+
+function blockToOreKey(blockId) {
+  if (blockId === BLOCK.COAL_ORE) return 'coal';
+  if (blockId === BLOCK.GOLD_ORE) return 'gold';
+  if (blockId === BLOCK.EMERALD_ORE) return 'emerald';
+  if (blockId === BLOCK.DIAMOND_ORE) return 'diamond';
+  return null;
+}
+
+const canvas = document.getElementById('glCanvas');
+const world = new VoxelWorld(randomSeedValue());
+const openDoors = new Set();
+const renderer = new VoxelRenderer(canvas);
+const player = new Player(world, openDoors);
+
+const animals = [
+  ...Array.from({ length: PIG_COUNT }, (_, i) => new VoxelAnimal(world, openDoors, 'pig', i, PIG_COUNT)),
+  ...Array.from({ length: SHEEP_COUNT }, (_, i) => new VoxelAnimal(world, openDoors, 'sheep', i, SHEEP_COUNT))
+];
+
+const state = {
+  paused: false,
+  inspectorOpen: false,
+  selectedBoxIndex: 0,
+  selectedInspectorItem: 0,
+  storageBoxes: [],
+  oreStash: { coal: 0, gold: 0, emerald: 0, diamond: 0 },
+  selectedSlot: 8,
+  isBreaking: false,
+  actionCooldown: 0,
+  punchCooldown: 0,
+  particles: [],
+  primedTnts: [],
+  fires: [],
+  shakeTime: 0,
+  shakeIntensity: 0,
+  env: {
+    timeOfDay: 0.25,
+    autoCycle: true,
+    lantern: true,
+    ambient: 1.0,
+    skyColor: [0.47, 0.74, 0.98]
+  }
+};
+
+let lastManualSaveLabel = 'None';
+
+function buildSavePayload() {
+  return {
+    version: 1,
+    savedAt: Date.now(),
+    seed: world.seed,
+    pitX: world.pitX,
+    pitZ: world.pitZ,
+    worldRLE: encodeVoxelDataRLE(world.data),
+    openDoors: Array.from(openDoors),
+    storageBoxes: state.storageBoxes.map((b) => ({
+      x: b.x,
+      y: b.y,
+      z: b.z,
+      items: {
+        coal: b.items.coal || 0,
+        gold: b.items.gold || 0,
+        emerald: b.items.emerald || 0,
+        diamond: b.items.diamond || 0
+      }
+    })),
+    oreStash: {
+      coal: state.oreStash.coal || 0,
+      gold: state.oreStash.gold || 0,
+      emerald: state.oreStash.emerald || 0,
+      diamond: state.oreStash.diamond || 0
+    },
+    selectedSlot: state.selectedSlot,
+    player: {
+      x: player.x,
+      y: player.y,
+      z: player.z,
+      vx: player.vx,
+      vy: player.vy,
+      vz: player.vz,
+      yaw: player.yaw,
+      pitch: player.pitch,
+      onGround: player.onGround
+    },
+    env: {
+      timeOfDay: state.env.timeOfDay,
+      autoCycle: state.env.autoCycle,
+      lantern: state.env.lantern
+    },
+    primedTnts: state.primedTnts.map((t) => ({ x: t.x, y: t.y, z: t.z, fuse: t.fuse })),
+    fires: state.fires.map((f) => ({
+      x: f.x,
+      y: f.y,
+      z: f.z,
+      blockId: f.blockId,
+      life: f.life,
+      spreadTimer: f.spreadTimer
+    })),
+    animals: animals.map((a) => ({
+      kind: a.kind,
+      x: a.x,
+      y: a.y,
+      z: a.z,
+      yaw: a.yaw,
+      targetYaw: a.targetYaw,
+      hp: a.hp,
+      walking: a.walking,
+      calledTimer: a.calledTimer,
+      respawnSalt: a.respawnSalt
+    }))
+  };
+}
+
+function applySavePayload(data) {
+  if (!data || typeof data !== 'object' || typeof data.worldRLE !== 'string') {
+    return false;
+  }
+
+  const nextWorldData = new Uint8Array(WORLD_X * WORLD_Y * WORLD_Z);
+  if (!decodeVoxelDataRLE(data.worldRLE, nextWorldData)) {
+    return false;
+  }
+
+  world.seed = typeof data.seed === 'number' ? data.seed : world.seed;
+  if (typeof data.pitX === 'number') world.pitX = data.pitX;
+  if (typeof data.pitZ === 'number') world.pitZ = data.pitZ;
+  world.data.set(nextWorldData);
+
+  openDoors.clear();
+  if (Array.isArray(data.openDoors)) {
+    for (const key of data.openDoors) {
+      if (typeof key === 'string') openDoors.add(key);
+    }
+  }
+
+  state.storageBoxes = Array.isArray(data.storageBoxes)
+    ? data.storageBoxes.map((b) => ({
+        x: Math.floor(b.x || 0),
+        y: Math.floor(b.y || 0),
+        z: Math.floor(b.z || 0),
+        items: {
+          coal: Number(b.items && b.items.coal) || 0,
+          gold: Number(b.items && b.items.gold) || 0,
+          emerald: Number(b.items && b.items.emerald) || 0,
+          diamond: Number(b.items && b.items.diamond) || 0
+        }
+      }))
+    : [];
+
+  state.oreStash = {
+    coal: Number(data.oreStash && data.oreStash.coal) || 0,
+    gold: Number(data.oreStash && data.oreStash.gold) || 0,
+    emerald: Number(data.oreStash && data.oreStash.emerald) || 0,
+    diamond: Number(data.oreStash && data.oreStash.diamond) || 0
+  };
+
+  if (typeof data.selectedSlot === 'number') {
+    selectSlot(data.selectedSlot);
+  }
+
+  if (data.player && typeof data.player === 'object') {
+    player.x = Math.max(0.4, Math.min(WORLD_X - 0.4, Number(data.player.x) || 48.5));
+    player.y = Math.max(1.05, Math.min(WORLD_Y + 30, Number(data.player.y) || 44));
+    player.z = Math.max(0.4, Math.min(WORLD_Z - 0.4, Number(data.player.z) || 50.5));
+    player.vx = Number(data.player.vx) || 0;
+    player.vy = Number(data.player.vy) || 0;
+    player.vz = Number(data.player.vz) || 0;
+    player.yaw = Number(data.player.yaw) || 0;
+    player.pitch = Math.max(-Math.PI / 2 + 0.02, Math.min(Math.PI / 2 - 0.02, Number(data.player.pitch) || -0.08));
+    player.onGround = Boolean(data.player.onGround);
+  }
+
+  if (data.env && typeof data.env === 'object') {
+    if (typeof data.env.timeOfDay === 'number') state.env.timeOfDay = data.env.timeOfDay;
+    if (typeof data.env.autoCycle === 'boolean') state.env.autoCycle = data.env.autoCycle;
+    if (typeof data.env.lantern === 'boolean') state.env.lantern = data.env.lantern;
+  }
+
+  state.primedTnts = Array.isArray(data.primedTnts)
+    ? data.primedTnts.map((t) => ({ x: t.x, y: t.y, z: t.z, fuse: t.fuse }))
+    : [];
+  state.fires = Array.isArray(data.fires)
+    ? data.fires.map((f) => ({
+        x: f.x,
+        y: f.y,
+        z: f.z,
+        blockId: f.blockId,
+        life: f.life,
+        spreadTimer: f.spreadTimer
+      }))
+    : [];
+  state.particles = [];
+  state.shakeTime = 0;
+
+  if (Array.isArray(data.animals)) {
+    const count = Math.min(animals.length, data.animals.length);
+    for (let i = 0; i < count; i++) {
+      const savedA = data.animals[i];
+      const a = animals[i];
+      if (!savedA) continue;
+      a.x = Math.max(1.5, Math.min(WORLD_X - 1.5, Number(savedA.x) || a.x));
+      a.y = Math.max(1.05, Math.min(WORLD_Y - 2.0, Number(savedA.y) || a.y));
+      a.z = Math.max(1.5, Math.min(WORLD_Z - 1.5, Number(savedA.z) || a.z));
+      a.yaw = Number(savedA.yaw) || a.yaw;
+      a.targetYaw = Number(savedA.targetYaw) || a.yaw;
+      a.hp = Number(savedA.hp) || 3;
+      a.walking = Boolean(savedA.walking);
+      a.calledTimer = Number(savedA.calledTimer) || 0;
+      a.respawnSalt = Number(savedA.respawnSalt) || 0;
+      a.flashTimer = 0;
+      a.vx = 0;
+      a.vy = 0;
+      a.vz = 0;
+      a.depenetrateWorld();
+    }
+  }
+
+  state.inspectorOpen = false;
+  document.getElementById('boxInspector').classList.add('hidden');
+  updateOreHud();
+  world.markAllDirty();
+  renderer.rebuildDirtyChunks(world, openDoors);
+  return true;
+}
+
+function updateSaveSlotStatusUI() {
+  const statusEl = document.getElementById('saveSlotStatus');
+  if (!statusEl) return;
+
+  let manualInfo = 'None';
+  const rawManual = safeStorageGet(MANUAL_SAVE_KEY);
+  if (rawManual) {
+    try {
+      const parsed = JSON.parse(rawManual);
+      manualInfo = `Seed #${parsed.seed} at ${formatSaveTimestamp(parsed.savedAt)}`;
+    } catch (_) {
+      manualInfo = 'Saved';
+    }
+  }
+
+  let autoInfo = 'None';
+  const rawAuto = safeStorageGet(AUTO_SAVE_KEY);
+  if (rawAuto) {
+    try {
+      const parsed = JSON.parse(rawAuto);
+      autoInfo = `Seed #${parsed.seed} at ${formatSaveTimestamp(parsed.savedAt)}`;
+    } catch (_) {
+      autoInfo = 'Saved';
+    }
+  }
+
+  lastManualSaveLabel = manualInfo;
+  statusEl.textContent = `Manual Save [K]: ${manualInfo} | Exit Autosave: ${autoInfo}`;
+}
+
+function saveGameToSlot(slotKey = MANUAL_SAVE_KEY, silent = false) {
+  try {
+    const payload = buildSavePayload();
+    const json = JSON.stringify(payload);
+    const ok = safeStorageSet(slotKey, json);
+    updateSaveSlotStatusUI();
+    if (!silent) {
+      if (ok) {
+        sfx.playSaveLoad(true);
+        showToast(`Game Saved! (Seed #${world.seed} \u2022 Press O anytime to Load)`);
+      } else {
+        showToast('Browser storage blocked — use Export Save to download your .json save!');
+      }
+    }
+    return ok;
+  } catch (_) {
+    if (!silent) showToast('Could not serialize save data.');
+    return false;
+  }
+}
+
+function loadGameFromSlot(slotKey = MANUAL_SAVE_KEY, label = 'Manual Save') {
+  let raw = safeStorageGet(slotKey);
+  if (!raw && slotKey === MANUAL_SAVE_KEY) {
+    raw = safeStorageGet(AUTO_SAVE_KEY);
+    label = 'Exit Autosave';
+  }
+  if (!raw) {
+    showToast('No saved game found yet! Press K to Save or Import Save (.json).');
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (applySavePayload(parsed)) {
+      sfx.playSaveLoad(false);
+      showToast(`Loaded ${label}! (Seed #${world.seed} \u2022 ${state.storageBoxes.length} Boxes)`);
+      return true;
+    }
+  } catch (_) {}
+  showToast('Saved game file could not be read.');
+  return false;
+}
+
+function exportSaveFile() {
+  try {
+    const payload = buildSavePayload();
+    const json = JSON.stringify(payload);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `voxel_craft_64_seed_${world.seed}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    sfx.playSaveLoad(true);
+    showToast(`Downloaded save file: voxel_craft_64_seed_${world.seed}.json`);
+  } catch (_) {
+    showToast('Export failed in this viewer — use Save [K] instead.');
+  }
+}
+
+function triggerImportSaveFile() {
+  const inputEl = document.getElementById('importSaveInput');
+  if (!inputEl) return;
+  inputEl.value = '';
+  inputEl.click();
+}
+
+const input = {
+  keys: new Set(),
+  joyX: 0,
+  joyY: 0,
+  touchFlyUp: false
+};
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2300);
+}
+
+let fistSwingTimer = null;
+function triggerFistSwing() {
+  const arm = document.getElementById('fistArm');
+  if (!arm) return;
+  arm.classList.remove('punching');
+  void arm.offsetWidth;
+  arm.classList.add('punching');
+  clearTimeout(fistSwingTimer);
+  fistSwingTimer = setTimeout(() => arm.classList.remove('punching'), 170);
+}
+
+function updateOreHud() {
+  const s = state.oreStash;
+  const el = document.getElementById('oreHudText');
+  if (el) {
+    el.textContent =
+      `STASH \u2022 Coal ${s.coal} | Gold ${s.gold} | Emerald ${s.emerald} | Diamond ${s.diamond} \u2022 BOXES: ${state.storageBoxes.length}`;
+  }
+}
+
+function spawnHitSparks(px, py, pz, color) {
+  for (let i = 0; i < 10; i++) {
+    state.particles.push({
+      x: px + (Math.random() - 0.5) * 0.35,
+      y: py + (Math.random() - 0.5) * 0.35,
+      z: pz + (Math.random() - 0.5) * 0.35,
+      vx: (Math.random() - 0.5) * 4.5,
+      vy: 1.5 + Math.random() * 3.2,
+      vz: (Math.random() - 0.5) * 4.5,
+      size: 0.11 + Math.random() * 0.06,
+      life: 0.32 + Math.random() * 0.15,
+      color
+    });
+  }
+}
+
+function collectOreFromBlock(blockId, bx, by, bz) {
+  const key = blockToOreKey(blockId);
+  if (!key) return false;
+  state.oreStash[key] += 1;
+  updateOreHud();
+  const isDiamond = key === 'diamond';
+  sfx.playOreCollect(isDiamond);
+  spawnHitSparks(bx + 0.5, by + 0.5, bz + 0.5, ORE_META[key].color);
+  showToast(
+    isDiamond
+      ? 'Found RARE DIAMOND ORE! (+1 Diamond in Stash)'
+      : `Collected ${ORE_META[key].label}! (+1 in Stash)`
+  );
+  return true;
+}
+
+function findNearestStorageBox(maxDist = 8.5) {
+  let bestIdx = -1;
+  let bestDist = maxDist;
+  for (let i = 0; i < state.storageBoxes.length; i++) {
+    const b = state.storageBoxes[i];
+    if (world.getBlock(b.x, b.y, b.z) !== BLOCK.STORAGE_BOX) continue;
+    const d = Math.hypot((b.x + 0.5) - player.x, (b.y + 0.5) - (player.y + 0.8), (b.z + 0.5) - player.z);
+    if (d <= bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function placeStorageBoxWithV() {
+  const hit = raycastVoxel(world, player.getEyePos(), player.getLookDir(), 6.5);
+  let tx = null, ty = null, tz = null;
+
+  if (hit && hit.prev) {
+    [tx, ty, tz] = hit.prev;
+  } else {
+    const look = player.getLookDir();
+    tx = Math.floor(player.x + look[0] * 2.1);
+    tz = Math.floor(player.z + look[2] * 2.1);
+    ty = Math.floor(player.y);
+    while (ty > 1 && world.getBlock(tx, ty - 1, tz) === BLOCK.AIR) ty--;
+  }
+
+  if (!world.inBounds(tx, ty, tz) || ty <= 0) {
+    showToast('Cannot place a Storage Box out of bounds!');
+    return;
+  }
+  if (world.getBlock(tx, ty, tz) !== BLOCK.AIR) {
+    showToast('Space is occupied — aim at open ground or air near you!');
+    return;
+  }
+
+  const pMinX = Math.floor(player.x - 0.28);
+  const pMaxX = Math.floor(player.x + 0.28);
+  const pMinY = Math.floor(player.y);
+  const pMaxY = Math.floor(player.y + 1.72);
+  const pMinZ = Math.floor(player.z - 0.28);
+  const pMaxZ = Math.floor(player.z + 0.28);
+  if (tx >= pMinX && tx <= pMaxX && ty >= pMinY && ty <= pMaxY && tz >= pMinZ && tz <= pMaxZ) {
+    showToast('Step slightly back to place your Storage Box with V!');
+    return;
+  }
+
+  world.setBlock(tx, ty, tz, BLOCK.STORAGE_BOX, true);
+  state.storageBoxes.push({
+    x: tx,
+    y: ty,
+    z: tz,
+    items: { coal: 0, gold: 0, emerald: 0, diamond: 0 }
+  });
+  state.selectedBoxIndex = state.storageBoxes.length - 1;
+
+  for (let i = 0; i < animals.length; i++) {
+    animals[i].depenetrateWorld();
+  }
+
+  updateOreHud();
+  sfx.playBoxPlace();
+  spawnHitSparks(tx + 0.5, ty + 0.5, tz + 0.5, [0.95, 0.72, 0.22, 1.0]);
+  showToast(`Placed Storage Box at (${tx}, ${ty}, ${tz})! Press C to store ore, I to inspect.`);
+}
+
+function depositOreWithC() {
+  const boxIdx = findNearestStorageBox(8.5);
+  if (boxIdx === -1) {
+    showToast('Walk up to a Storage Box (press V to place one) and press C to deposit ore!');
+    return;
+  }
+
+  const box = state.storageBoxes[boxIdx];
+  const s = state.oreStash;
+  const moved = {
+    coal: s.coal,
+    gold: s.gold,
+    emerald: s.emerald,
+    diamond: s.diamond
+  };
+  const totalMoved = moved.coal + moved.gold + moved.emerald + moved.diamond;
+
+  if (totalMoved === 0) {
+    showToast('Your ore stash is empty — dig Coal, Gold, Emerald, or Diamond ore first!');
+    return;
+  }
+
+  box.items.coal += moved.coal;
+  box.items.gold += moved.gold;
+  box.items.emerald += moved.emerald;
+  box.items.diamond += moved.diamond;
+
+  s.coal = 0;
+  s.gold = 0;
+  s.emerald = 0;
+  s.diamond = 0;
+
+  updateOreHud();
+  sfx.playDeposit();
+  spawnHitSparks(box.x + 0.5, box.y + 0.6, box.z + 0.5, [0.22, 0.92, 0.78, 1.0]);
+
+  const parts = [];
+  if (moved.diamond) parts.push(`${moved.diamond} Diamond`);
+  if (moved.emerald) parts.push(`${moved.emerald} Emerald`);
+  if (moved.gold) parts.push(`${moved.gold} Gold`);
+  if (moved.coal) parts.push(`${moved.coal} Coal`);
+  showToast(`Deposited ${parts.join(', ')} into Storage Box! Press I to inspect.`);
+
+  if (state.inspectorOpen) {
+    renderBoxInspector();
+  }
+}
+
+function getBoxEntries(box) {
+  const order = ['diamond', 'emerald', 'gold', 'coal'];
+  return order.map((key) => ({
+    key,
+    label: ORE_META[key].label,
+    count: box ? (box.items[key] || 0) : 0,
+    badge: ORE_META[key].badge
+  }));
+}
+
+function renderBoxInspector() {
+  const box = state.storageBoxes[state.selectedBoxIndex] || state.storageBoxes[findNearestStorageBox(999)];
+  const titleEl = document.getElementById('inspectorTitle');
+  const listEl = document.getElementById('boxItemList');
+  if (!titleEl || !listEl) return;
+
+  if (!box) {
+    titleEl.textContent = 'Storage Box Contents (None Nearby)';
+    listEl.innerHTML = '<div class="box-item-row"><span>No Storage Box found nearby. Press V to place one.</span><span>—</span></div>';
+    return;
+  }
+
+  titleEl.textContent = `Storage Box (${box.x}, ${box.y}, ${box.z})`;
+  const entries = getBoxEntries(box);
+  if (state.selectedInspectorItem < 0) state.selectedInspectorItem = 0;
+  if (state.selectedInspectorItem >= entries.length) state.selectedInspectorItem = entries.length - 1;
+
+  listEl.innerHTML = '';
+  entries.forEach((entry, idx) => {
+    const row = document.createElement('div');
+    row.className = 'box-item-row' + (idx === state.selectedInspectorItem ? ' selected' : '');
+    row.addEventListener('click', () => {
+      state.selectedInspectorItem = idx;
+      renderBoxInspector();
+    });
+
+    const left = document.createElement('span');
+    left.style.color = entry.badge;
+    left.style.fontWeight = 'bold';
+    left.textContent = `${idx + 1}. ${entry.label}`;
+
+    const right = document.createElement('span');
+    right.style.fontWeight = 'bold';
+    right.textContent = `x${entry.count}`;
+
+    row.appendChild(left);
+    row.appendChild(right);
+    listEl.appendChild(row);
+  });
+
+  const selectedRow = listEl.children[state.selectedInspectorItem];
+  if (selectedRow && selectedRow.scrollIntoView) {
+    selectedRow.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function scrollBoxInspector(delta) {
+  const box = state.storageBoxes[state.selectedBoxIndex];
+  const entries = getBoxEntries(box);
+  if (!entries.length) return;
+  state.selectedInspectorItem = (state.selectedInspectorItem + delta + entries.length) % entries.length;
+  renderBoxInspector();
+  sfx.tone(360 + state.selectedInspectorItem * 75, 440 + state.selectedInspectorItem * 75, 0.05, 'triangle', 0.07);
+}
+
+function setBoxInspectorOpen(open) {
+  if (open) {
+    const nearIdx = findNearestStorageBox(8.5);
+    if (nearIdx === -1) {
+      showToast('Walk closer to a Storage Box (press V to place one) and hit I to inspect!');
+      return;
+    }
+    state.selectedBoxIndex = nearIdx;
+    state.selectedInspectorItem = 0;
+    state.inspectorOpen = true;
+    state.isBreaking = false;
+    document.getElementById('boxInspector').classList.remove('hidden');
+    if (document.pointerLockElement === canvas && document.exitPointerLock) {
+      try { document.exitPointerLock(); } catch (_) {}
+    }
+    renderBoxInspector();
+    sfx.playDoor(true);
+  } else {
+    state.inspectorOpen = false;
+    document.getElementById('boxInspector').classList.add('hidden');
+    sfx.playDoor(false);
+  }
+}
+
+function punchWithM() {
+  if (state.punchCooldown > 0) return;
+  state.punchCooldown = 0.24;
+  triggerFistSwing();
+
+  const eye = player.getEyePos();
+  const look = player.getLookDir();
+  const maxReach = 5.0;
+
+  let bestAnimal = null;
+  let bestProj = maxReach;
+
+  for (let i = 0; i < animals.length; i++) {
+    const a = animals[i];
+    const cx = a.x;
+    const cy = a.y + 0.42;
+    const cz = a.z;
+    const vx = cx - eye[0];
+    const vy = cy - eye[1];
+    const vz = cz - eye[2];
+    const proj = vx * look[0] + vy * look[1] + vz * look[2];
+    if (proj < 0.2 || proj > bestProj) continue;
+
+    const px = eye[0] + look[0] * proj;
+    const py = eye[1] + look[1] * proj;
+    const pz = eye[2] + look[2] * proj;
+    const perpDist = Math.hypot(cx - px, cy - py, cz - pz);
+    if (perpDist <= 0.72) {
+      bestProj = proj;
+      bestAnimal = a;
+    }
+  }
+
+  if (bestAnimal) {
+    const defeated = bestAnimal.applyPunch(look[0], look[2]);
+    sfx.playPunchHit(defeated);
+    const sparkCol = bestAnimal.kind === 'sheep' ? [1.0, 0.96, 0.96, 1.0] : [1.0, 0.55, 0.62, 1.0];
+    spawnHitSparks(bestAnimal.x, bestAnimal.y + 0.45, bestAnimal.z, defeated ? [1.0, 0.22, 0.22, 1.0] : sparkCol);
+    if (defeated) {
+      const deadKind = bestAnimal.kind;
+      bestAnimal.resetPlacement(true);
+      showToast(`Defeated ${deadKind} with a punch! A new ${deadKind} spawned elsewhere.`);
+    } else {
+      showToast(`Punched ${bestAnimal.kind}! (${bestAnimal.hp} hits left)`);
+    }
+    return;
+  }
+
+  const hit = raycastVoxel(world, eye, look, maxReach);
+  if (hit && (hit.blockId === BLOCK.OAK_LOG || hit.blockId === BLOCK.LEAVES)) {
+    const wasLog = hit.blockId === BLOCK.OAK_LOG;
+    world.setBlock(hit.bx, hit.by, hit.bz, BLOCK.AIR, true);
+    spawnBlockParticles(hit.bx, hit.by, hit.bz, hit.blockId);
+    sfx.playPunchHit(false);
+    showToast(wasLog ? 'Punched Oak Log!' : 'Punched Oak Leaves!');
+    return;
+  }
+
+  sfx.playPunchSwing();
+}
+
+function generateNewSeededWorld() {
+  const nextSeed = randomSeedValue();
+  openDoors.clear();
+  state.storageBoxes = [];
+  state.oreStash = { coal: 0, gold: 0, emerald: 0, diamond: 0 };
+  state.inspectorOpen = false;
+  document.getElementById('boxInspector').classList.add('hidden');
+  state.primedTnts = [];
+  state.fires = [];
+  state.particles = [];
+  state.shakeTime = 0;
+
+  world.regenerate(nextSeed);
+  player.resetPosition();
+  for (let i = 0; i < animals.length; i++) {
+    animals[i].resetPlacement(false);
+    animals[i].depenetrateWorld();
+  }
+  updateOreHud();
+  renderer.rebuildDirtyChunks(world, openDoors);
+  sfx.playPlace();
+  showToast(`New Seed #${nextSeed} Generated!`);
+}
+
+function callHerdWithP() {
+  let pigCalled = 0;
+  let sheepCalled = 0;
+  for (let i = 0; i < animals.length; i++) {
+    const a = animals[i];
+    const d = Math.hypot(a.x - player.x, a.z - player.z);
+    if (d < 40) {
+      a.callToPlayer();
+      if (a.kind === 'pig') pigCalled++;
+      else sheepCalled++;
+    }
+  }
+  const total = pigCalled + sheepCalled;
+  if (total > 0) {
+    sfx.playOink(true);
+    setTimeout(() => sfx.playBaa(true), 140);
+    showToast(`Called ${pigCalled} pigs & ${sheepCalled} sheep to follow you!`);
+  } else {
+    showToast('No pigs or sheep within 40 blocks — walk or fly closer!');
+  }
+}
+
+function spawnBlockParticles(bx, by, bz, blockId) {
+  const colMap = {
+    [BLOCK.GRASS]: [0.35, 0.72, 0.24, 1],
+    [BLOCK.DIRT]: [0.55, 0.36, 0.18, 1],
+    [BLOCK.STONE]: [0.52, 0.54, 0.58, 1],
+    [BLOCK.COBBLESTONE]: [0.43, 0.45, 0.48, 1],
+    [BLOCK.OAK_LOG]: [0.45, 0.31, 0.18, 1],
+    [BLOCK.OAK_PLANKS]: [0.72, 0.52, 0.28, 1],
+    [BLOCK.LEAVES]: [0.22, 0.58, 0.18, 1],
+    [BLOCK.SAND]: [0.90, 0.83, 0.58, 1],
+    [BLOCK.BRICK]: [0.68, 0.23, 0.18, 1],
+    [BLOCK.GLASS]: [0.65, 0.88, 0.99, 0.85],
+    [BLOCK.GOLD_ORE]: [0.96, 0.82, 0.14, 1],
+    [BLOCK.TNT]: [0.88, 0.16, 0.16, 1],
+    [BLOCK.DEEP_SLATE]: [0.22, 0.25, 0.31, 1],
+    [BLOCK.EMERALD_ORE]: [0.12, 0.78, 0.52, 1],
+    [BLOCK.DOOR]: [0.68, 0.48, 0.25, 1]
+  };
+  const col = colMap[blockId] || [0.75, 0.75, 0.75, 1];
+  for (let i = 0; i < 12; i++) {
+    state.particles.push({
+      x: bx + 0.2 + Math.random() * 0.6,
+      y: by + 0.2 + Math.random() * 0.6,
+      z: bz + 0.2 + Math.random() * 0.6,
+      vx: (Math.random() - 0.5) * 4.5,
+      vy: 1.5 + Math.random() * 4.2,
+      vz: (Math.random() - 0.5) * 4.5,
+      size: 0.12 + Math.random() * 0.08,
+      life: 0.45 + Math.random() * 0.25,
+      color: col
+    });
+  }
+}
+
+function spawnLandingDust(px, py, pz) {
+  for (let i = 0; i < 10; i++) {
+    state.particles.push({
+      x: px + (Math.random() - 0.5) * 0.6,
+      y: py + 0.1,
+      z: pz + (Math.random() - 0.5) * 0.6,
+      vx: (Math.random() - 0.5) * 3.2,
+      vy: 0.8 + Math.random() * 2.2,
+      vz: (Math.random() - 0.5) * 3.2,
+      size: 0.11,
+      life: 0.35,
+      color: [0.76, 0.74, 0.68, 0.9]
+    });
+  }
+}
+
+function primeTntAt(bx, by, bz, fuse = 1.45) {
+  if (!world.inBounds(bx, by, bz)) return false;
+  if (world.getBlock(bx, by, bz) !== BLOCK.TNT) return false;
+  if (state.primedTnts.some(t => t.x === bx && t.y === by && t.z === bz)) return false;
+
+  world.setBlock(bx, by, bz, BLOCK.AIR, true);
+  state.primedTnts.push({ x: bx, y: by, z: bz, fuse });
+  sfx.playFuse();
+  return true;
+}
+
+function igniteTntWithF() {
+  let ignited = 0;
+
+  const px = Math.floor(player.x);
+  const py = Math.floor(player.y + 0.8);
+  const pz = Math.floor(player.z);
+  for (let dy = -6; dy <= 6; dy++) {
+    for (let dz = -8; dz <= 8; dz++) {
+      for (let dx = -8; dx <= 8; dx++) {
+        if (primeTntAt(px + dx, py + dy, pz + dz, 1.35)) ignited++;
+      }
+    }
+  }
+
+  const hit = raycastVoxel(world, player.getEyePos(), player.getLookDir(), 12);
+  if (hit && hit.blockId === BLOCK.TNT) {
+    if (primeTntAt(hit.bx, hit.by, hit.bz, 1.15)) ignited++;
+  }
+
+  if (ignited > 0) {
+    showToast(`Ignited ${ignited} TNT! Stand back or fall into the crater!`);
+  } else {
+    showToast('Place TNT (Slot 9) and press F to ignite!');
+  }
+}
+
+function detonateAt(cx, cy, cz) {
+  sfx.playExplosion();
+  state.shakeTime = 0.45;
+  state.shakeIntensity = 0.28;
+
+  const radius = 4.2;
+  const rInt = Math.ceil(radius);
+  const chainTnts = [];
+
+  for (let dz = -rInt; dz <= rInt; dz++) {
+    for (let dy = -rInt; dy <= rInt; dy++) {
+      for (let dx = -rInt; dx <= rInt; dx++) {
+        const bx = cx + dx;
+        const by = cy + dy;
+        const bz = cz + dz;
+        if (!world.inBounds(bx, by, bz) || by <= 0) continue;
+
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist <= radius + (Math.random() - 0.5) * 0.8) {
+          const id = world.getBlock(bx, by, bz);
+          if (id === BLOCK.AIR) continue;
+          if (id === BLOCK.TNT) {
+            chainTnts.push([bx, by, bz]);
+            world.setBlock(bx, by, bz, BLOCK.AIR, true);
+          } else {
+            openDoors.delete(`${bx},${by},${bz}`);
+            world.setBlock(bx, by, bz, BLOCK.AIR, true);
+            if (Math.random() < 0.35) spawnBlockParticles(bx, by, bz, id);
+          }
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < 36; i++) {
+    const isFire = i % 2 === 0;
+    state.particles.push({
+      x: cx + 0.5 + (Math.random() - 0.5) * 1.5,
+      y: cy + 0.5 + (Math.random() - 0.5) * 1.5,
+      z: cz + 0.5 + (Math.random() - 0.5) * 1.5,
+      vx: (Math.random() - 0.5) * 11,
+      vy: 2.5 + Math.random() * 8.5,
+      vz: (Math.random() - 0.5) * 11,
+      size: isFire ? 0.22 : 0.34,
+      life: 0.45 + Math.random() * 0.35,
+      color: isFire ? [1.0, 0.45, 0.05, 1.0] : [0.22, 0.22, 0.25, 0.95]
+    });
+  }
+
+  for (const [tx, ty, tz] of chainTnts) {
+    state.primedTnts.push({ x: tx, y: ty, z: tz, fuse: 0.25 });
+  }
+}
+
+function startFireAt(bx, by, bz) {
+  if (!world.inBounds(bx, by, bz)) return false;
+  if (state.fires.length >= 260) return false;
+  const blockId = world.getBlock(bx, by, bz);
+  if (blockId === BLOCK.TNT) {
+    primeTntAt(bx, by, bz, 1.25);
+    return true;
+  }
+  if (!FLAMMABLE_BLOCKS.has(blockId)) return false;
+  if (state.fires.some(f => f.x === bx && f.y === by && f.z === bz)) return false;
+
+  state.fires.push({
+    x: bx,
+    y: by,
+    z: bz,
+    blockId,
+    life: blockId === BLOCK.GRASS ? 2.4 + Math.random() * 1.4 : 4.5 + Math.random() * 2.5,
+    spreadTimer: blockId === BLOCK.GRASS ? 0.32 + Math.random() * 0.22 : 1.0 + Math.random() * 0.6
+  });
+  sfx.playFire();
+
+  for (let i = 0; i < 6; i++) {
+    state.particles.push({
+      x: bx + 0.2 + Math.random() * 0.6,
+      y: by + 0.4 + Math.random() * 0.6,
+      z: bz + 0.2 + Math.random() * 0.6,
+      vx: (Math.random() - 0.5) * 2.2,
+      vy: 1.5 + Math.random() * 2.5,
+      vz: (Math.random() - 0.5) * 2.2,
+      size: 0.14,
+      life: 0.35,
+      color: Math.random() > 0.4 ? [1.0, 0.5, 0.08, 1.0] : [1.0, 0.88, 0.2, 1.0]
+    });
+  }
+  return true;
+}
+
+function setFireWithL() {
+  const hit = raycastVoxel(world, player.getEyePos(), player.getLookDir(), 9.5);
+  if (hit && startFireAt(hit.bx, hit.by, hit.bz)) {
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        if (Math.abs(dx) + Math.abs(dz) <= 2) {
+          for (let dy = -1; dy <= 1; dy++) {
+            startFireAt(hit.bx + dx, hit.by + dy, hit.bz + dz);
+          }
+        }
+      }
+    }
+    showToast('Wildfire lit! Spreading across grass & flammable blocks!');
+    return;
+  }
+
+  const px = Math.floor(player.x);
+  const py = Math.floor(player.y);
+  const pz = Math.floor(player.z);
+  let litAny = false;
+  for (let dz = -2; dz <= 2; dz++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dy = -2; dy <= 1; dy++) {
+        if (startFireAt(px + dx, py + dy, pz + dz)) litAny = true;
+      }
+    }
+  }
+  if (litAny) {
+    showToast('Wildfire lit around you! Watch the grass burn!');
+  } else {
+    showToast('Aim at Grass, Leaves, Planks, Logs, or TNT and press L!');
+  }
+}
+
+function toggleDoorWithD() {
+  const hit = raycastVoxel(world, player.getEyePos(), player.getLookDir(), 6.5);
+  let dx = null, dy = null, dz = null;
+
+  if (hit && hit.blockId === BLOCK.DOOR) {
+    dx = hit.bx; dy = hit.by; dz = hit.bz;
+  } else {
+    const px = Math.floor(player.x);
+    const py = Math.floor(player.y);
+    const pz = Math.floor(player.z);
+    for (let oy = 0; oy <= 1 && dx === null; oy++) {
+      for (let oz = -2; oz <= 2 && dx === null; oz++) {
+        for (let ox = -2; ox <= 2; ox++) {
+          if (world.getBlock(px + ox, py + oy, pz + oz) === BLOCK.DOOR) {
+            dx = px + ox; dy = py + oy; dz = pz + oz;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  if (dx === null) {
+    showToast('Place a Door (Slot 8) or stand near a Door and press D!');
+    return;
+  }
+
+  const key = `${dx},${dy},${dz}`;
+  const nowOpen = !openDoors.has(key);
+  if (nowOpen) openDoors.add(key);
+  else openDoors.delete(key);
+
+  world.markChunkDirty(Math.floor(dx / CHUNK_SIZE), Math.floor(dz / CHUNK_SIZE));
+  sfx.playDoor(nowOpen);
+  showToast(nowOpen ? 'Door Opened' : 'Door Closed');
+}
+
+function breakTargetBlock() {
+  const hit = raycastVoxel(world, player.getEyePos(), player.getLookDir(), 7.5);
+  if (!hit || hit.by <= 0) return;
+  openDoors.delete(`${hit.bx},${hit.by},${hit.bz}`);
+  if (hit.blockId === BLOCK.STORAGE_BOX) {
+    const bIdx = state.storageBoxes.findIndex(b => b.x === hit.bx && b.y === hit.by && b.z === hit.bz);
+    if (bIdx !== -1) {
+      const box = state.storageBoxes[bIdx];
+      state.oreStash.coal += box.items.coal || 0;
+      state.oreStash.gold += box.items.gold || 0;
+      state.oreStash.emerald += box.items.emerald || 0;
+      state.oreStash.diamond += box.items.diamond || 0;
+      state.storageBoxes.splice(bIdx, 1);
+      updateOreHud();
+      showToast('Picked up Storage Box & recovered its stored ore into your stash!');
+    }
+  }
+  world.setBlock(hit.bx, hit.by, hit.bz, BLOCK.AIR, true);
+  if (!collectOreFromBlock(hit.blockId, hit.bx, hit.by, hit.bz)) {
+    spawnBlockParticles(hit.bx, hit.by, hit.bz, hit.blockId);
+    sfx.playBreak();
+  }
+}
+
+function placeSelectedBlock() {
+  const hit = raycastVoxel(world, player.getEyePos(), player.getLookDir(), 7.5);
+  if (!hit || !hit.prev) return;
+  const [px, py, pz] = hit.prev;
+  if (!world.inBounds(px, py, pz) || py <= 0) return;
+  if (world.getBlock(px, py, pz) !== BLOCK.AIR) return;
+
+  const pMinX = Math.floor(player.x - 0.28);
+  const pMaxX = Math.floor(player.x + 0.28);
+  const pMinY = Math.floor(player.y);
+  const pMaxY = Math.floor(player.y + 1.72);
+  const pMinZ = Math.floor(player.z - 0.28);
+  const pMaxZ = Math.floor(player.z + 0.28);
+  if (px >= pMinX && px <= pMaxX && py >= pMinY && py <= pMaxY && pz >= pMinZ && pz <= pMaxZ) {
+    return;
+  }
+
+  const blockToPlace = HOTBAR_BLOCKS[state.selectedSlot];
+  world.setBlock(px, py, pz, blockToPlace, true);
+  for (let i = 0; i < animals.length; i++) {
+    animals[i].depenetrateWorld();
+  }
+  sfx.playPlace();
+}
+
+// ============================================================================
+// 10. HOTBAR & HUD CONTROLS
+// ============================================================================
+function buildHotbarUI() {
+  const bar = document.getElementById('hotbar');
+  bar.innerHTML = '';
+  const atlas = generateTextureAtlas();
+
+  HOTBAR_BLOCKS.forEach((bId, idx) => {
+    const slot = document.createElement('div');
+    slot.className = 'slot' + (idx === state.selectedSlot ? ' active' : '');
+    slot.dataset.slot = idx;
+
+    const iconCanvas = document.createElement('canvas');
+    iconCanvas.width = 16;
+    iconCanvas.height = 16;
+    const ictx = iconCanvas.getContext('2d');
+    const def = BLOCK_DEFS[bId];
+    const texIdx = def.faces[2] !== undefined ? def.faces[2] : def.faces[0];
+    const sx = (texIdx % 16) * 16;
+    const sy = Math.floor(texIdx / 16) * 16;
+    ictx.imageSmoothingEnabled = false;
+    ictx.drawImage(atlas, sx, sy, 16, 16, 0, 0, 16, 16);
+
+    const keyLabel = document.createElement('span');
+    keyLabel.className = 'slot-key';
+    keyLabel.textContent = String(idx + 1);
+
+    const infLabel = document.createElement('span');
+    infLabel.className = 'slot-inf';
+    infLabel.textContent = '∞';
+
+    slot.appendChild(iconCanvas);
+    slot.appendChild(keyLabel);
+    slot.appendChild(infLabel);
+
+    slot.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectSlot(idx);
+    });
+
+    bar.appendChild(slot);
+  });
+
+  updateSelectedBlockLabel();
+}
+
+function selectSlot(idx) {
+  state.selectedSlot = (idx + HOTBAR_BLOCKS.length) % HOTBAR_BLOCKS.length;
+  document.querySelectorAll('#hotbar .slot').forEach((el, i) => {
+    el.classList.toggle('active', i === state.selectedSlot);
+  });
+  updateSelectedBlockLabel();
+}
+
+function updateSelectedBlockLabel() {
+  const bId = HOTBAR_BLOCKS[state.selectedSlot];
+  document.getElementById('selectedBlockName').textContent = BLOCK_DEFS[bId].name;
+}
+
+function setPaused(paused) {
+  state.paused = paused;
+  state.isBreaking = false;
+  document.getElementById('overlay').classList.toggle('hidden', !paused);
+  if (paused) {
+    updateSaveSlotStatusUI();
+  }
+  if (!paused) {
+    sfx.init();
+  } else if (document.pointerLockElement === canvas && document.exitPointerLock) {
+    try {
+      document.exitPointerLock();
+    } catch (_) {}
+  }
+}
+
+function cycleTimeOfDay() {
+  state.env.timeOfDay = (state.env.timeOfDay + 0.25) % 1.0;
+  const phase = state.env.timeOfDay < 0.2 || state.env.timeOfDay > 0.8 ? 'NIGHT' :
+                state.env.timeOfDay < 0.45 ? 'DAYLIGHT' : 'DUSK';
+  showToast(`Time: ${phase}`);
+}
+
+function toggleLantern() {
+  state.env.lantern = !state.env.lantern;
+  showToast(state.env.lantern ? 'Lantern ON' : 'Lantern OFF');
+}
+
+function toggleMute() {
+  sfx.muted = !sfx.muted;
+  document.getElementById('btnMute').textContent = sfx.muted ? 'Audio: OFF' : 'Audio: ON';
+  showToast(sfx.muted ? 'Audio Muted' : 'Audio Enabled');
+}
+
+// ============================================================================
+// 11. DESKTOP, TOUCH & EXIT AUTOSAVE LISTENERS
+// ============================================================================
+document.getElementById('playBtn').addEventListener('click', () => setPaused(false));
+document.getElementById('btnMenu').addEventListener('click', () => {
+  setBoxInspectorOpen(false);
+  setPaused(!state.paused);
+});
+document.getElementById('btnSave').addEventListener('click', () => saveGameToSlot(MANUAL_SAVE_KEY, false));
+document.getElementById('tSave').addEventListener('click', () => saveGameToSlot(MANUAL_SAVE_KEY, false));
+document.getElementById('menuSaveBtn').addEventListener('click', () => saveGameToSlot(MANUAL_SAVE_KEY, false));
+document.getElementById('btnLoad').addEventListener('click', () => {
+  if (loadGameFromSlot(MANUAL_SAVE_KEY, 'Manual Save') && state.paused) setPaused(false);
+});
+document.getElementById('tLoad').addEventListener('click', () => {
+  if (loadGameFromSlot(MANUAL_SAVE_KEY, 'Manual Save') && state.paused) setPaused(false);
+});
+document.getElementById('menuLoadBtn').addEventListener('click', () => {
+  if (loadGameFromSlot(MANUAL_SAVE_KEY, 'Manual Save')) setPaused(false);
+});
+document.getElementById('menuLoadAutoBtn').addEventListener('click', () => {
+  if (loadGameFromSlot(AUTO_SAVE_KEY, 'Exit Autosave')) setPaused(false);
+});
+document.getElementById('btnExport').addEventListener('click', exportSaveFile);
+document.getElementById('menuExportBtn').addEventListener('click', exportSaveFile);
+document.getElementById('btnImport').addEventListener('click', triggerImportSaveFile);
+document.getElementById('menuImportBtn').addEventListener('click', triggerImportSaveFile);
+
+document.getElementById('importSaveInput').addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result || ''));
+      if (applySavePayload(parsed)) {
+        safeStorageSet(MANUAL_SAVE_KEY, JSON.stringify(parsed));
+        updateSaveSlotStatusUI();
+        sfx.playSaveLoad(false);
+        if (state.paused) setPaused(false);
+        showToast(`Imported save file "${file.name}" (Seed #${world.seed})!`);
+      } else {
+        showToast('Invalid VOXEL CRAFT 64 save file.');
+      }
+    } catch (_) {
+      showToast('Could not parse .json save file.');
+    }
+  };
+  reader.readAsText(file);
+});
+
+document.getElementById('btnSeed').addEventListener('click', generateNewSeededWorld);
+document.getElementById('btnBox').addEventListener('click', placeStorageBoxWithV);
+document.getElementById('tBox').addEventListener('click', placeStorageBoxWithV);
+document.getElementById('btnDeposit').addEventListener('click', depositOreWithC);
+document.getElementById('tDeposit').addEventListener('click', depositOreWithC);
+document.getElementById('btnInspectorDeposit').addEventListener('click', depositOreWithC);
+document.getElementById('btnInspect').addEventListener('click', () => setBoxInspectorOpen(!state.inspectorOpen));
+document.getElementById('tInspect').addEventListener('click', () => setBoxInspectorOpen(!state.inspectorOpen));
+document.getElementById('btnCloseInspector').addEventListener('click', () => setBoxInspectorOpen(false));
+document.getElementById('btnScrollUp').addEventListener('click', () => scrollBoxInspector(-1));
+document.getElementById('btnScrollDown').addEventListener('click', () => scrollBoxInspector(1));
+document.getElementById('btnPunch').addEventListener('click', punchWithM);
+document.getElementById('tPunch').addEventListener('click', punchWithM);
+document.getElementById('btnHerd').addEventListener('click', callHerdWithP);
+document.getElementById('tHerd').addEventListener('click', callHerdWithP);
+document.getElementById('btnIgnite').addEventListener('click', igniteTntWithF);
+document.getElementById('tIgnite').addEventListener('click', igniteTntWithF);
+document.getElementById('btnFire').addEventListener('click', setFireWithL);
+document.getElementById('tFire').addEventListener('click', setFireWithL);
+document.getElementById('btnDoor').addEventListener('click', toggleDoorWithD);
+document.getElementById('tDoor').addEventListener('click', toggleDoorWithD);
+document.getElementById('btnTime').addEventListener('click', cycleTimeOfDay);
+document.getElementById('btnLantern').addEventListener('click', toggleLantern);
+document.getElementById('btnMute').addEventListener('click', toggleMute);
+
+document.getElementById('tPlace').addEventListener('click', () => {
+  if (!state.paused && !state.inspectorOpen) placeSelectedBlock();
+});
+document.getElementById('tJump').addEventListener('click', () => {
+  if (!state.paused && !state.inspectorOpen) player.triggerJump();
+});
+
+const flyBtn = document.getElementById('tFlyUp');
+flyBtn.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  input.touchFlyUp = true;
+}, { passive: false });
+flyBtn.addEventListener('touchend', () => { input.touchFlyUp = false; });
+flyBtn.addEventListener('touchcancel', () => { input.touchFlyUp = false; });
+
+window.addEventListener('keydown', (e) => {
+  const wasHeld = input.keys.has(e.code);
+  input.keys.add(e.code);
+
+  if (state.inspectorOpen) {
+    if (e.code === 'KeyI' || e.code === 'Escape') {
+      e.preventDefault();
+      if (!wasHeld) setBoxInspectorOpen(false);
+      return;
+    }
+    if (e.code === 'ArrowUp' && !wasHeld) {
+      e.preventDefault();
+      scrollBoxInspector(-1);
+      return;
+    }
+    if (e.code === 'ArrowDown' && !wasHeld) {
+      e.preventDefault();
+      scrollBoxInspector(1);
+      return;
+    }
+    if (e.code === 'KeyC' && !wasHeld) {
+      e.preventDefault();
+      depositOreWithC();
+      return;
+    }
+    return;
+  }
+
+  if (e.code === 'Escape') {
+    setPaused(!state.paused);
+    return;
+  }
+
+  if (e.code === 'KeyK' && !wasHeld) {
+    saveGameToSlot(MANUAL_SAVE_KEY, false);
+    return;
+  }
+  if (e.code === 'KeyO' && !wasHeld) {
+    if (loadGameFromSlot(MANUAL_SAVE_KEY, 'Manual Save') && state.paused) {
+      setPaused(false);
+    }
+    return;
+  }
+
+  if (e.code.startsWith('Digit')) {
+    const num = parseInt(e.code.replace('Digit', ''), 10);
+    if (num >= 1 && num <= 9) {
+      selectSlot(num - 1);
+    }
+  }
+
+  if (e.code === 'KeyT' && !wasHeld) cycleTimeOfDay();
+  if (e.code === 'KeyH' && !wasHeld) toggleLantern();
+
+  if (!state.paused) {
+    if (e.code === 'Space' && !wasHeld) {
+      e.preventDefault();
+      player.triggerJump();
+    }
+    if ((e.code === 'KeyX' || e.code === 'Enter') && !wasHeld) {
+      state.isBreaking = true;
+      breakTargetBlock();
+      state.actionCooldown = 0.22;
+    }
+    if (e.code === 'KeyM' && !wasHeld) {
+      punchWithM();
+    }
+    if (e.code === 'KeyR' && !wasHeld) {
+      generateNewSeededWorld();
+    }
+    if (e.code === 'KeyF' && !wasHeld) {
+      igniteTntWithF();
+    }
+    if (e.code === 'KeyL' && !wasHeld) {
+      setFireWithL();
+    }
+    if (e.code === 'KeyD' && !wasHeld) {
+      toggleDoorWithD();
+    }
+    if (e.code === 'KeyP' && !wasHeld) {
+      callHerdWithP();
+    }
+    if (e.code === 'KeyV' && !wasHeld) {
+      placeStorageBoxWithV();
+    }
+    if (e.code === 'KeyC' && !wasHeld) {
+      depositOreWithC();
+    }
+    if (e.code === 'KeyI' && !wasHeld) {
+      setBoxInspectorOpen(!state.inspectorOpen);
+    }
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  input.keys.delete(e.code);
+  if (e.code === 'KeyX' || e.code === 'Enter') {
+    state.isBreaking = false;
+  }
+});
+
+window.addEventListener('blur', () => {
+  input.keys.clear();
+  input.touchFlyUp = false;
+  state.isBreaking = false;
+  dragLookActive = false;
+});
+
+window.addEventListener('beforeunload', () => {
+  saveGameToSlot(AUTO_SAVE_KEY, true);
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    saveGameToSlot(AUTO_SAVE_KEY, true);
+  }
+});
+
+window.addEventListener('wheel', (e) => {
+  if (state.inspectorOpen) {
+    if (e.deltaY > 0) scrollBoxInspector(1);
+    else if (e.deltaY < 0) scrollBoxInspector(-1);
+    return;
+  }
+  if (state.paused) return;
+  if (e.deltaY > 0) selectSlot(state.selectedSlot + 1);
+  else if (e.deltaY < 0) selectSlot(state.selectedSlot - 1);
+}, { passive: true });
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+let dragLookActive = false;
+let lastMouseX = null;
+let lastMouseY = null;
+
+function applyLookDelta(dx, dy, scale = 1.0) {
+  const sens = 0.0026 * scale;
+  player.yaw += dx * sens;
+  player.pitch = Math.max(-Math.PI / 2 + 0.02, Math.min(Math.PI / 2 - 0.02, player.pitch - dy * sens));
+}
+
+canvas.addEventListener('mousedown', (e) => {
+  if (state.paused || state.inspectorOpen) return;
+  sfx.init();
+
+  if (document.pointerLockElement !== canvas && canvas.requestPointerLock && window.matchMedia('(pointer: fine)').matches) {
+    try {
+      canvas.requestPointerLock();
+    } catch (_) {}
+  }
+
+  if (e.button === 0) {
+    state.isBreaking = true;
+    breakTargetBlock();
+    state.actionCooldown = 0.22;
+  } else if (e.button === 2) {
+    placeSelectedBlock();
+  }
+
+  dragLookActive = true;
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+});
+
+window.addEventListener('mouseup', (e) => {
+  if (e.button === 0) state.isBreaking = false;
+  dragLookActive = false;
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (state.paused || state.inspectorOpen) return;
+
+  if (document.pointerLockElement === canvas) {
+    applyLookDelta(e.movementX, e.movementY, 1.0);
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    return;
+  }
+
+  if (lastMouseX !== null && lastMouseY !== null) {
+    const dx = e.clientX - lastMouseX;
+    const dy = e.clientY - lastMouseY;
+    if (dragLookActive || e.target === canvas) {
+      applyLookDelta(dx, dy, dragLookActive ? 1.45 : 0.9);
+    }
+  }
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+});
+
+const lookZone = document.getElementById('lookZone');
+let lookTouchId = null;
+let lastLookX = 0;
+let lastLookY = 0;
+
+lookZone.addEventListener('touchstart', (e) => {
+  if (state.paused || state.inspectorOpen) return;
+  const t = e.changedTouches[0];
+  lookTouchId = t.identifier;
+  lastLookX = t.clientX;
+  lastLookY = t.clientY;
+}, { passive: true });
+
+lookZone.addEventListener('touchmove', (e) => {
+  if (state.paused || state.inspectorOpen || lookTouchId === null) return;
+  for (const t of e.changedTouches) {
+    if (t.identifier === lookTouchId) {
+      const dx = t.clientX - lastLookX;
+      const dy = t.clientY - lastLookY;
+      lastLookX = t.clientX;
+      lastLookY = t.clientY;
+      applyLookDelta(dx, dy, 2.1);
+    }
+  }
+}, { passive: true });
+
+lookZone.addEventListener('touchend', (e) => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === lookTouchId) lookTouchId = null;
+  }
+});
+
+const joyZone = document.getElementById('joyZone');
+const joyKnob = document.getElementById('joyKnob');
+let joyTouchId = null;
+const joyRadius = 33;
+
+function updateJoystick(clientX, clientY) {
+  const rect = joyZone.getBoundingClientRect();
+  const cx = rect.left + rect.width * 0.5;
+  const cy = rect.top + rect.height * 0.5;
+  let dx = clientX - cx;
+  let dy = clientY - cy;
+  const dist = Math.hypot(dx, dy);
+  if (dist > joyRadius) {
+    dx = (dx / dist) * joyRadius;
+    dy = (dy / dist) * joyRadius;
+  }
+  joyKnob.style.left = `${33 + dx}px`;
+  joyKnob.style.top = `${33 + dy}px`;
+  input.joyX = dx / joyRadius;
+  input.joyY = -dy / joyRadius;
+}
+
+function resetJoystick() {
+  joyTouchId = null;
+  joyKnob.style.left = '33px';
+  joyKnob.style.top = '33px';
+  input.joyX = 0;
+  input.joyY = 0;
+}
+
+joyZone.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  const t = e.changedTouches[0];
+  joyTouchId = t.identifier;
+  updateJoystick(t.clientX, t.clientY);
+}, { passive: false });
+
+joyZone.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  for (const t of e.changedTouches) {
+    if (t.identifier === joyTouchId) updateJoystick(t.clientX, t.clientY);
+  }
+}, { passive: false });
+
+joyZone.addEventListener('touchend', resetJoystick);
+joyZone.addEventListener('touchcancel', resetJoystick);
+
+// ============================================================================
+// 12. VERY SLOW DAY/NIGHT CYCLE & MAIN ANIMATION LOOP
+// ============================================================================
+function updateEnvironment(dt) {
+  if (state.env.autoCycle) {
+    state.env.timeOfDay = (state.env.timeOfDay + dt * 0.00048) % 1.0;
+  }
+  const t = state.env.timeOfDay;
+  const dayFactor = Math.max(0, Math.sin(t * Math.PI));
+  const lanternBoost = state.env.lantern ? 0.14 : 0.0;
+  state.env.ambient = Math.min(1.05, 0.24 + dayFactor * 0.78 + lanternBoost);
+
+  const nightR = 0.06, nightG = 0.09, nightB = 0.18;
+  const dayR = 0.47, dayG = 0.74, dayB = 0.98;
+  state.env.skyColor = [
+    nightR + (dayR - nightR) * dayFactor,
+    nightG + (dayG - nightG) * dayFactor,
+    nightB + (dayB - nightB) * dayFactor
+  ];
+}
+
+let lastTime = performance.now();
+
+function gameLoop(now) {
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+  lastTime = now;
+
+  updateEnvironment(dt);
+
+  if (!state.paused && !state.inspectorOpen) {
+    player.update(dt, input, animals, spawnLandingDust);
+
+    if (state.actionCooldown > 0) {
+      state.actionCooldown -= dt;
+    }
+    if (state.punchCooldown > 0) {
+      state.punchCooldown -= dt;
+    }
+    if (state.isBreaking && state.actionCooldown <= 0) {
+      breakTargetBlock();
+      state.actionCooldown = 0.22;
+    }
+  }
+
+  for (let i = 0; i < animals.length; i++) {
+    animals[i].update(dt, player, animals);
+  }
+
+  for (let i = state.primedTnts.length - 1; i >= 0; i--) {
+    const tnt = state.primedTnts[i];
+    tnt.fuse -= dt;
+    if (Math.random() < 0.5) {
+      state.particles.push({
+        x: tnt.x + 0.5,
+        y: tnt.y + 1.02,
+        z: tnt.z + 0.5,
+        vx: (Math.random() - 0.5) * 1.5,
+        vy: 2.0 + Math.random() * 2.5,
+        vz: (Math.random() - 0.5) * 1.5,
+        size: 0.1,
+        life: 0.25,
+        color: [1.0, 0.9, 0.2, 1.0]
+      });
+    }
+    if (tnt.fuse <= 0) {
+      state.primedTnts.splice(i, 1);
+      detonateAt(tnt.x, tnt.y, tnt.z);
+    }
+  }
+
+  for (let i = state.fires.length - 1; i >= 0; i--) {
+    const fire = state.fires[i];
+    fire.life -= dt;
+    fire.spreadTimer -= dt;
+
+    if (Math.random() < 0.35) {
+      state.particles.push({
+        x: fire.x + 0.3 + Math.random() * 0.4,
+        y: fire.y + 0.6 + Math.random() * 0.4,
+        z: fire.z + 0.3 + Math.random() * 0.4,
+        vx: (Math.random() - 0.5) * 1.2,
+        vy: 1.8 + Math.random() * 2.0,
+        vz: (Math.random() - 0.5) * 1.2,
+        size: 0.11,
+        life: 0.3,
+        color: [1.0, 0.55, 0.1, 1.0]
+      });
+    }
+
+    if (fire.spreadTimer <= 0) {
+      fire.spreadTimer = fire.blockId === BLOCK.GRASS
+        ? 0.38 + Math.random() * 0.32
+        : 1.1 + Math.random() * 0.9;
+      const dirs = [
+        [1,0,0],[-1,0,0],[0,0,1],[0,0,-1],
+        [1,-1,0],[-1,-1,0],[0,-1,1],[0,-1,-1],
+        [1,1,0],[-1,1,0],[0,1,1],[0,1,-1],[0,1,0]
+      ];
+      const [dx, dy, dz] = dirs[Math.floor(Math.random() * dirs.length)];
+      startFireAt(fire.x + dx, fire.y + dy, fire.z + dz);
+    }
+
+    if (fire.life <= 0) {
+      state.fires.splice(i, 1);
+      if (world.getBlock(fire.x, fire.y, fire.z) === fire.blockId) {
+        if (fire.blockId === BLOCK.GRASS) {
+          world.setBlock(fire.x, fire.y, fire.z, BLOCK.DIRT, true);
+          spawnBlockParticles(fire.x, fire.y, fire.z, BLOCK.GRASS);
+        } else {
+          world.setBlock(fire.x, fire.y, fire.z, BLOCK.AIR, true);
+          spawnBlockParticles(fire.x, fire.y, fire.z, fire.blockId);
+        }
+      }
+    }
+  }
+
+  for (let i = state.particles.length - 1; i >= 0; i--) {
+    const p = state.particles[i];
+    p.life -= dt;
+    if (p.life <= 0) {
+      state.particles.splice(i, 1);
+      continue;
+    }
+    p.vy -= 14 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.z += p.vz * dt;
+  }
+
+  const shakeOffset = [0, 0];
+  if (state.shakeTime > 0) {
+    state.shakeTime -= dt;
+    const mag = state.shakeIntensity * Math.max(0, state.shakeTime / 0.45);
+    shakeOffset[0] = (Math.random() * 2 - 1) * mag;
+    shakeOffset[1] = (Math.random() * 2 - 1) * mag;
+  }
+
+  renderer.rebuildDirtyChunks(world, openDoors);
+  const targetHit = raycastVoxel(world, player.getEyePos(), player.getLookDir(), 7.5);
+  renderer.render(world, player, state.env, targetHit, state.particles, state.primedTnts, state.fires, animals, shakeOffset);
+
+  document.getElementById('posText').textContent =
+    `POS: ${player.x.toFixed(1)}, ${player.y.toFixed(1)}, ${player.z.toFixed(1)} (Seed #${world.seed} \u2022 y=0..111)`;
+  const phase = state.env.timeOfDay < 0.2 || state.env.timeOfDay > 0.8 ? 'NIGHT' :
+                state.env.timeOfDay < 0.45 ? 'DAYLIGHT' : 'DUSK';
+  document.getElementById('envText').textContent =
+    `CREATIVE \u2022 ${phase} \u2022 1ST-PERSON \u2022 ${PIG_COUNT} PIGS & ${SHEEP_COUNT} SHEEP`;
+  updateOreHud();
+
+  requestAnimationFrame(gameLoop);
+}
+
+window.addEventListener('load', () => {
+  buildHotbarUI();
+  updateOreHud();
+  updateSaveSlotStatusUI();
+  renderer.resize();
+  renderer.rebuildDirtyChunks(world, openDoors);
+  if (safeStorageGet(MANUAL_SAVE_KEY) || safeStorageGet(AUTO_SAVE_KEY)) {
+    showToast('Saved world detected! Press O or tap Load [O] anytime to restore it.');
+  }
+  requestAnimationFrame(gameLoop);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+# Bundled Node runtime (copied from the local install; ~70 MB)
+VoxelCraft-Server/runtime/
+# Live server saves
+VoxelCraft-Server/worlds/
