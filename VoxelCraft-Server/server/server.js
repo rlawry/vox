@@ -12,7 +12,7 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 3;
+const PROTOCOL = 4;
 
 const { DAY_LENGTH_SECONDS } = require('../public/shared/voxel-shared.js');
 const SIM_HZ = 20;
@@ -184,6 +184,7 @@ function cleanState(m) {
     f: !!m.f,            // flying
     m: !!m.m,            // creative mode (mobs ignore them)
     d: !!m.d,            // dead
+    hu: !!m.hu,          // just got hurt (red flash)
     h: Number.isInteger(m.h) && m.h >= 0 && m.h < 256 ? m.h : 0 // held item id
   };
 }
@@ -310,6 +311,46 @@ const handlers = {
 
   take(ws, msg) {
     if (Number.isInteger(msg.id)) sim.onTake(playerOf(ws), msg.id);
+  },
+
+  // ---- PvP ----
+  // The attacker's browser decided it hit; the victim's browser applies the
+  // damage (it knows its own hurt cooldown, creative mode and health).
+  hitPlayer(ws, msg) {
+    const attacker = clients.get(ws);
+    const dmg = Math.max(0, Math.min(20, Number(msg.dmg) | 0));
+    for (const [tws, c] of clients) {
+      if (c.name !== msg.name || tws === ws || !c.state || c.state.d || c.state.m) continue;
+      let kx = 0, kz = 0;
+      if (attacker.state) {
+        const dx = c.state.x - attacker.state.x, dz = c.state.z - attacker.state.z;
+        const len = Math.hypot(dx, dz) || 1;
+        kx = Math.round(dx / len * 100) / 100;
+        kz = Math.round(dz / len * 100) / 100;
+      }
+      send(tws, { t: 'hurt', amount: dmg, cause: 'player', by: attacker.name, kx, kz });
+    }
+  },
+
+  died(ws, msg) {
+    const c = clients.get(ws);
+    const cause = typeof msg.cause === 'string' ? msg.cause : '';
+    const other = cause.includes(':') ? cause.slice(cause.indexOf(':') + 1) : null;
+    const mobName = { zombie: 'a Zombie', skeleton: 'a Skeleton', cow: 'a Cow', pig: 'a Pig', sheep: 'a Sheep', wolf: 'a Wolf', fox: 'a Fox' };
+    const text =
+      cause.startsWith('player:') ? `${c.name} was slain by ${other}`
+      : cause.startsWith('fall:') ? `${c.name} was knocked off a ledge by ${other}`
+      : cause === 'fall' ? `${c.name} fell from a high place`
+      : cause === 'starve' ? `${c.name} starved to death`
+      : mobName[cause] ? `${c.name} was slain by ${mobName[cause]}`
+      : `${c.name} died`;
+    log(`[death] ${text}`);
+    broadcast({ t: 'chat', system: true, text: `☠ ${text}` });
+    if (other) {
+      for (const [tws, k] of clients) {
+        if (k.name === other && tws !== ws) send(tws, { t: 'toast', text: `You defeated ${c.name}!` });
+      }
+    }
   },
 
   furnaceSet(ws, msg) {

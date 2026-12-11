@@ -842,8 +842,11 @@
   // Opened from the server (http://...) the game joins the shared world.
   // Opened as a local file it stays single-player with local save slots.
   // =========================================================================
-  const NET_PROTOCOL = 3; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 4; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
+  // Weapons were balanced for mobs (a fist does 10); against a 20-health
+  // player that share keeps fights to several hits: fist 3, diamond sword 7.
+  const PVP_DAMAGE_SCALE = 0.28;
   const NAME_STORAGE_KEY = 'voxelcraft_lan_name';
 
   const net = {
@@ -862,6 +865,7 @@
     mobById: new Map(), // server mob id -> the entry in `mobs` shown for it
     furnSnap: new Map(),    // furnace key -> slot contents last agreed with the server
     furnLocalAt: new Map(), // furnace key -> when we last changed it ourselves
+    lastHitBy: null,        // { name, at } of the last player to hit us
     sendTimer: 0,
     lastSent: '',
     sinceSent: 0,
@@ -967,7 +971,8 @@
           f: !!player.flying,
           h: held ? held.id : 0,
           m: game.mode === 'creative',
-          d: !!game.dead
+          d: !!game.dead,
+          hu: game.hurtCooldown > 0.5 && !game.dead // just took a hit: others see a red flash
         };
         const key = JSON.stringify(st);
         // Unchanged states are only re-sent once a second.
@@ -999,6 +1004,7 @@
         } else {
           r.walkAmt = Math.max(0, r.walkAmt - dt * 6);
         }
+        if (r.hurtTimer > 0) r.hurtTimer -= dt;
         if (r.s || r.swingAnim > 0) {
           r.swingAnim += dt * 14;
           if (r.swingAnim >= Math.PI) r.swingAnim = r.s ? 0.001 : 0;
@@ -1028,13 +1034,14 @@
       if (!r) {
         r = {
           name, x: st.x, y: st.y, z: st.z, yaw: st.yaw, pitch: st.pitch,
-          walkPhase: 0, walkAmt: 0, swingAnim: 0, tag: null
+          walkPhase: 0, walkAmt: 0, swingAnim: 0, hurtTimer: 0, tag: null, isPlayer: true
         };
         this.remotes.set(name, r);
       }
       r.tx = st.x; r.ty = st.y; r.tz = st.z;
       r.tyaw = st.yaw; r.tpitch = st.pitch;
       r.c = !!st.c; r.s = !!st.s; r.f = !!st.f; r.h = st.h | 0;
+      r.m = !!st.m; r.d = !!st.d; r.hu = !!st.hu;
     },
 
     removeRemote(name) {
@@ -1049,7 +1056,7 @@
     },
 
     appendRemotePlayers(arr) {
-      for (const r of this.remotes.values()) appendPlayerModel(arr, r);
+      for (const r of this.remotes.values()) if (!r.d) appendPlayerModel(arr, r);
     },
 
     // Name tags are HTML laid over the canvas at each head's screen position.
@@ -1072,7 +1079,7 @@
         const cw = proj[3] * vx + proj[7] * vy + proj[11] * vz + proj[15];
         const dist = Math.hypot(r.x - player.x, r.y - player.y, r.z - player.z);
         // Sneaking hides your name from anyone more than a few blocks away.
-        const visible = game.started && cw > 0.1 && dist < 100 && !(r.c && dist > 10);
+        const visible = game.started && !r.d && cw > 0.1 && dist < 100 && !(r.c && dist > 10);
         if (!visible) {
           r.tag.style.display = 'none';
           continue;
@@ -1242,6 +1249,37 @@
       }
     },
 
+    // ---- PvP ----
+    attackPlayer(r) {
+      const held = game.inventory[game.selectedSlot];
+      const base = (held && ITEMS[held.id]?.damage) ? ITEMS[held.id].damage : 10;
+      const dmg = Math.max(1, Math.round(base * PVP_DAMAGE_SCALE));
+      r.hurtTimer = 0.3; // flash them right away; the server does the rest
+      this.send({ t: 'hitPlayer', name: r.name, dmg });
+    },
+
+    // We died: everything we carry falls where we stood, for anyone to grab.
+    onDeath(cause) {
+      const stacks = [...game.inventory, ...game.craftSlots, game.cursorItem].filter(st => st && st.count > 0);
+      for (const st of stacks) {
+        this.sendDrop({
+          x: player.x + (Math.random() - 0.5) * 1.2,
+          y: player.y + 0.6 + Math.random() * 0.5,
+          z: player.z + (Math.random() - 0.5) * 1.2,
+          vy: 2 + Math.random() * 2.5,
+          age: 0,
+          itemId: st.id,
+          count: st.count
+        });
+      }
+      game.inventory.fill(null);
+      game.craftSlots.fill(null);
+      game.cursorItem = null;
+      renderHotbar();
+      this.send({ t: 'died', cause });
+      this.saveProfile(true); // so a refresh can't bring the items back
+    },
+
     // ---- mobs: the server runs them; we draw them ----
     clearMobs() {
       mobs.length = 0;
@@ -1349,7 +1387,11 @@
       },
 
       chat(msg) {
-        if (this.inWorld) this.addChatLine(msg.name, msg.text);
+        if (this.inWorld) this.addChatLine(msg.system ? null : msg.name, msg.text);
+      },
+
+      toast(msg) {
+        if (this.inWorld) showToast(msg.text);
       },
 
       // Mobs near us, 10x a second: [id, typeIndex, x, y, z, yaw, flags]
@@ -1411,7 +1453,8 @@
       // A mob struck us. Our hurt cooldown, creative mode etc. still apply.
       hurt(msg) {
         if (!game.started || game.dead || game.mode === 'creative' || game.hurtCooldown > 0) return;
-        damagePlayer(msg.amount, msg.cause);
+        if (msg.by) this.lastHitBy = { name: msg.by, at: performance.now() };
+        damagePlayer(msg.amount, msg.by ? `player:${msg.by}` : msg.cause);
         player.knockX = msg.kx * 7;
         player.knockZ = msg.kz * 7;
         if (player.onGround) player.vy = 5.2;
@@ -3227,7 +3270,10 @@
     let best = null;
     let bestDist = maxDist;
 
-    for (const m of mobs) {
+    const targets = net.online
+      ? mobs.concat(Array.from(net.remotes.values()).filter(r => !r.d))
+      : mobs;
+    for (const m of targets) {
       const dx = m.x - player.x;
       const dy = (m.y + 0.85) - eyeY;
       const dz = m.z - player.z;
@@ -3361,6 +3407,10 @@
     sfx.swing();
     const held = game.inventory[game.selectedSlot];
     const dmg = (held && ITEMS[held.id]?.damage) ? ITEMS[held.id].damage : 10;
+    if (targetMob.isPlayer) {
+      net.attackPlayer(targetMob);
+      return;
+    }
     if (net.online) {
       // The server applies the hit; flash the mob right away so it feels instant.
       targetMob.hurtTimer = 0.3;
@@ -3786,7 +3836,8 @@
         // Fall damage in Survival mode only
         if (game.mode === 'survival' && !player.flying && !inWater && prevVy < -14.5) {
           const dmg = Math.floor((-prevVy - 13.5) * 1.3);
-          if (dmg > 0) damagePlayer(dmg, 'fall');
+          const shoved = net.lastHitBy && performance.now() - net.lastHitBy.at < 5000;
+          if (dmg > 0) damagePlayer(dmg, shoved ? `fall:${net.lastHitBy.name}` : 'fall');
         }
       }
       player.vy = 0;
@@ -4034,8 +4085,11 @@
     exitLockSafe();
     renderStatusBars();
 
+    const killer = typeof cause === 'string' && cause.includes(':') ? cause.slice(cause.indexOf(':') + 1) : null;
     document.getElementById('death-cause').textContent =
-      cause === 'fall' ? 'You fell from too high.'
+      cause && cause.startsWith?.('player:') ? `You were slain by ${killer}.`
+      : cause && cause.startsWith?.('fall:') ? `${killer} knocked you off a ledge.`
+      : cause === 'fall' ? 'You fell from too high.'
       : cause === 'starve' ? 'You starved.'
       : MOB_NAMES[cause] ? `You were slain by ${MOB_NAMES[cause]}.`
       : 'Your health ran out.';
@@ -4044,10 +4098,12 @@
     btns.forEach(b => { b.disabled = true; });
     setTimeout(() => btns.forEach(b => { b.disabled = false; }), 1000);
     document.getElementById('death-screen').classList.remove('hidden');
+    if (net.online) net.onDeath(cause);
   }
 
   function respawnPlayer() {
     game.dead = false;
+    net.lastHitBy = null;
     game.health = 20;
     game.hunger = 20;
     game.hurtCooldown = 1.5; // brief grace so a mob at spawn can't chain-kill
@@ -4134,7 +4190,8 @@
   // Each player gets a shirt colour picked from their name, so brothers can
   // tell each other apart at a distance.
   const PLAYER_SHIRTS = ['#dc2626', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2', '#db2777', '#ea580c'].map(hexRgb);
-  const PANTS = hexRgb('#1e3a8a');
+  const PANTS_COL = hexRgb('#1e3a8a');
+  const SKIN_COL = SKIN;
   const HAIR = hexRgb('#4a3222');
   const EYES = hexRgb('#1f2937');
   function shirtFor(name) {
@@ -4164,7 +4221,11 @@
       ];
     };
     const add = (o, v, s) => [o[0] + v[0] * s, o[1] + v[1] * s, o[2] + v[2] * s];
-    const shirt = shirtFor(r.name);
+    const hurt = r.hu || r.hurtTimer > 0;
+    const RED = [1, 0.25, 0.25];
+    const shirt = hurt ? RED : shirtFor(r.name);
+    const PANTS = hurt ? RED : PANTS_COL;
+    const SKIN = hurt ? RED : SKIN_COL;
     const crouch = r.c ? 1 : 0;
 
     const legLen = 0.7 - crouch * 0.12;
