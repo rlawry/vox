@@ -6,18 +6,16 @@
   'use strict';
 
   const CHUNK_SIZE = 16;
-  const WORLD_RADIUS_CHUNKS = 24; // 49x49 chunks = 784x784 blocks
+  const WORLD_RADIUS_CHUNKS = 40; // 81x81 chunks = 1296x1296 blocks
   const MIN_Y = -64;
   const MAX_Y = 80; // room for the corner mountain's peak
   const CHUNK_HEIGHT = MAX_Y - MIN_Y;
   const SEA_LEVEL = 12;
   // A tall mountain in the north-east corner (+X, -Z) of the world.
-  const MOUNTAIN = { x: 270, z: -270, radius: 175, height: 50 };
   // Altitude bands on high ground: bare stone, then a snow cap.
   const STONE_LINE = 42;
   const SNOW_LINE = 58;
   // A river across the middle of the world, from the west wall to the east.
-  const RIVER = { z: 46, halfWidth: 5, bank: 12 };
   const WORLD_MIN_BOUND = -WORLD_RADIUS_CHUNKS * CHUNK_SIZE + 1;
   const WORLD_MAX_BOUND = (WORLD_RADIUS_CHUNKS + 1) * CHUNK_SIZE - 2;
 
@@ -32,7 +30,8 @@
     18: { out: 41, count: 1 },   // Gold Ore      -> Gold Ingot
     8:  { out: 10, count: 1 },   // Sand          -> Glass
     4:  { out: 3,  count: 1 },   // Cobblestone   -> Stone
-    5:  { out: 31, count: 1 }    // Oak Log       -> Coal (charcoal)
+    5:  { out: 31, count: 1 },   // Oak Log       -> Coal (charcoal)
+    29: { out: 14, count: 1 }    // Clay          -> Brick Block
   };
   // Burn seconds granted per single fuel item consumed.
   const FUEL_VALUES = { 31: 80, 5: 15, 6: 15, 12: 15, 30: 5 };
@@ -353,7 +352,8 @@
     return timeOfDay > 0.54 && timeOfDay < 0.96;
   }
 
-  class Terrain {
+  // Shared noise helpers and the fixed landmarks (mineshafts, outpost, temple).
+  class TerrainBase {
     constructor(seed) {
       this.seed = seed;
     }
@@ -382,63 +382,6 @@
         const c = this.hash2(ix, iz + 1);
         const d = this.hash2(ix + 1, iz + 1);
         return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
-      }
-
-      fbm(x, z) {
-        let val = 0, amp = 0.5, freq = 0.028;
-        for (let i = 0; i < 4; i++) {
-          val += this.noise2D(x * freq, z * freq) * amp;
-          freq *= 2.05;
-          amp *= 0.5;
-        }
-        return val;
-      }
-
-      getBiome(wx, wz) {
-        const temp = this.noise2D(wx * 0.012 + 40, wz * 0.012 - 20);
-        const moist = this.noise2D(wx * 0.012 - 80, wz * 0.012 + 60);
-        if (temp > 0.68) return 'Desert';
-        if (temp < 0.28) return 'Snow Taiga';
-        if (moist > 0.56) return 'Forest';
-        return 'Plains';
-      }
-
-      // 0 outside the mountain, rising smoothly to 1 at its summit.
-      mountainFactor(wx, wz) {
-        const t = 1 - Math.hypot(wx - MOUNTAIN.x, wz - MOUNTAIN.z) / MOUNTAIN.radius;
-        return t <= 0 ? 0 : t * t * (3 - 2 * t);
-      }
-
-      // The river runs west to east across the whole world, meandering around
-      // z = RIVER.z, just south of spawn.
-      riverCenterZ(wx) {
-        return RIVER.z + Math.sin(wx * 0.011) * 24 + Math.sin(wx * 0.029 + 1.7) * 10;
-      }
-
-      getSurfaceHeight(wx, wz) {
-        const biome = this.getBiome(wx, wz);
-        const hNorm = this.fbm(wx, wz);
-        let h = biome === 'Desert' ? 12 + hNorm * 9 : 11 + hNorm * 16;
-
-        // Corner mountain: a broad cone with ridged noise so its flanks have
-        // spurs and gullies rather than a perfectly smooth slope.
-        const m = this.mountainFactor(wx, wz);
-        if (m > 0) {
-          const ridge = 1 - Math.abs(this.noise2D(wx * 0.045 + 300, wz * 0.045 - 300) * 2 - 1);
-          h += Math.pow(m, 1.35) * MOUNTAIN.height * (0.78 + 0.32 * ridge);
-        }
-
-        // River: a channel below sea level (so the existing water fill floods
-        // it), with banks that ease the land down to the water.
-        const dist = Math.abs(wz - this.riverCenterZ(wx));
-        if (dist < RIVER.halfWidth) {
-          h = SEA_LEVEL - 1 - 3 * (1 - dist / RIVER.halfWidth);
-        } else if (dist < RIVER.halfWidth + RIVER.bank && h > SEA_LEVEL) {
-          const t = (dist - RIVER.halfWidth) / RIVER.bank;
-          h = SEA_LEVEL + (h - SEA_LEVEL) * t * t * (3 - 2 * t);
-        }
-
-        return Math.min(MAX_Y - 4, Math.floor(h));
       }
 
       carveStructures(data, cx, cz) {
@@ -546,114 +489,404 @@
         setLocal(ax - 1, aBase + 1, az, 18); // Gold Ore treasure
       }
 
-    // Raw blocks of one chunk, before any player edits.
+  }
+
+  // =========================================================================
+  // World generation, version 2
+  // =========================================================================
+  // Blocks added with it.
+  const SCORCHED_STONE_ID = 26; // the deepest layer, darker than deepslate
+  const GRAVEL_ID = 27;
+  const CACTUS_ID = 28;
+  const CLAY_ID = 29;
+  const CURRENT_GEN = 2;
+
+  // Layer depths (with a few blocks of dither so the bands aren't flat).
+  const DEEPSLATE_Y = -20;
+  const SCORCHED_Y = -44;
+
+  const smooth = (a, b, x) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  // Piecewise-linear curve through [x, y] points (x ascending).
+  function spline(points, x) {
+    if (x <= points[0][0]) return points[0][1];
+    for (let i = 1; i < points.length; i++) {
+      if (x <= points[i][0]) {
+        const [x0, y0] = points[i - 1], [x1, y1] = points[i];
+        return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+      }
+    }
+    return points[points.length - 1][1];
+  }
+
+  // Land height by "continentalness": deep sea, coast, lowlands, highlands.
+  const CONTINENT_CURVE = [
+    [0.30, SEA_LEVEL - 16], [0.40, SEA_LEVEL - 6], [0.45, SEA_LEVEL - 1], [0.48, SEA_LEVEL + 2],
+    [0.56, SEA_LEVEL + 7], [0.66, SEA_LEVEL + 14], [0.80, SEA_LEVEL + 22]
+  ];
+
+  // How the version 2 world is built:
+  //  * Shape: a large, domain-warped "continent" map decides sea, coast,
+  //    lowland and highland; gentle noise makes hills; ridged noise raises
+  //    mountain ranges where a separate mask allows; winding noise rivers cut
+  //    channels (canyons through high ground). Biomes only choose surface
+  //    blocks and soften hills, blended smoothly, so no biome edge is a cliff.
+  //  * Caves: tunnels where two 3D noise fields both sit near their middle
+  //    (their crossing makes long winding tubes), plus large caverns where a
+  //    third field is high, commoner with depth. The fields are sampled every
+  //    4 blocks and blended between, which keeps generation fast. Caves stay
+  //    below the surface except at scattered entrances, and well below the sea
+  //    and river beds so water never hangs over a void.
+  //  * Ores grow as small rounded clusters, one possible cluster per 4x4x4
+  //    cell, with odds by depth: coal near the surface (lots in mountains),
+  //    iron through the middle depths, diamonds only far down, gold anywhere.
+  class Terrain extends TerrainBase {
+    constructor(seed) {
+      super(seed);
+      this.heightCache = new Map();
+    }
+
+    hash3(x, y, z, salt) {
+      let h = Math.imul((this.seed | 0) ^ (salt | 0), 0x9e3779b1) ^ Math.imul(x | 0, 0x85ebca6b);
+      h = Math.imul(h ^ (h >>> 16), 0x7feb352d) ^ Math.imul(y | 0, 0x27d4eb2f);
+      h = Math.imul(h ^ (h >>> 15), 0x846ca68b) ^ Math.imul(z | 0, 0xc2b2ae35);
+      h = Math.imul(h ^ (h >>> 13), 0x7feb352d);
+      h ^= h >>> 16;
+      return (h >>> 0) / 4294967296;
+    }
+
+    noise3D(x, y, z, salt) {
+      const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+      const fx = x - ix, fy = y - iy, fz = z - iz;
+      const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy), uz = fz * fz * (3 - 2 * fz);
+      const h = (a, b, c) => this.hash3(ix + a, iy + b, iz + c, salt);
+      const x00 = lerp(h(0, 0, 0), h(1, 0, 0), ux), x10 = lerp(h(0, 1, 0), h(1, 1, 0), ux);
+      const x01 = lerp(h(0, 0, 1), h(1, 0, 1), ux), x11 = lerp(h(0, 1, 1), h(1, 1, 1), ux);
+      return lerp(lerp(x00, x10, uy), lerp(x01, x11, uy), uz);
+    }
+
+    // Normalised fractal noise, roughly 0..1 around 0.5.
+    fbmN(x, z, freq, octaves, off) {
+      let val = 0, amp = 1, total = 0;
+      for (let i = 0; i < octaves; i++) {
+        val += this.noise2D(x * freq + off, z * freq - off) * amp;
+        total += amp;
+        freq *= 2.03;
+        amp *= 0.5;
+        off += 37.7;
+      }
+      return val / total;
+    }
+
+    // Everything about one column that depends only on (x, z).
+    column(wx, wz) {
+      const key = wx * 4096 + wz;
+      let c = this.heightCache.get(key);
+      if (c) return c;
+      if (this.heightCache.size > 60000) this.heightCache.clear();
+
+      // Domain warp: bends every large feature so nothing is a round blob.
+      const qx = wx + (this.fbmN(wx, wz, 0.007, 3, 11) - 0.5) * 90;
+      const qz = wz + (this.fbmN(wx, wz, 0.007, 3, 71) - 0.5) * 90;
+
+      let cont = this.fbmN(qx, qz, 0.0045, 4, 5);
+      cont = 0.5 + (cont - 0.5) * 1.9 + 0.1; // stretch: fbm bunches up near 0.5
+      // Land around spawn; sea towards the world's edge, so the barrier is
+      // out past an ocean rather than across a field.
+      cont = lerp(cont, Math.max(cont, 0.6), smooth(160, 50, Math.hypot(wx, wz)));
+      cont -= 0.45 * smooth(WORLD_MAX_BOUND - 70, WORLD_MAX_BOUND - 12, Math.max(Math.abs(wx), Math.abs(wz)));
+
+      const temp = 0.5 + (this.fbmN(qx, qz, 0.006, 3, 301) - 0.5) * 2.2;
+      const moist = 0.5 + (this.fbmN(qx, qz, 0.0065, 3, 607) - 0.5) * 2.2;
+      const desertness = smooth(0.66, 0.74, temp);
+
+      let h = spline(CONTINENT_CURVE, cont);
+      const rough = 0.5 + (this.fbmN(wx, wz, 0.005, 2, 911) - 0.5) * 2;
+      const hills = this.fbmN(wx, wz, 0.013, 4, 433) - 0.5;
+      const landness = smooth(0.42, 0.52, cont);
+      h += hills * (5 + 22 * smooth(0.3, 0.8, rough)) * lerp(1, 0.4, desertness) * (0.35 + 0.65 * landness);
+
+      // Mountain ranges: ridged noise where the mask allows, only inland.
+      // (no ranges right at spawn, so everyone starts in gentler country)
+      const mask = smooth(0.58, 0.72, 0.5 + (this.fbmN(qx, qz, 0.0055, 3, 1301) - 0.5) * 2) * smooth(0.48, 0.58, cont) *
+                   smooth(60, 170, Math.hypot(wx, wz));
+      let mtn = 0;
+      if (mask > 0) {
+        let r = 0, amp = 1, tot = 0, f = 0.011;
+        for (let i = 0; i < 4; i++) {
+          r += (1 - Math.abs(this.noise2D(qx * f + 50 + i * 9, qz * f - 50) * 2 - 1)) * amp;
+          tot += amp; amp *= 0.5; f *= 2.1;
+        }
+        r /= tot;
+        mtn = mask * (14 + 46 * r * r);
+        h += mtn;
+      }
+      if (h > 64) h = 64 + (h - 64) * 0.45; // round off the tallest peaks
+
+      // Rivers: a thin band of a warped noise field, so they wind and branch.
+      let river = 0;
+      if (cont > 0.43 && Math.hypot(wx, wz) > 36) {
+        const rv = Math.abs(this.fbmN(qx, qz, 0.005, 3, 1777) - 0.5);
+        const width = 0.012, bank = 0.045;
+        if (rv < width) {
+          river = 1;
+          h = Math.min(h, SEA_LEVEL - 1 - 3 * (1 - rv / width));
+        } else if (rv < bank && h > SEA_LEVEL) {
+          const t = smooth(width, bank, rv);
+          river = 1 - t;
+          h = SEA_LEVEL + (h - SEA_LEVEL) * t;
+        }
+      }
+
+      const height = Math.max(MIN_Y + 10, Math.min(MAX_Y - 4, Math.floor(h)));
+      let biome;
+      if (height < SEA_LEVEL - 1 && river > 0.9) biome = 'River';
+      else if (height < SEA_LEVEL - 1) biome = 'Ocean';
+      else if (mtn > 10 && height > STONE_LINE - 12) biome = 'Mountains';
+      else if (desertness > 0.5) biome = 'Desert';
+      else if (temp < 0.36) biome = 'Snow Taiga';
+      else if (moist > 0.55) biome = 'Forest';
+      else biome = 'Plains';
+
+      c = { height, biome, cont, desertness, mountain: mtn, river, temp, moist };
+      this.heightCache.set(key, c);
+      return c;
+    }
+
+    getSurfaceHeight(wx, wz) {
+      return this.column(Math.floor(wx), Math.floor(wz)).height;
+    }
+
+    getBiome(wx, wz) {
+      return this.column(Math.floor(wx), Math.floor(wz)).biome;
+    }
+
+    // Cave fields at a lattice point: [tunnel distance, cavern density].
+    caveFields(x, y, z) {
+      const n1 = this.noise3D(x / 34, y / 19, z / 34, 101) - 0.5;
+      const n2 = this.noise3D(x / 34, y / 19, z / 34, 202) - 0.5;
+      const tunnel = Math.hypot(n1, n2);
+      const cavern = this.noise3D(x / 46, y / 24, z / 46, 303) * 0.65 + this.noise3D(x / 17, y / 12, z / 17, 404) * 0.35;
+      return [tunnel, cavern];
+    }
+
     generateChunkData(cx, cz) {
-        const data = new Uint8Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE);
-        const idx = (lx, y, lz) => ((y - MIN_Y) * CHUNK_SIZE + lz) * CHUNK_SIZE + lx;
+      const S = CHUNK_SIZE;
+      const data = new Uint8Array(S * CHUNK_HEIGHT * S);
+      const idx = (lx, y, lz) => ((y - MIN_Y) * S + lz) * S + lx;
+      const x0 = cx * S, z0 = cz * S;
 
-        for (let lx = 0; lx < CHUNK_SIZE; lx++) {
-          for (let lz = 0; lz < CHUNK_SIZE; lz++) {
-            const wx = cx * CHUNK_SIZE + lx;
-            const wz = cz * CHUNK_SIZE + lz;
+      // ---- cave lattice (every 4 blocks), blended per block below ----
+      const G = 4, GN = S / G + 1, GY = Math.ceil(CHUNK_HEIGHT / G) + 1;
+      const tun = new Float32Array(GN * GN * GY), cav = new Float32Array(GN * GN * GY);
+      const gi = (gx, gy, gz) => (gy * GN + gz) * GN + gx;
+      for (let gy = 0; gy < GY; gy++) {
+        for (let gz = 0; gz < GN; gz++) {
+          for (let gx = 0; gx < GN; gx++) {
+            const [t, c] = this.caveFields(x0 + gx * G, MIN_Y + gy * G, z0 + gz * G);
+            tun[gi(gx, gy, gz)] = t;
+            cav[gi(gx, gy, gz)] = c;
+          }
+        }
+      }
+      const sample = (arr, lx, y, lz) => {
+        const fx = lx / G, fy = (y - MIN_Y) / G, fz = lz / G;
+        const ix = Math.min(GN - 2, Math.floor(fx)), iy = Math.min(GY - 2, Math.floor(fy)), iz = Math.min(GN - 2, Math.floor(fz));
+        const tx = fx - ix, ty = fy - iy, tz = fz - iz;
+        const a = lerp(arr[gi(ix, iy, iz)], arr[gi(ix + 1, iy, iz)], tx);
+        const b = lerp(arr[gi(ix, iy + 1, iz)], arr[gi(ix + 1, iy + 1, iz)], tx);
+        const c = lerp(arr[gi(ix, iy, iz + 1)], arr[gi(ix + 1, iy, iz + 1)], tx);
+        const d = lerp(arr[gi(ix, iy + 1, iz + 1)], arr[gi(ix + 1, iy + 1, iz + 1)], tx);
+        return lerp(lerp(a, b, ty), lerp(c, d, ty), tz);
+      };
 
-            // Solid World Barrier walls around outer perimeter
-            if (wx <= WORLD_MIN_BOUND || wx >= WORLD_MAX_BOUND || wz <= WORLD_MIN_BOUND || wz >= WORLD_MAX_BOUND) {
-              for (let y = MIN_Y; y < MAX_Y; y++) {
-                data[idx(lx, y, lz)] = y === MIN_Y ? 11 : 23;
-              }
+      // ---- columns ----
+      const cols = [];
+      for (let lz = 0; lz < S; lz++) for (let lx = 0; lx < S; lx++) cols.push(this.column(x0 + lx, z0 + lz));
+      const colAt = (lx, lz) => cols[lz * S + lx];
+
+      // ---- ore sites, one possible cluster per 4x4x4 cell ----
+      const OG = 4, ON = S / OG, OY = Math.ceil(CHUNK_HEIGHT / OG);
+      const sites = new Array(ON * ON * OY).fill(null);
+      for (let oy = 0; oy < OY; oy++) {
+        for (let oz = 0; oz < ON; oz++) {
+          for (let ox = 0; ox < ON; ox++) {
+            const bx = x0 + ox * OG, by = MIN_Y + oy * OG, bz = z0 + oz * OG;
+            const sx = bx + 0.8 + this.hash3(bx, by, bz, 11) * 2.4;
+            const sy = by + 0.8 + this.hash3(bx, by, bz, 12) * 2.4;
+            const sz = bz + 0.8 + this.hash3(bx, by, bz, 13) * 2.4;
+            const col = colAt(Math.floor(sx) - x0, Math.floor(sz) - z0);
+            const depth = col.height - sy;
+            if (depth < 1) continue;
+            const mountain = col.mountain > 8 || col.height > STONE_LINE - 6;
+            const pDiamond = sy < -40 ? 0.03 + 0.03 * smooth(-40, -60, sy) : 0;
+            const pGold = depth > 4 ? (sy < -30 ? 0.02 : 0.012) : 0;
+            const pIron = (sy > -58 && sy < 10) ? Math.max(0.02, 0.08 * (1 - Math.abs(sy + 22) / 36)) : 0;
+            const pCoal = (sy > -20 && depth < 40) ? (mountain ? 0.15 : 0.06) : 0;
+            const r = this.hash3(bx, by, bz, 14);
+            let ore = 0, rad = 0;
+            const size = this.hash3(bx, by, bz, 15);
+            if (r < pDiamond) { ore = 19; rad = 0.8 + size * 0.5; }
+            else if (r < pDiamond + pGold) { ore = 18; rad = 0.9 + size * 0.6; }
+            else if (r < pDiamond + pGold + pIron) { ore = 17; rad = 1.0 + size * 0.8; }
+            else if (r < pDiamond + pGold + pIron + pCoal) { ore = 16; rad = 1.1 + size * 0.9; }
+            if (ore) sites[(oy * ON + oz) * ON + ox] = { ore, sx, sy, sz, r2: rad * rad };
+          }
+        }
+      }
+
+      for (let lz = 0; lz < S; lz++) {
+        for (let lx = 0; lx < S; lx++) {
+          const wx = x0 + lx, wz = z0 + lz;
+          if (wx <= WORLD_MIN_BOUND || wx >= WORLD_MAX_BOUND || wz <= WORLD_MIN_BOUND || wz >= WORLD_MAX_BOUND) {
+            for (let y = MIN_Y; y < MAX_Y; y++) data[idx(lx, y, lz)] = y === MIN_Y ? 11 : 23;
+            continue;
+          }
+          const col = colAt(lx, lz);
+          const top = col.height;
+          const jitter = Math.floor(this.hash2(wx * 0.37, wz * 0.41) * 4) - 2;
+          const snowy = top >= SNOW_LINE + jitter;
+          const rocky = !snowy && (top >= STONE_LINE + jitter || (col.mountain > 12 && top >= STONE_LINE - 8 + jitter));
+          const underwater = top < SEA_LEVEL;
+          const desert = col.desertness > 0.5 + (this.hash2(wx * 0.9, wz * 0.7) - 0.5) * 0.12;
+          const beach = !underwater && top <= SEA_LEVEL + 1 && col.biome !== 'Mountains';
+
+          // Surface and the few blocks under it.
+          let surf, sub, subDepth = 3;
+          if (snowy) { surf = 20; sub = 3; }
+          else if (rocky) { surf = 3; sub = 3; }
+          else if (underwater) {
+            const patch = this.noise2D(wx * 0.09 + 7, wz * 0.09 - 3);
+            if (col.river > 0.5 && patch > 0.62) surf = CLAY_ID;
+            else if (top < SEA_LEVEL - 5 || patch < 0.3) surf = GRAVEL_ID;
+            else surf = 8;
+            sub = surf === CLAY_ID ? CLAY_ID : 8;
+            subDepth = 2;
+          }
+          else if (desert) { surf = 8; sub = 8; subDepth = 5; }
+          else if (beach) { surf = 8; sub = 8; }
+          else if (col.biome === 'Snow Taiga') { surf = 20; sub = 2; }
+          else { surf = 1; sub = 2; }
+
+          // Caves may reach up to here (entrances open to the sky on land).
+          const entrance = !underwater && col.river < 0.05 && top > SEA_LEVEL + 2 &&
+                           this.noise2D(wx * 0.03 + 91, wz * 0.03 - 47) > 0.78;
+          const caveTop = underwater || col.river > 0.05 ? top - 10 : (entrance ? top : top - 6);
+
+          for (let y = MIN_Y; y < MAX_Y; y++) {
+            const i = idx(lx, y, lz);
+            if (y <= MIN_Y + 1) { data[i] = 11; continue; }
+            if (y > top) {
+              if (y <= SEA_LEVEL) data[i] = WATER_ID;
               continue;
             }
-
-            const biome = this.getBiome(wx, wz);
-            const surfaceY = this.getSurfaceHeight(wx, wz);
-            // Jittered so the tree line and snow line aren't ruler-straight.
-            const jitter = Math.floor(this.hash2(wx * 0.37, wz * 0.41) * 4) - 2;
-            const snowy = surfaceY >= SNOW_LINE + jitter;
-            const rocky = !snowy && surfaceY >= STONE_LINE + jitter;
-
-            for (let y = MIN_Y; y < MAX_Y; y++) {
-              if (y <= MIN_Y + 1) {
-                data[idx(lx, y, lz)] = 11; // Solid Bedrock floor
-                continue;
-              }
-
-              if (y <= surfaceY) {
-                // Underground caves
-                if (y < surfaceY - 4) {
-                  const cave = this.noise2D(wx * 0.085 + y * 0.14, wz * 0.085 - y * 0.14);
-                  if (cave > 0.77) {
-                    data[idx(lx, y, lz)] = 0;
-                    continue;
-                  }
-                }
-
-                if (y === surfaceY) {
-                  if (snowy) data[idx(lx, y, lz)] = 20;
-                  else if (rocky) data[idx(lx, y, lz)] = 3;
-                  else if (surfaceY <= SEA_LEVEL + 1 || biome === 'Desert') data[idx(lx, y, lz)] = 8;
-                  else if (biome === 'Snow Taiga') data[idx(lx, y, lz)] = 20;
-                  else data[idx(lx, y, lz)] = 1;
-                } else if (y >= surfaceY - 3) {
-                  data[idx(lx, y, lz)] = (snowy || rocky) ? 3 : (biome === 'Desert' ? 8 : 2);
-                } else {
-                  const oreRoll = this.hash2(wx * 3.1 + y * 17.3, wz * 5.7 - y * 11.1);
-                  if (y < -28 && oreRoll > 0.962) data[idx(lx, y, lz)] = 19; // Diamond Ore
-                  else if (y < -12 && oreRoll > 0.945) data[idx(lx, y, lz)] = 18; // Gold Ore
-                  else if (oreRoll > 0.925) data[idx(lx, y, lz)] = 17; // Iron Ore
-                  else if (oreRoll > 0.895) data[idx(lx, y, lz)] = 16; // Coal Ore
-                  else data[idx(lx, y, lz)] = y < -24 ? 22 : 3; // Deepslate or Stone
-                }
-              } else if (y <= SEA_LEVEL) {
-                data[idx(lx, y, lz)] = 9; // Water
-              }
+            // Caves (not into the bedrock floor's top layers)
+            if (y <= caveTop && y > MIN_Y + 3) {
+              const t = sample(tun, lx, y, lz);
+              const deep = smooth(10, -40, y);
+              const tunnelR = 0.052 + 0.018 * deep;
+              let open = t < tunnelR;
+              if (!open && !entrance) open = sample(cav, lx, y, lz) > 0.745 - 0.05 * deep;
+              if (open) { data[i] = 0; continue; }
             }
+            if (y === top) { data[i] = surf; continue; }
+            if (y >= top - subDepth) { data[i] = sub; continue; }
+
+            // Rock, by depth, with dithered layer boundaries.
+            const d = Math.floor(this.hash3(wx, y, wz, 21) * 5) - 2;
+            let rock = y < SCORCHED_Y + d ? SCORCHED_STONE_ID : (y < DEEPSLATE_Y + d ? 22 : 3);
+            const site = sites[(Math.floor((y - MIN_Y) / OG) * ON + Math.floor(lz / OG)) * ON + Math.floor(lx / OG)];
+            if (site) {
+              const dx = wx + 0.5 - site.sx, dy = y + 0.5 - site.sy, dz = wz + 0.5 - site.sz;
+              if (dx * dx + dy * dy + dz * dz <= site.r2) rock = site.ore;
+            }
+            data[i] = rock;
+          }
+
+          // Gravel strewn over some cave floors.
+          for (let y = MIN_Y + 3; y < top - 6; y++) {
+            const i = idx(lx, y, lz);
+            if (data[idx(lx, y + 1, lz)] !== 0) continue;
+            const b = data[i];
+            if ((b === 3 || b === 22 || b === SCORCHED_STONE_ID) && this.noise2D(wx * 0.21 + y * 1.7, wz * 0.21) > 0.7) data[i] = GRAVEL_ID;
           }
         }
+      }
 
-        // Carve underground mineshafts & surface landmarks
-        this.carveStructures(data, cx, cz);
-
-        // Trees
-        for (let lx = 2; lx < CHUNK_SIZE - 2; lx++) {
-          for (let lz = 2; lz < CHUNK_SIZE - 2; lz++) {
-            const wx = cx * CHUNK_SIZE + lx;
-            const wz = cz * CHUNK_SIZE + lz;
-            if (wx <= WORLD_MIN_BOUND + 3 || wx >= WORLD_MAX_BOUND - 3 || wz <= WORLD_MIN_BOUND + 3 || wz >= WORLD_MAX_BOUND - 3) continue;
-            const biome = this.getBiome(wx, wz);
-            if (biome === 'Desert') continue;
-            const surfaceY = this.getSurfaceHeight(wx, wz);
-            if (surfaceY <= SEA_LEVEL + 1 || surfaceY >= STONE_LINE - 2) continue;
-            const topBlock = data[idx(lx, surfaceY, lz)];
-            if (topBlock !== 1 && topBlock !== 20) continue;
-
-            const treeChance = biome === 'Forest' ? 0.055 : 0.014;
-            if (this.hash2(wx * 1.9, wz * 2.3) < treeChance) {
-              const trunkH = 4 + Math.floor(this.hash2(wx, wz) * 2);
-              for (let ty = 1; ty <= trunkH; ty++) {
-                if (surfaceY + ty < MAX_Y) data[idx(lx, surfaceY + ty, lz)] = 5;
-              }
-              for (let dy = trunkH - 1; dy <= trunkH + 1; dy++) {
-                const rad = dy === trunkH + 1 ? 1 : 2;
-                for (let dx = -rad; dx <= rad; dx++) {
-                  for (let dz = -rad; dz <= rad; dz++) {
-                    if (Math.abs(dx) === rad && Math.abs(dz) === rad && dy === trunkH + 1) continue;
-                    const ly = surfaceY + dy;
-                    if (ly < MAX_Y && data[idx(lx + dx, ly, lz + dz)] === 0) {
-                      data[idx(lx + dx, ly, lz + dz)] = 7;
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
+      this.carveStructures(data, cx, cz);
+      this.growPlants(data, cx, cz, colAt);
       return data;
+    }
+
+    // Trees, pines and cacti.
+    growPlants(data, cx, cz, colAt) {
+      const S = CHUNK_SIZE;
+      const idx = (lx, y, lz) => ((y - MIN_Y) * S + lz) * S + lx;
+      for (let lx = 2; lx < S - 2; lx++) {
+        for (let lz = 2; lz < S - 2; lz++) {
+          const wx = cx * S + lx, wz = cz * S + lz;
+          if (wx <= WORLD_MIN_BOUND + 3 || wx >= WORLD_MAX_BOUND - 3 || wz <= WORLD_MIN_BOUND + 3 || wz >= WORLD_MAX_BOUND - 3) continue;
+          const col = colAt(lx, lz);
+          const top = col.height;
+          if (top <= SEA_LEVEL || top + 9 >= MAX_Y || top >= STONE_LINE - 2) continue; // no trees above the tree line
+          const ground = data[idx(lx, top, lz)];
+          const roll = this.hash2(wx * 1.9, wz * 2.3);
+
+          if (ground === 8 && col.desertness > 0.5) {
+            if (roll < 0.013 && data[idx(lx, top + 1, lz)] === 0) {
+              const hgt = 1 + Math.floor(this.hash2(wx, wz) * 3);
+              for (let ty = 1; ty <= hgt; ty++) data[idx(lx, top + ty, lz)] = CACTUS_ID;
+            }
+            continue;
+          }
+          if (ground !== 1 && ground !== 20) continue;
+          if (data[idx(lx, top + 1, lz)] !== 0) continue;
+          const chance = col.biome === 'Forest' ? 0.06 : col.biome === 'Snow Taiga' ? 0.03 : col.biome === 'Mountains' ? 0.008 : 0.012;
+          if (roll >= chance) continue;
+
+          const put = (dx, dy, dz, id) => {
+            const y = top + dy;
+            if (y < MAX_Y && data[idx(lx + dx, y, lz + dz)] === 0) data[idx(lx + dx, y, lz + dz)] = id;
+          };
+          if (col.biome === 'Snow Taiga') {
+            // Pine: tall trunk, narrow layered cone.
+            const trunkH = 6 + Math.floor(this.hash2(wx, wz) * 3);
+            for (let ty = 1; ty <= trunkH; ty++) data[idx(lx, top + ty, lz)] = 5;
+            for (let dy = 3; dy <= trunkH + 1; dy++) {
+              const rad = dy === trunkH + 1 ? 0 : ((trunkH - dy) % 2 === 0 ? 2 : 1);
+              for (let dx = -rad; dx <= rad; dx++) {
+                for (let dz = -rad; dz <= rad; dz++) {
+                  if (rad === 2 && Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
+                  put(dx, dy, dz, 7);
+                }
+              }
+            }
+          } else {
+            const trunkH = 4 + Math.floor(this.hash2(wx, wz) * 2);
+            for (let ty = 1; ty <= trunkH; ty++) data[idx(lx, top + ty, lz)] = 5;
+            for (let dy = trunkH - 1; dy <= trunkH + 1; dy++) {
+              const rad = dy === trunkH + 1 ? 1 : 2;
+              for (let dx = -rad; dx <= rad; dx++) {
+                for (let dz = -rad; dz <= rad; dz++) {
+                  if (Math.abs(dx) === rad && Math.abs(dz) === rad && dy === trunkH + 1) continue;
+                  put(dx, dy, dz, 7);
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 
   const api = {
+    SCORCHED_STONE_ID, GRAVEL_ID, CACTUS_ID, CLAY_ID, CURRENT_GEN,
     CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
-    MOUNTAIN, STONE_LINE, SNOW_LINE, RIVER, WORLD_MIN_BOUND, WORLD_MAX_BOUND,
+    STONE_LINE, SNOW_LINE, WORLD_MIN_BOUND, WORLD_MAX_BOUND,
     TORCH_ID, WATER_ID, FURNACE_ID, DAY_LENGTH_SECONDS,
     SMELT_RECIPES, FUEL_VALUES, SMELT_SECONDS, furnaceCanOutput, tickFurnace,
     FLOW_BASE, FLOW_MAX, FALLING_WATER_ID, FLOW_STEP_SECONDS, IS_WATER, isFlowingWater, waterHeight, WaterFlow,

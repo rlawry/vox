@@ -922,7 +922,7 @@
   // Opened from the server (http://...) the game joins the shared world.
   // Opened as a local file it stays single-player with local save slots.
   // =========================================================================
-  const NET_PROTOCOL = 6; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 7; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -1706,6 +1706,10 @@
     24: { name: 'Glow Lantern',   isBlock: true,  tex: 26, drop: 24, swatch: '#fbbf24', lightLevel: 28, hardness: 0.6 },
     // A stick with a glowing tip: lights like a dimmer lantern, but has no
     // collision, so it can be walked through.
+    26: { name: 'Scorched Stone', isBlock: true,  tex: 29, drop: 26, swatch: '#2b2527', hardness: 11.0, toolClass: 'pickaxe' },
+    27: { name: 'Gravel',         isBlock: true,  tex: 30, drop: 27, swatch: '#8a817c', hardness: 1.0,  toolClass: 'shovel' },
+    28: { name: 'Cactus',         isBlock: true,  tex: 31, drop: 28, swatch: '#3f8f3a', hardness: 0.6 },
+    29: { name: 'Clay',           isBlock: true,  tex: 33, drop: 29, swatch: '#a3a8b8', hardness: 0.9,  toolClass: 'shovel' },
     25: { name: 'Glow Torch',     isBlock: true,  tex: 28, drop: 25, swatch: '#fcd34d', lightLevel: 24, hardness: 0.05,
           passable: true, swatchClass: 'torch-swatch' },
 
@@ -1808,7 +1812,7 @@
   // 3. PROCEDURAL 16x16 PIXEL-ART TEXTURE ATLAS & WEBGL ENGINE
   // =========================================================================
   const ATLAS_COLS = 8;
-  const ATLAS_ROWS = 4;
+  const ATLAS_ROWS = 8;
   const TILE_SIZE = 16;
 
   function buildTextureAtlasCanvas() {
@@ -1934,6 +1938,25 @@
     fillNoise(27, '#7a5530', 14, '#5b3d1f', 0.3);
     // 28: Torch glow tip
     fillNoise(28, '#fbbf24', 12, '#fff7d6', 0.35);
+    // 29: Scorched Stone (deepest layer): near-black with faint ember flecks
+    fillNoise(29, '#2b2527', 14, '#5c2a1f', 0.1);
+    // 30: Gravel
+    fillNoise(30, '#8a817c', 30, '#5f5753', 0.4);
+    // 31: Cactus side (ribbed, with spines) / 32: Cactus top
+    fillNoise(31, '#3f8f3a', 12, '#2f7a2b', 0.25);
+    fillNoise(32, '#5aa64f', 10, '#3c8636', 0.25);
+    {
+      const tx = (31 % ATLAS_COLS) * TILE_SIZE, ty = Math.floor(31 / ATLAS_COLS) * TILE_SIZE;
+      ctx.fillStyle = '#25611f';
+      for (const x of [3, 8, 12]) ctx.fillRect(tx + x, ty, 1, 16);
+      ctx.fillStyle = '#e8e3c8';
+      for (const [x, y] of [[1, 3], [5, 9], [10, 2], [14, 11], [6, 14], [11, 7]]) ctx.fillRect(tx + x, ty + y, 1, 1);
+      const ux = (32 % ATLAS_COLS) * TILE_SIZE, uy = Math.floor(32 / ATLAS_COLS) * TILE_SIZE;
+      ctx.fillStyle = '#25611f';
+      ctx.fillRect(ux, uy, 16, 1); ctx.fillRect(ux, uy + 15, 16, 1); ctx.fillRect(ux, uy, 1, 16); ctx.fillRect(ux + 15, uy, 1, 16);
+    }
+    // 33: Clay
+    fillNoise(33, '#a3a8b8', 10, '#8d93a5', 0.2);
 
     return c;
   }
@@ -1943,6 +1966,7 @@
     if (blockId === 1) return faceIdx === 2 ? 0 : (faceIdx === 3 ? 2 : 1);
     if (blockId === 5) return (faceIdx === 2 || faceIdx === 3) ? 6 : 5;
     if (blockId === 12) return faceIdx === 2 ? 13 : 14;
+    if (blockId === 28) return (faceIdx === 2 || faceIdx === 3) ? 32 : 31; // Cactus
     return ITEMS[blockId] ? ITEMS[blockId].tex : 3;
   }
 
@@ -2157,7 +2181,7 @@
 
   const {
     CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
-    MOUNTAIN, STONE_LINE, SNOW_LINE, RIVER, WORLD_MIN_BOUND, WORLD_MAX_BOUND
+    STONE_LINE, SNOW_LINE, WORLD_MIN_BOUND, WORLD_MAX_BOUND
   } = VoxelShared;
   // Only chunks near the player are lit, meshed and drawn. Block data for the
   // rest is generated on first touch, so a big world costs nothing up front.
@@ -2872,7 +2896,13 @@
     try {
       const raw = localStorage.getItem(SAVE_KEYS[slotNum]);
       if (!raw) return null;
-      return JSON.parse(raw);
+      const data = JSON.parse(raw);
+      // Worlds from the old terrain generator can't be loaded any more.
+      if ((data.gen || 1) < VoxelShared.CURRENT_GEN) {
+        localStorage.removeItem(SAVE_KEYS[slotNum]);
+        return null;
+      }
+      return data;
     } catch (e) {
       return null;
     }
@@ -3087,6 +3117,7 @@
 
     const payload = {
       version: 1,
+      gen: VoxelShared.CURRENT_GEN,
       savedAt: new Date().toLocaleString(),
       seed: world.seed,
       mode: game.mode,

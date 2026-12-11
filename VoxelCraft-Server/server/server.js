@@ -12,9 +12,9 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 6;
+const PROTOCOL = 7;
 
-const { DAY_LENGTH_SECONDS } = require('../public/shared/voxel-shared.js');
+const { DAY_LENGTH_SECONDS, CURRENT_GEN } = require('../public/shared/voxel-shared.js');
 const SIM_HZ = 20;
 const AUTOSAVE_SECONDS = 10;
 const SHIRT_COLORS = 8; // must match PLAYER_SHIRTS in the client
@@ -35,6 +35,21 @@ const PUBLIC_DIR = path.join(ROOT, 'public');
 const WORLD_DIR = path.join(ROOT, 'worlds', WORLD_NAME);
 const PLAYERS_DIR = path.join(WORLD_DIR, 'players');
 const WORLD_FILE = path.join(WORLD_DIR, 'world.json');
+
+// A world made by an older terrain generator would come out scrambled (its
+// edits no longer match the land), so it is moved aside, not deleted, and a
+// fresh world is started in its place.
+let archivedOldWorld = null;
+{
+  const old = (() => { try { return JSON.parse(fs.readFileSync(WORLD_FILE, 'utf8')); } catch (e) { return null; } })();
+  if (old && (old.gen || 1) < CURRENT_GEN) {
+    const stamp = new Date().toISOString().slice(0, 10);
+    archivedOldWorld = `${WORLD_DIR}-old-terrain-${stamp}`;
+    let n = 2;
+    while (fs.existsSync(archivedOldWorld)) archivedOldWorld = `${WORLD_DIR}-old-terrain-${stamp}-${n++}`;
+    fs.renameSync(WORLD_DIR, archivedOldWorld);
+  }
+}
 
 fs.mkdirSync(PLAYERS_DIR, { recursive: true });
 
@@ -60,6 +75,7 @@ function writeJson(file, obj) {
 function createWorld() {
   return {
     version: 1,
+    gen: CURRENT_GEN,
     createdAt: new Date().toISOString(),
     seed: Math.floor(10000 + Math.random() * 89999),
     timeOfDay: 0.22,
@@ -536,6 +552,7 @@ httpServer.listen(PORT, '0.0.0.0', () => {
   console.log(`  On this PC you can also use: http://localhost:${PORT}`);
   console.log('');
   console.log(`  World: ${WORLD_NAME} (seed ${world.seed})${isNewWorld ? ' - brand new' : ''}`);
+  if (archivedOldWorld) console.log(`  (The old-terrain world was kept in ${archivedOldWorld})`);
   console.log(`  Saves: ${WORLD_DIR}`);
   console.log('  To stop: press Ctrl+C or close this window (the world is saved).');
   console.log(line);

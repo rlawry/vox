@@ -20,6 +20,9 @@ SAVES
   worlds\world1\world.json        the shared world (seed + every block change)
   worlds\world1\players\*.json    each player's inventory, health and position
   To start a fresh world, stop the server and rename or delete worlds\world1.
+  A world made before the terrain update is moved to a folder named
+  worlds\world1-old-terrain-<date> the first time the server starts,
+  and a fresh world is made in its place.
   To keep several worlds:  "Start Server.bat" --world castle
 
 OPTIONS (run from a Command Prompt in this folder)
