@@ -11,11 +11,12 @@ const { WebSocketServer, WebSocket } = require('ws');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 
 // Must match DAY_LENGTH_SECONDS in the client.
 const DAY_LENGTH_SECONDS = 1200;
 const AUTOSAVE_SECONDS = 30;
+const SHIRT_COLORS = 8; // must match PLAYER_SHIRTS in the client
 const TIME_SYNC_SECONDS = 5;
 
 // ---------------------------------------------------------------------------
@@ -141,7 +142,16 @@ const httpServer = http.createServer((req, res) => {
 // Players and messages
 // ---------------------------------------------------------------------------
 const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 4 * 1024 * 1024 });
-const clients = new Map(); // ws -> { name, key }
+const clients = new Map(); // ws -> { name, key, color, state }
+
+// Keep a player's shirt colour from last time unless someone online has it;
+// otherwise hand out the first free one, so everyone looks different.
+function pickColor(preferred) {
+  const used = new Set(Array.from(clients.values()).map(c => c.color));
+  if (Number.isInteger(preferred) && preferred >= 0 && preferred < SHIRT_COLORS && !used.has(preferred)) return preferred;
+  for (let i = 0; i < SHIRT_COLORS; i++) if (!used.has(i)) return i;
+  return Math.floor(Math.random() * SHIRT_COLORS);
+}
 
 function send(ws, msg) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
@@ -160,6 +170,19 @@ function onlineNames() {
 
 function validName(name) {
   return typeof name === 'string' && /^[A-Za-z0-9_\- ]{1,16}$/.test(name.trim()) && name.trim().length > 0;
+}
+
+// Where each player is and what they look like doing it, as last reported.
+function cleanState(m) {
+  const num = (v, lim) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= lim ? v : 0);
+  return {
+    x: num(m.x, 1e5), y: num(m.y, 1e5), z: num(m.z, 1e5),
+    yaw: num(m.yaw, 1e3), pitch: num(m.pitch, 10),
+    c: !!m.c,            // crouching
+    s: !!m.s,            // swinging (mining / attacking)
+    f: !!m.f,            // flying
+    h: Number.isInteger(m.h) && m.h >= 0 && m.h < 256 ? m.h : 0 // held item id
+  };
 }
 
 function nameKey(name) {
@@ -191,20 +214,27 @@ const handlers = {
       }
     }
 
-    clients.set(ws, { name, key });
+    const others = [];
+    for (const c of clients.values()) {
+      others.push({ name: c.name, color: c.color, ...(c.state || { x: 0, y: -500, z: 0, yaw: 0, pitch: 0 }) });
+    }
     const profile = readJson(playerFile(key));
+    const color = pickColor(profile && profile.color);
+    clients.set(ws, { name, key, color, state: null });
     send(ws, {
       t: 'welcome',
       name,
+      color,
       seed: world.seed,
       timeOfDay: world.timeOfDay,
       dayCount: world.dayCount,
       modifications: world.modifications,
       furnaces: world.furnaces,
       profile,
-      players: onlineNames()
+      players: onlineNames(),
+      others
     });
-    broadcast({ t: 'join', name, players: onlineNames() }, ws);
+    broadcast({ t: 'join', name, color, players: onlineNames() }, ws);
     log(`${name} joined${profile ? '' : ' for the first time'} (${clients.size} online)`);
   },
 
@@ -224,10 +254,27 @@ const handlers = {
     broadcast({ t: 'blocks', list: accepted }, ws);
   },
 
+  // Position updates, ~15 a second per player, relayed to everyone else.
+  p(ws, msg) {
+    const c = clients.get(ws);
+    c.state = cleanState(msg);
+    broadcast({ t: 'p', n: c.name, ...c.state }, ws);
+  },
+
+  chat(ws, msg) {
+    const c = clients.get(ws);
+    if (typeof msg.text !== 'string') return;
+    const text = msg.text.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 200);
+    if (!text) return;
+    log(`<${c.name}> ${text}`);
+    broadcast({ t: 'chat', name: c.name, text });
+  },
+
   save(ws, msg) {
     const c = clients.get(ws);
     if (!c || !msg.profile || typeof msg.profile !== 'object') return;
     msg.profile.name = c.name;
+    msg.profile.color = c.color;
     msg.profile.savedAt = new Date().toISOString();
     try {
       writeJson(playerFile(c.key), msg.profile);

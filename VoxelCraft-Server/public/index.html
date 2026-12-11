@@ -558,6 +558,85 @@
   #join-status.error { color: #b91c1c; font-weight: bold; }
   .hidden-online { }
   body.online .hidden-online { display: none !important; }
+
+  /* Name tags over other players */
+  #nametags { position: fixed; inset: 0; pointer-events: none; z-index: 11; overflow: hidden; }
+  .nametag {
+    position: absolute;
+    transform: translate(-50%, -100%);
+    background: rgba(0, 0, 0, 0.45);
+    color: #fff;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-size: 13px;
+    font-weight: bold;
+    white-space: nowrap;
+    text-shadow: 1px 1px 0 #000;
+  }
+
+  /* Chat */
+  #chat {
+    position: fixed;
+    left: 10px;
+    bottom: 96px;
+    width: min(460px, calc(100vw - 20px));
+    z-index: 16;
+    pointer-events: none;
+    font-size: 13.5px;
+  }
+  #chat-log { display: flex; flex-direction: column; gap: 2px; max-height: 40vh; overflow: hidden; }
+  .chat-line {
+    background: rgba(0, 0, 0, 0.42);
+    color: #fff;
+    padding: 2px 7px;
+    border-radius: 3px;
+    text-shadow: 1px 1px 0 #000;
+    overflow-wrap: anywhere;
+    transition: opacity 0.6s;
+  }
+  .chat-line.faded { opacity: 0; }
+  .chat-line.system { color: #fde047; }
+  .chat-line b { color: #93c5fd; }
+  body.chat-open .chat-line.faded { opacity: 1; }
+  body.chat-open #chat-log { overflow-y: auto; pointer-events: auto; }
+  #chat-input {
+    display: none;
+    width: 100%;
+    margin-top: 4px;
+    font: inherit;
+    font-size: 14px;
+    padding: 5px 8px;
+    border: 2px solid #a1a1aa;
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.7);
+    color: #fff;
+    outline: none;
+    pointer-events: auto;
+  }
+  body.chat-open #chat-input { display: block; }
+  #chat-hint { color: #d4d4d8; font-size: 11px; margin-top: 3px; text-shadow: 1px 1px 0 #000; display: none; }
+  body.online.in-world #chat-hint { display: block; }
+  body.online.in-world.chat-open #chat-hint { display: none; }
+
+  /* Player list (hold Tab) */
+  #player-list {
+    position: fixed;
+    top: 70px;
+    left: 50%;
+    transform: translateX(-50%);
+    min-width: 240px;
+    background: rgba(0, 0, 0, 0.72);
+    color: #fff;
+    border: 2px solid #71717a;
+    border-radius: 6px;
+    padding: 8px 14px;
+    z-index: 17;
+    pointer-events: none;
+    font-size: 14px;
+  }
+  #player-list h4 { margin: 0 0 6px; text-align: center; color: #fde047; font-size: 14px; }
+  #player-list .pl-row { display: flex; justify-content: space-between; gap: 18px; padding: 2px 0; }
+  #player-list .pl-row span:last-child { color: #a1a1aa; }
 </style>
 </head>
 <body>
@@ -573,6 +652,13 @@
   <button class="mc-btn" id="btn-death-title">Title Screen</button>
 </div>
 <div id="toast"></div>
+<div id="nametags"></div>
+<div id="chat">
+  <div id="chat-log"></div>
+  <input id="chat-input" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Say something... (Enter to send, Esc to cancel)">
+  <div id="chat-hint"><kbd>T</kbd> chat &middot; hold <kbd>Tab</kbd> players</div>
+</div>
+<div id="player-list" class="hidden"></div>
 
 <!-- Top-left: position and day only. Everything else lives in the Esc/P menu. -->
 <div id="hud-top-left">
@@ -755,7 +841,8 @@
   // Opened from the server (http://...) the game joins the shared world.
   // Opened as a local file it stays single-player with local save slots.
   // =========================================================================
-  const NET_PROTOCOL = 1; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 2; // must match PROTOCOL in server/server.js
+  const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   const NAME_STORAGE_KEY = 'voxelcraft_lan_name';
 
   const net = {
@@ -768,6 +855,13 @@
     applyingRemote: false, // true while applying edits that came from the server
     pendingBlocks: [],
     players: [],
+    remotes: new Map(), // name -> other player's shown and target state
+    colors: new Map(),  // name -> shirt colour index handed out by the server
+    sendTimer: 0,
+    lastSent: '',
+    sinceSent: 0,
+    chatOpen: false,
+    listTimer: 0,
 
     send(msg) {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
@@ -817,6 +911,231 @@
       window.addEventListener('beforeunload', () => {
         if (this.inWorld) this.saveProfile(true);
       });
+
+      const chatInput = document.getElementById('chat-input');
+      chatInput.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') this.closeChat(true);
+        else if (e.key === 'Escape') {
+          e.preventDefault();
+          this.closeChat(false);
+        }
+      });
+      chatInput.addEventListener('keyup', (e) => e.stopPropagation());
+
+      window.addEventListener('keydown', (e) => {
+        if (!this.inWorld || !game.started) return;
+        if (e.code === 'Tab') {
+          e.preventDefault();
+          this.showPlayerList(true);
+          return;
+        }
+        if (e.code === 'KeyT' && !e.repeat && !this.chatOpen && !game.paused && !game.invOpen && !game.dead) {
+          e.preventDefault(); // or the "t" lands in the chat box
+          this.openChat();
+        }
+      });
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'Tab') this.showPlayerList(false);
+      });
+      window.addEventListener('blur', () => this.showPlayerList(false));
+    },
+
+    // Called every frame: sends our position, moves other players smoothly.
+    tick(dt) {
+      if (!this.inWorld) return;
+      this.flush();
+
+      this.sendTimer += dt;
+      if (this.sendTimer >= NET_SEND_INTERVAL) {
+        this.sinceSent += this.sendTimer;
+        this.sendTimer = 0;
+        const held = game.inventory[game.selectedSlot];
+        const st = {
+          x: Math.round(player.x * 100) / 100,
+          y: Math.round(player.y * 100) / 100,
+          z: Math.round(player.z * 100) / 100,
+          yaw: Math.round(player.yaw * 1000) / 1000,
+          pitch: Math.round(player.pitch * 1000) / 1000,
+          c: !!player.crouching,
+          s: !!player.swinging,
+          f: !!player.flying,
+          h: held ? held.id : 0
+        };
+        const key = JSON.stringify(st);
+        // Unchanged states are only re-sent once a second.
+        if (key !== this.lastSent || this.sinceSent > 1) {
+          this.send(Object.assign({ t: 'p' }, st));
+          this.lastSent = key;
+          this.sinceSent = 0;
+        }
+      }
+
+      const k = Math.min(1, dt * 14);
+      for (const r of this.remotes.values()) {
+        const dx = r.tx - r.x, dy = r.ty - r.y, dz = r.tz - r.z;
+        let mx = dx * k, mz = dz * k;
+        if (dx * dx + dy * dy + dz * dz > 64) { // teleported / respawned: snap
+          r.x = r.tx; r.y = r.ty; r.z = r.tz;
+          mx = mz = 0;
+        } else {
+          r.x += mx; r.y += dy * k; r.z += mz;
+        }
+        const dyaw = Math.atan2(Math.sin(r.tyaw - r.yaw), Math.cos(r.tyaw - r.yaw));
+        r.yaw += dyaw * k;
+        r.pitch += (r.tpitch - r.pitch) * k;
+
+        const speed = dt > 0 ? Math.hypot(mx, mz) / dt : 0;
+        if (speed > 0.4 && !r.f) {
+          r.walkPhase += dt * Math.min(speed, 9) * 1.7;
+          r.walkAmt = Math.min(1, r.walkAmt + dt * 6);
+        } else {
+          r.walkAmt = Math.max(0, r.walkAmt - dt * 6);
+        }
+        if (r.s || r.swingAnim > 0) {
+          r.swingAnim += dt * 14;
+          if (r.swingAnim >= Math.PI) r.swingAnim = r.s ? 0.001 : 0;
+        }
+      }
+
+      if (this.listShown) {
+        this.listTimer -= dt;
+        if (this.listTimer <= 0) this.renderPlayerList();
+      }
+    },
+
+    setRemote(name, st) {
+      let r = this.remotes.get(name);
+      if (!r) {
+        r = {
+          name, x: st.x, y: st.y, z: st.z, yaw: st.yaw, pitch: st.pitch,
+          walkPhase: 0, walkAmt: 0, swingAnim: 0, tag: null
+        };
+        this.remotes.set(name, r);
+      }
+      r.tx = st.x; r.ty = st.y; r.tz = st.z;
+      r.tyaw = st.yaw; r.tpitch = st.pitch;
+      r.c = !!st.c; r.s = !!st.s; r.f = !!st.f; r.h = st.h | 0;
+    },
+
+    removeRemote(name) {
+      const r = this.remotes.get(name);
+      if (!r) return;
+      if (r.tag) r.tag.remove();
+      this.remotes.delete(name);
+    },
+
+    clearRemotes() {
+      for (const name of Array.from(this.remotes.keys())) this.removeRemote(name);
+    },
+
+    appendRemotePlayers(arr) {
+      for (const r of this.remotes.values()) appendPlayerModel(arr, r);
+    },
+
+    // Name tags are HTML laid over the canvas at each head's screen position.
+    updateNameTags(proj, view) {
+      const layer = document.getElementById('nametags');
+      const W = window.innerWidth, H = window.innerHeight;
+      for (const r of this.remotes.values()) {
+        if (!r.tag) {
+          r.tag = document.createElement('div');
+          r.tag.className = 'nametag';
+          r.tag.textContent = r.name;
+          layer.appendChild(r.tag);
+        }
+        const wx = r.x, wy = r.y + (r.c ? 1.9 : 2.1), wz = r.z;
+        const vx = view[0] * wx + view[4] * wy + view[8] * wz + view[12];
+        const vy = view[1] * wx + view[5] * wy + view[9] * wz + view[13];
+        const vz = view[2] * wx + view[6] * wy + view[10] * wz + view[14];
+        const cx = proj[0] * vx + proj[4] * vy + proj[8] * vz + proj[12];
+        const cy = proj[1] * vx + proj[5] * vy + proj[9] * vz + proj[13];
+        const cw = proj[3] * vx + proj[7] * vy + proj[11] * vz + proj[15];
+        const dist = Math.hypot(r.x - player.x, r.y - player.y, r.z - player.z);
+        // Sneaking hides your name from anyone more than a few blocks away.
+        const visible = game.started && cw > 0.1 && dist < 100 && !(r.c && dist > 10);
+        if (!visible) {
+          r.tag.style.display = 'none';
+          continue;
+        }
+        r.tag.style.display = '';
+        r.tag.style.left = ((cx / cw) * 0.5 + 0.5) * W + 'px';
+        r.tag.style.top = (0.5 - (cy / cw) * 0.5) * H + 'px';
+        r.tag.style.opacity = dist > 48 ? '0.6' : '1';
+      }
+    },
+
+    openChat() {
+      this.chatOpen = true;
+      keys.clear();
+      lmbHeld = false;
+      cancelMining();
+      document.body.classList.add('chat-open');
+      exitLockSafe();
+      const input = document.getElementById('chat-input');
+      input.value = '';
+      input.focus();
+      const log = document.getElementById('chat-log');
+      log.scrollTop = log.scrollHeight;
+    },
+
+    closeChat(sendIt) {
+      if (!this.chatOpen) return;
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (sendIt && text) this.send({ t: 'chat', text });
+      input.value = '';
+      input.blur();
+      this.chatOpen = false;
+      document.body.classList.remove('chat-open');
+      if (game.started && !game.paused && !game.dead && !game.invOpen) requestLockSafe();
+    },
+
+    addChatLine(name, text) {
+      const log = document.getElementById('chat-log');
+      const line = document.createElement('div');
+      line.className = 'chat-line' + (name ? '' : ' system');
+      if (name) {
+        const b = document.createElement('b');
+        b.textContent = `<${name}> `;
+        line.appendChild(b);
+      }
+      line.appendChild(document.createTextNode(text));
+      log.appendChild(line);
+      while (log.children.length > 60) log.firstChild.remove();
+      log.scrollTop = log.scrollHeight;
+      setTimeout(() => line.classList.add('faded'), 10000);
+    },
+
+    showPlayerList(show) {
+      this.listShown = show && this.inWorld;
+      document.getElementById('player-list').classList.toggle('hidden', !this.listShown);
+      if (this.listShown) this.renderPlayerList();
+    },
+
+    renderPlayerList() {
+      this.listTimer = 0.25;
+      const el = document.getElementById('player-list');
+      el.innerHTML = '';
+      const h = document.createElement('h4');
+      h.textContent = `Players online (${this.players.length})`;
+      el.appendChild(h);
+      const row = (name, info) => {
+        const d = document.createElement('div');
+        d.className = 'pl-row';
+        const a = document.createElement('span');
+        a.textContent = name;
+        const b = document.createElement('span');
+        b.textContent = info;
+        d.append(a, b);
+        el.appendChild(d);
+      };
+      row(this.name, 'you');
+      for (const n of this.players) {
+        if (n === this.name) continue;
+        const r = this.remotes.get(n);
+        row(n, r ? `${Math.round(Math.hypot(r.x - player.x, r.y - player.y, r.z - player.z))} blocks away` : '...');
+      }
     },
 
     join() {
@@ -868,6 +1187,10 @@
     },
 
     showTitle() {
+      this.clearRemotes();
+      if (this.chatOpen) this.closeChat(false);
+      this.showPlayerList(false);
+      document.body.classList.remove('in-world');
       game.started = false;
       game.paused = true;
       game.dead = false;
@@ -887,6 +1210,15 @@
         this.inWorld = true;
         this.players = msg.players || [];
         this.setStatus('');
+        this.clearRemotes();
+        this.colors.clear();
+        this.colors.set(msg.name, msg.color);
+        for (const o of msg.others || []) {
+          this.colors.set(o.name, o.color);
+          if (o.y > -400) this.setRemote(o.name, o);
+        }
+        this.lastSent = '';
+        document.body.classList.add('in-world');
         const data = Object.assign({}, msg.profile || {}, {
           seed: msg.seed,
           modifications: msg.modifications,
@@ -897,6 +1229,7 @@
         game.activeSlot = 0;
         loadGameFromData(data);
         if (!msg.profile) this.saveProfile(true); // put new players on record
+        this.addChatLine(null, `You joined as ${msg.name}. Press T to chat, hold Tab to see who's on.`);
         const others = this.players.filter(n => n !== msg.name);
         showToast(`${msg.profile ? 'Welcome back' : 'Welcome'}, ${msg.name}!` +
           (others.length ? ` Online: ${others.join(', ')}.` : '') + ' Click to play.');
@@ -927,14 +1260,24 @@
 
       join(msg) {
         this.players = msg.players || this.players;
-        if (this.inWorld) showToast(`${msg.name} joined the game`);
+        this.colors.set(msg.name, msg.color);
+        if (this.inWorld) this.addChatLine(null, `${msg.name} joined the game`);
         updatePauseInfo();
       },
 
       leave(msg) {
         this.players = msg.players || this.players;
-        if (this.inWorld) showToast(`${msg.name} left the game`);
+        this.removeRemote(msg.name);
+        if (this.inWorld) this.addChatLine(null, `${msg.name} left the game`);
         updatePauseInfo();
+      },
+
+      p(msg) {
+        if (this.inWorld) this.setRemote(msg.n, msg);
+      },
+
+      chat(msg) {
+        if (this.inWorld) this.addChatLine(msg.name, msg.text);
       }
     }
   };
@@ -3897,6 +4240,91 @@
   const WOOD = hexRgb('#6e4a26');
   const SKIN = hexRgb('#e0ac8b');
 
+  // ---- Other players ------------------------------------------------------
+  // Each player gets a shirt colour picked from their name, so brothers can
+  // tell each other apart at a distance.
+  const PLAYER_SHIRTS = ['#dc2626', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2', '#db2777', '#ea580c'].map(hexRgb);
+  const PANTS = hexRgb('#1e3a8a');
+  const HAIR = hexRgb('#4a3222');
+  const EYES = hexRgb('#1f2937');
+  function shirtFor(name) {
+    const idx = net.colors.get(name);
+    if (Number.isInteger(idx)) return PLAYER_SHIRTS[idx % PLAYER_SHIRTS.length];
+    let h = 0;
+    for (let i = 0; i < name.length; i++) h = (Math.imul(h, 31) + name.charCodeAt(i)) | 0;
+    return PLAYER_SHIRTS[(h >>> 0) % PLAYER_SHIRTS.length];
+  }
+
+  // A blocky person at r.x/y/z (feet) facing r.yaw, head tilted by r.pitch.
+  // Limbs are boxes hung from a pivot and rotated about the body's right axis.
+  function appendPlayerModel(arr, r) {
+    setDynLight(r.x, r.y + 1, r.z);
+    const sky = dynSkyLight, blk = dynBlockLight;
+    const cyw = Math.cos(r.yaw), syw = Math.sin(r.yaw);
+    const R = [cyw, 0, -syw];   // right
+    const U = [0, 1, 0];
+    const F = [-syw, 0, -cyw];  // forward
+    // Axes turned by angle a about R: B is "up", C is "forward". A positive
+    // angle swings whatever hangs below the pivot forward.
+    const axes = (a) => {
+      const ca = Math.cos(a), sa = Math.sin(a);
+      return [
+        [U[0] * ca - F[0] * sa, U[1] * ca - F[1] * sa, U[2] * ca - F[2] * sa],
+        [F[0] * ca + U[0] * sa, F[1] * ca + U[1] * sa, F[2] * ca + U[2] * sa]
+      ];
+    };
+    const add = (o, v, s) => [o[0] + v[0] * s, o[1] + v[1] * s, o[2] + v[2] * s];
+    const shirt = shirtFor(r.name);
+    const crouch = r.c ? 1 : 0;
+
+    const legLen = 0.7 - crouch * 0.12;
+    const bodyH = 0.66, head = 0.46;
+    const hip = [r.x, r.y + legLen, r.z];
+    const walk = Math.sin(r.walkPhase) * 0.75 * r.walkAmt;
+
+    // Legs
+    for (const side of [-1, 1]) {
+      const [B, C] = axes(walk * side);
+      appendOrientedBox(arr, add(hip, R, 0.125 * side), R, B, C, [0, -legLen / 2, 0], [0.24, legLen, 0.26], PANTS, sky, blk);
+    }
+
+    // Body, leaning forward while sneaking
+    const [Bt, Ct] = axes(-0.45 * crouch);
+    appendOrientedBox(arr, hip, R, Bt, Ct, [0, bodyH / 2, 0], [0.5, bodyH, 0.27], shirt, sky, blk);
+    const neck = add(hip, Bt, bodyH);
+
+    // Head follows where they are looking
+    const [Bh, Ch] = axes(r.pitch);
+    appendOrientedBox(arr, neck, R, Bh, Ch, [0, head / 2, 0], [head, head, head], SKIN, sky, blk);
+    appendOrientedBox(arr, neck, R, Bh, Ch, [0, head - 0.05, -0.01], [head + 0.03, 0.12, head + 0.03], HAIR, sky, blk);
+    appendOrientedBox(arr, neck, R, Bh, Ch, [0, head * 0.6, -head / 2 + 0.03], [head + 0.03, head * 0.75, 0.1], HAIR, sky, blk);
+    for (const side of [-1, 1]) {
+      appendOrientedBox(arr, neck, R, Bh, Ch, [0.1 * side, head * 0.55, head / 2 + 0.01], [0.09, 0.07, 0.02], EYES, sky, blk);
+    }
+
+    // Arms: swing opposite the legs; the right arm chops while mining/attacking
+    for (const side of [-1, 1]) {
+      let a = -walk * side * 0.9;
+      if (side === 1 && r.swingAnim > 0) a = 0.5 + Math.sin(r.swingAnim) * 1.3;
+      const [B, C] = axes(a);
+      const shoulder = add(add(neck, Bt, -0.08), R, 0.36 * side);
+      appendOrientedBox(arr, shoulder, R, B, C, [0, -0.33, 0], [0.2, 0.66, 0.22], SKIN, sky, blk);
+      appendOrientedBox(arr, shoulder, R, B, C, [0, -0.13, 0], [0.22, 0.28, 0.24], shirt, sky, blk);
+
+      // What they're holding, in the right hand
+      if (side === 1 && r.h && ITEMS[r.h]) {
+        const def = ITEMS[r.h];
+        const col = def.swatch ? hexRgb(def.swatch) : [0.6, 0.6, 0.6];
+        if (def.isBlock) {
+          appendOrientedBox(arr, shoulder, R, B, C, [0, -0.66, 0.12], [0.2, 0.2, 0.2], col, sky, blk);
+        } else {
+          appendOrientedBox(arr, shoulder, R, B, C, [0, -0.64, 0.2], [0.07, 0.07, 0.5], col, sky, blk);
+        }
+      }
+    }
+    resetDynLight();
+  }
+
   // Voxel models for held tools, weapons and items. Each part is
   // [centre(a, b, c), size(a, b, c), colour, fullBright?] in item space:
   // a = sideways (where a pick or axe head points), b = up the handle,
@@ -4142,6 +4570,7 @@
 
     gl.uniformMatrix4fv(uProjLoc, false, proj);
     gl.uniformMatrix4fv(uViewLoc, false, view);
+    if (net.online) net.updateNameTags(proj, view);
     gl.uniform3f(uSkyColorLoc, skyR, skyG, skyB);
     gl.uniform1f(uFogStartLoc, 68.0);
     gl.uniform1f(uFogEndLoc, 148.0);
@@ -4283,6 +4712,9 @@
         appendColoredBox(dynColored, m.x + 0.2, m.y + 0.18, m.z - 0.28 + swing * 0.2, 0.18, 0.36, 0.18, ...c, 1, m.yaw);
       }
     }
+
+    // Other players on the server
+    if (net.online) net.appendRemotePlayers(dynColored);
 
     // Particles
     for (const p of particles) {
@@ -5303,7 +5735,7 @@
   let pauseOpenedByUnlockAt = -Infinity;
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement === canvas) return;
-    if (!game.started || game.paused || game.invOpen || game.dead) return;
+    if (!game.started || game.paused || game.invOpen || game.dead || net.chatOpen) return;
     pauseOpenedByUnlockAt = performance.now();
     openPauseMenu();
   });
@@ -5317,6 +5749,10 @@
   }, { capture: true });
 
   canvas.addEventListener('mousedown', (e) => {
+    if (net.chatOpen) {
+      net.closeChat(false);
+      return;
+    }
     if (!game.started || game.paused || game.invOpen || game.dead) return;
     if (document.pointerLockElement !== canvas) {
       requestLockSafe();
@@ -5555,7 +5991,7 @@
     }
 
     if (!game.paused) streamChunks(4);
-    if (net.online) net.flush();
+    if (net.online) net.tick(dt);
     renderScene();
     requestAnimationFrame(gameLoop);
   }
