@@ -1,0 +1,381 @@
+'use strict';
+// VoxelCraft LAN server.
+// Serves the game to browsers on the local network and keeps the shared world:
+// the seed, every block edit, furnaces, the clock and each player's save.
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { WebSocketServer, WebSocket } = require('ws');
+
+// Bumped whenever client and server messages change, so a browser holding a
+// stale copy of the page is told to refresh instead of misbehaving.
+const PROTOCOL = 1;
+
+// Must match DAY_LENGTH_SECONDS in the client.
+const DAY_LENGTH_SECONDS = 1200;
+const AUTOSAVE_SECONDS = 30;
+const TIME_SYNC_SECONDS = 5;
+
+// ---------------------------------------------------------------------------
+// Settings: `Start Server.bat --port 8080 --world world1`
+// ---------------------------------------------------------------------------
+function argValue(flag, fallback) {
+  const i = process.argv.indexOf(flag);
+  return i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
+}
+const PORT = Number(argValue('--port', process.env.PORT || 8080));
+const WORLD_NAME = String(argValue('--world', 'world1')).replace(/[^A-Za-z0-9_-]/g, '_');
+
+const ROOT = path.resolve(__dirname, '..');
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const WORLD_DIR = path.join(ROOT, 'worlds', WORLD_NAME);
+const PLAYERS_DIR = path.join(WORLD_DIR, 'players');
+const WORLD_FILE = path.join(WORLD_DIR, 'world.json');
+
+fs.mkdirSync(PLAYERS_DIR, { recursive: true });
+
+// ---------------------------------------------------------------------------
+// Persistence
+// ---------------------------------------------------------------------------
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    return null;
+  }
+}
+
+// Write to a temp file and rename over the old one, so a crash or a closed
+// window mid-write never leaves a half-written save behind.
+function writeJson(file, obj) {
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(obj));
+  fs.renameSync(tmp, file);
+}
+
+function createWorld() {
+  return {
+    version: 1,
+    createdAt: new Date().toISOString(),
+    seed: Math.floor(10000 + Math.random() * 89999),
+    timeOfDay: 0.22,
+    dayCount: 1,
+    modifications: {},
+    furnaces: {}
+  };
+}
+
+let world = readJson(WORLD_FILE);
+const isNewWorld = !world;
+if (!world) world = createWorld();
+world.modifications = world.modifications || {};
+world.furnaces = world.furnaces || {};
+let worldDirty = isNewWorld;
+
+function saveWorld() {
+  if (!worldDirty) return;
+  try {
+    writeJson(WORLD_FILE, world);
+    worldDirty = false;
+  } catch (e) {
+    log(`!! Could not save the world: ${e.message}`);
+  }
+}
+
+function playerFile(key) {
+  return path.join(PLAYERS_DIR, key + '.json');
+}
+
+// ---------------------------------------------------------------------------
+// Logging
+// ---------------------------------------------------------------------------
+function log(msg) {
+  const t = new Date().toLocaleTimeString();
+  console.log(`[${t}] ${msg}`);
+}
+
+// ---------------------------------------------------------------------------
+// Static file server for the game page
+// ---------------------------------------------------------------------------
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml'
+};
+
+const httpServer = http.createServer((req, res) => {
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  } catch (e) {
+    res.writeHead(400).end('Bad request');
+    return;
+  }
+  if (urlPath === '/') urlPath = '/index.html';
+  const file = path.normalize(path.join(PUBLIC_DIR, urlPath));
+  if (!file.startsWith(PUBLIC_DIR + path.sep)) {
+    res.writeHead(403).end('Forbidden');
+    return;
+  }
+  fs.readFile(file, (err, data) => {
+    if (err) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
+      // Always fetch the current page, so everyone runs the same version.
+      'Cache-Control': 'no-cache'
+    });
+    res.end(data);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Players and messages
+// ---------------------------------------------------------------------------
+const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 4 * 1024 * 1024 });
+const clients = new Map(); // ws -> { name, key }
+
+function send(ws, msg) {
+  if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+}
+
+function broadcast(msg, except = null) {
+  const data = JSON.stringify(msg);
+  for (const ws of clients.keys()) {
+    if (ws !== except && ws.readyState === WebSocket.OPEN) ws.send(data);
+  }
+}
+
+function onlineNames() {
+  return Array.from(clients.values()).map(c => c.name);
+}
+
+function validName(name) {
+  return typeof name === 'string' && /^[A-Za-z0-9_\- ]{1,16}$/.test(name.trim()) && name.trim().length > 0;
+}
+
+function nameKey(name) {
+  return name.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+}
+
+const isInt = (n) => Number.isInteger(n) && Math.abs(n) < 100000;
+
+const handlers = {
+  hello(ws, msg) {
+    if (clients.has(ws)) return;
+    if (msg.protocol !== PROTOCOL) {
+      send(ws, { t: 'reject', reason: 'The game page is out of date. Refresh the page (Ctrl+F5) and try again.' });
+      ws.close();
+      return;
+    }
+    if (!validName(msg.name)) {
+      send(ws, { t: 'reject', reason: 'Names can be 1-16 letters, numbers, spaces, - or _.' });
+      ws.close();
+      return;
+    }
+    const name = msg.name.trim();
+    const key = nameKey(name);
+    for (const c of clients.values()) {
+      if (c.key === key) {
+        send(ws, { t: 'reject', reason: `"${name}" is already playing. Pick a different name.` });
+        ws.close();
+        return;
+      }
+    }
+
+    clients.set(ws, { name, key });
+    const profile = readJson(playerFile(key));
+    send(ws, {
+      t: 'welcome',
+      name,
+      seed: world.seed,
+      timeOfDay: world.timeOfDay,
+      dayCount: world.dayCount,
+      modifications: world.modifications,
+      furnaces: world.furnaces,
+      profile,
+      players: onlineNames()
+    });
+    broadcast({ t: 'join', name, players: onlineNames() }, ws);
+    log(`${name} joined${profile ? '' : ' for the first time'} (${clients.size} online)`);
+  },
+
+  // Block edits arrive batched: [[x, y, z, id], ...]
+  blocks(ws, msg) {
+    if (!Array.isArray(msg.list)) return;
+    const accepted = [];
+    for (const e of msg.list) {
+      if (!Array.isArray(e) || e.length !== 4) continue;
+      const [x, y, z, id] = e;
+      if (!isInt(x) || !isInt(y) || !isInt(z) || !Number.isInteger(id) || id < 0 || id > 255) continue;
+      world.modifications[`${x},${y},${z}`] = id;
+      accepted.push([x, y, z, id]);
+    }
+    if (!accepted.length) return;
+    worldDirty = true;
+    broadcast({ t: 'blocks', list: accepted }, ws);
+  },
+
+  save(ws, msg) {
+    const c = clients.get(ws);
+    if (!c || !msg.profile || typeof msg.profile !== 'object') return;
+    msg.profile.name = c.name;
+    msg.profile.savedAt = new Date().toISOString();
+    try {
+      writeJson(playerFile(c.key), msg.profile);
+    } catch (e) {
+      log(`!! Could not save ${c.name}: ${e.message}`);
+    }
+    // Until the server runs furnaces itself, the latest player to save
+    // carries the furnace contents.
+    if (msg.furnaces && typeof msg.furnaces === 'object') {
+      world.furnaces = msg.furnaces;
+      worldDirty = true;
+    }
+  }
+};
+
+wss.on('connection', (ws, req) => {
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+
+  ws.on('message', (data) => {
+    let msg;
+    try {
+      msg = JSON.parse(data);
+    } catch (e) {
+      return;
+    }
+    const handler = msg && handlers[msg.t];
+    if (!handler) return;
+    if (msg.t !== 'hello' && !clients.has(ws)) return;
+    try {
+      handler(ws, msg);
+    } catch (e) {
+      log(`!! Error handling "${msg.t}": ${e.stack || e}`);
+    }
+  });
+
+  ws.on('close', () => {
+    const c = clients.get(ws);
+    if (!c) return;
+    clients.delete(ws);
+    broadcast({ t: 'leave', name: c.name, players: onlineNames() });
+    log(`${c.name} left (${clients.size} online)`);
+  });
+
+  ws.on('error', () => {});
+});
+
+// Drop connections that stopped answering (a laptop lid closed, Wi-Fi lost).
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) {
+      ws.terminate();
+      continue;
+    }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, 15000);
+
+// ---------------------------------------------------------------------------
+// World clock: runs while anyone is online, frozen while the server is empty.
+// ---------------------------------------------------------------------------
+let lastTick = Date.now();
+let timeSyncTimer = 0;
+setInterval(() => {
+  const now = Date.now();
+  const dt = (now - lastTick) / 1000;
+  lastTick = now;
+  if (clients.size === 0) return;
+  world.timeOfDay += dt / DAY_LENGTH_SECONDS;
+  if (world.timeOfDay >= 1) {
+    world.timeOfDay -= 1;
+    world.dayCount++;
+  }
+  worldDirty = true;
+  timeSyncTimer += dt;
+  if (timeSyncTimer >= TIME_SYNC_SECONDS) {
+    timeSyncTimer = 0;
+    broadcast({ t: 'time', timeOfDay: world.timeOfDay, dayCount: world.dayCount });
+  }
+}, 250);
+
+setInterval(saveWorld, AUTOSAVE_SECONDS * 1000);
+
+// ---------------------------------------------------------------------------
+// Shutdown: save before exiting, whether by Ctrl+C or closing the window.
+// ---------------------------------------------------------------------------
+let shuttingDown = false;
+function shutdown(reason) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  log(`Shutting down (${reason}), saving world...`);
+  broadcast({ t: 'shutdown' });
+  saveWorld();
+  log('World saved. Bye!');
+  process.exit(0);
+}
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) {
+  process.on(sig, () => shutdown(sig));
+}
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+function lanAddresses() {
+  const out = [];
+  for (const [ifName, addrs] of Object.entries(os.networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.family !== 'IPv4' && a.family !== 4) continue;
+      if (a.internal || a.address.startsWith('169.254.')) continue;
+      out.push({ ifName, address: a.address });
+    }
+  }
+  // Typical home-network addresses first.
+  const rank = (ip) => ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : ip.startsWith('172.') ? 2 : 3;
+  return out.sort((a, b) => rank(a.address) - rank(b.address));
+}
+
+httpServer.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`\n  Port ${PORT} is already in use. Is the server already running in another window?`);
+    console.error(`  To use another port, run:  "Start Server.bat" --port 8081\n`);
+  } else {
+    console.error('\n  Server failed to start:', err.message, '\n');
+  }
+  process.exit(1);
+});
+
+httpServer.listen(PORT, '0.0.0.0', () => {
+  const addrs = lanAddresses();
+  const line = '='.repeat(60);
+  console.log(line);
+  console.log('  VOXELCRAFT LAN SERVER');
+  console.log(line);
+  if (addrs.length) {
+    console.log('  Players join by typing this into Chrome or Edge:');
+    console.log('');
+    console.log(`      http://${addrs[0].address}:${PORT}`);
+    for (const a of addrs.slice(1)) console.log(`      http://${a.address}:${PORT}   (${a.ifName})`);
+  } else {
+    console.log('  No network connection found! Only this PC can join:');
+  }
+  console.log('');
+  console.log(`  On this PC you can also use: http://localhost:${PORT}`);
+  console.log('');
+  console.log(`  World: ${WORLD_NAME} (seed ${world.seed})${isNewWorld ? ' - brand new' : ''}`);
+  console.log(`  Saves: ${WORLD_DIR}`);
+  console.log('  To stop: press Ctrl+C or close this window (the world is saved).');
+  console.log(line);
+  saveWorld();
+});
