@@ -4834,7 +4834,7 @@
       m.vx = m.vx * 0.85 + (-Math.sin(m.yaw) * moveSpd) * 0.15;
       m.vz = m.vz * 0.85 + (-Math.cos(m.yaw) * moveSpd) * 0.15;
       m.walkPhase += dt * 7;
-      VoxelShared.moveMob(m, dt, isSolidAt);
+      VoxelShared.moveMob(m, dt, isSolidAt, (x, y, z) => IS_WATER[world.getBlock(x, y, z)] === 1);
 
       if (plan && plan.shoot) {
         const v = VoxelShared.aimArrow(m.x, m.y + 1.5, m.z, player.x, player.y + 1.2, player.z,

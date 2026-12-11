@@ -305,7 +305,8 @@ class Sim {
 
     m.vx = m.vx * 0.85 + (-Math.sin(m.yaw) * moveSpd) * 0.15;
     m.vz = m.vz * 0.85 + (-Math.cos(m.yaw) * moveSpd) * 0.15;
-    V.moveMob(m, dt, (x, y, z) => this.world.isSolidAt(x, y, z));
+    V.moveMob(m, dt, (x, y, z) => this.world.isSolidAt(x, y, z),
+      (x, y, z) => V.IS_WATER[this.world.getBlock(x, y, z)] === 1);
 
     if (plan && plan.shoot) {
       const v = V.aimArrow(m.x, m.y + 1.5, m.z, target.s.x, target.s.y + 1.2, target.s.z, SKELETON_ARROW_SPEED, SKELETON_AIM_ERROR);

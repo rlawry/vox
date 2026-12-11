@@ -120,12 +120,25 @@
   // ---- Mob movement -------------------------------------------------------
   const MOB_GRAVITY = 22;
   const MOB_JUMP = 7.6; // clears a full block (peak ~1.3)
+  const MOB_SWIM_UP = 2.2; // how fast a mob in water rises to the surface
 
   // One physics step for a mob whose wanted velocity is already in vx/vz.
   // Walks into open cells, hops up single-block steps, falls with gravity.
   // Sets m.onGround, and m.blocked when a wall too high to hop is in the way.
-  function moveMob(m, dt, isSolid) {
-    m.vy -= MOB_GRAVITY * dt;
+  // isWater (optional) makes the mob float: in water it bobs up to the
+  // surface and paddles along with its head out, and can climb onto a shore
+  // block from there, instead of sinking to the bottom.
+  function moveMob(m, dt, isSolid, isWater) {
+    const swimming = !!isWater && isWater(Math.floor(m.x), Math.floor(m.y + 0.45), Math.floor(m.z));
+    m.inWater = swimming;
+    if (swimming && m.vy <= MOB_SWIM_UP) {
+      // Buoyancy beats gravity, with drag so it settles instead of shooting up.
+      m.vy = Math.min(MOB_SWIM_UP, Math.max(-2, m.vy) + 26 * dt);
+      m.vy *= Math.exp(-2.5 * dt);
+    } else {
+      // In the air, or still rising from a jump out of the water.
+      m.vy -= MOB_GRAVITY * dt;
+    }
     m.blocked = false;
     const feetY = Math.floor(m.y + 0.05);
     const open = (x, z, y) => !isSolid(x, y, z) && !isSolid(x, y + 1, z);
@@ -136,9 +149,10 @@
       }
       const bx = Math.floor(nx), bz = Math.floor(nz);
       if (!isSolid(bx, feetY, bz)) return true;
-      // A single block in the way: jump if there's room above it.
-      if (m.onGround && open(bx, bz, feetY + 1)) m.vy = MOB_JUMP;
-      else if (m.onGround) m.blocked = true;
+      // A single block in the way: jump if there's room above it. A floating
+      // mob can hop out onto the bank the same way.
+      if ((m.onGround || swimming) && open(bx, bz, feetY + 1)) m.vy = swimming ? MOB_JUMP * 1.15 : MOB_JUMP;
+      else if (m.onGround || swimming) m.blocked = true;
       return false;
     };
     const nx = m.x + m.vx * dt;
