@@ -832,6 +832,7 @@
   </div>
 </div>
 
+<script src="shared/voxel-shared.js"></script>
 <script>
 (() => {
   'use strict';
@@ -841,12 +842,13 @@
   // Opened from the server (http://...) the game joins the shared world.
   // Opened as a local file it stays single-player with local save slots.
   // =========================================================================
-  const NET_PROTOCOL = 2; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 3; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   const NAME_STORAGE_KEY = 'voxelcraft_lan_name';
 
   const net = {
-    online: location.protocol === 'http:' || location.protocol === 'https:',
+    // ?offline plays single-player even when the page comes from the server.
+    online: (location.protocol === 'http:' || location.protocol === 'https:') && !/[?&]offline\b/.test(location.search),
     ws: null,
     name: '',
     inWorld: false,
@@ -857,6 +859,9 @@
     players: [],
     remotes: new Map(), // name -> other player's shown and target state
     colors: new Map(),  // name -> shirt colour index handed out by the server
+    mobById: new Map(), // server mob id -> the entry in `mobs` shown for it
+    furnSnap: new Map(),    // furnace key -> slot contents last agreed with the server
+    furnLocalAt: new Map(), // furnace key -> when we last changed it ourselves
     sendTimer: 0,
     lastSent: '',
     sinceSent: 0,
@@ -880,7 +885,7 @@
 
     saveProfile(silent) {
       this.flush();
-      this.send({ t: 'save', profile: buildPlayerProfile(), furnaces: serializeFurnaces() });
+      this.send({ t: 'save', profile: buildPlayerProfile() });
       if (!silent) {
         sfx.save();
         showToast('Saved to the server!');
@@ -960,7 +965,9 @@
           c: !!player.crouching,
           s: !!player.swinging,
           f: !!player.flying,
-          h: held ? held.id : 0
+          h: held ? held.id : 0,
+          m: game.mode === 'creative',
+          d: !!game.dead
         };
         const key = JSON.stringify(st);
         // Unchanged states are only re-sent once a second.
@@ -996,6 +1003,18 @@
           r.swingAnim += dt * 14;
           if (r.swingAnim >= Math.PI) r.swingAnim = r.s ? 0.001 : 0;
         }
+      }
+
+      // Mobs glide toward the server's latest positions between snapshots.
+      const km = Math.min(1, dt * 10);
+      for (const m of mobs) {
+        const dx = m.tx - m.x, dz = m.tz - m.z;
+        if (dx * dx + dz * dz > 36) { m.x = m.tx; m.y = m.ty; m.z = m.tz; }
+        else { m.x += dx * km; m.y += (m.ty - m.y) * km; m.z += dz * km; }
+        m.yaw += Math.atan2(Math.sin(m.tyaw - m.yaw), Math.cos(m.tyaw - m.yaw)) * km;
+        m.walkPhase += dt * 7;
+        if (m.hurtTimer > 0) m.hurtTimer -= dt;
+        if (m.alertTimer > 0) m.alertTimer -= dt;
       }
 
       if (this.listShown) {
@@ -1186,8 +1205,58 @@
         (wasInWorld ? 'Lost connection to the server. Is it still running?' : 'Could not reach the server. Is it running?'), true);
     },
 
+    // ---- furnaces: the server runs them; we only report slot changes ----
+    furnaceSlots(f) {
+      return JSON.stringify([f.input, f.fuel, f.output]);
+    },
+
+    // Called every frame while a furnace panel is open: if what's in it no
+    // longer matches what the server last told us, we changed it, so send it.
+    checkOpenFurnace() {
+      const key = game.openFurnace;
+      const f = key && world.furnaces.get(key);
+      if (!f) return;
+      const snap = this.furnaceSlots(f);
+      if (!this.furnSnap.has(key)) {
+        this.furnSnap.set(key, snap);
+        return;
+      }
+      if (snap === this.furnSnap.get(key)) return;
+      this.furnSnap.set(key, snap);
+      this.furnLocalAt.set(key, performance.now());
+      this.send({ t: 'furnaceSet', key, input: f.input, fuel: f.fuel, output: f.output });
+    },
+
+    applyFurnace(key, data) {
+      // Our own change may not have reached the server yet; don't let an
+      // older update undo it.
+      if (performance.now() - (this.furnLocalAt.get(key) || -1e9) < 500) return;
+      const f = getOrCreateFurnace(key);
+      const wasBurning = f.burn > 0;
+      f.input = data.input; f.fuel = data.fuel; f.output = data.output;
+      f.burn = data.burn; f.burnMax = data.burnMax; f.cook = data.cook;
+      this.furnSnap.set(key, this.furnaceSlots(f));
+      if ((f.burn > 0) !== wasBurning) {
+        const [fx, , fz] = key.split(',').map(Number);
+        world.markLightDirtyAround(fx, fz);
+      }
+    },
+
+    // ---- mobs: the server runs them; we draw them ----
+    clearMobs() {
+      mobs.length = 0;
+      this.mobById.clear();
+    },
+
+    // ---- dropped items: the server owns them; we ask to pick them up ----
+    sendDrop(d) {
+      this.send({ t: 'drop', x: d.x, y: d.y, z: d.z, vy: d.vy, age: d.age, itemId: d.itemId, count: d.count });
+    },
+
     showTitle() {
       this.clearRemotes();
+      this.clearMobs();
+      drops.length = 0;
       if (this.chatOpen) this.closeChat(false);
       this.showPlayerList(false);
       document.body.classList.remove('in-world');
@@ -1227,7 +1296,10 @@
           dayCount: msg.dayCount
         });
         game.activeSlot = 0;
+        this.furnSnap.clear();
+        this.furnLocalAt.clear();
         loadGameFromData(data);
+        for (const d of msg.drops || []) drops.push(d);
         if (!msg.profile) this.saveProfile(true); // put new players on record
         this.addChatLine(null, `You joined as ${msg.name}. Press T to chat, hold Tab to see who's on.`);
         const others = this.players.filter(n => n !== msg.name);
@@ -1278,6 +1350,96 @@
 
       chat(msg) {
         if (this.inWorld) this.addChatLine(msg.name, msg.text);
+      },
+
+      // Mobs near us, 10x a second: [id, typeIndex, x, y, z, yaw, flags]
+      mobs(msg) {
+        if (!this.inWorld) return;
+        const seen = new Set();
+        for (const [id, ti, x, y, z, yaw, flags] of msg.list) {
+          seen.add(id);
+          let m = this.mobById.get(id);
+          if (!m) {
+            m = { id, type: VoxelShared.MOB_TYPES[ti], x, y, z, yaw, hp: 1, walkPhase: Math.random() * 6.28, hurtTimer: 0, alertTimer: 0 };
+            this.mobById.set(id, m);
+            mobs.push(m);
+          }
+          m.tx = x; m.ty = y; m.tz = z; m.tyaw = yaw;
+          if (flags & 1) m.hurtTimer = Math.max(m.hurtTimer, 0.1);
+          m.aggro = !!(flags & 2);
+          const alert = !!(flags & 4);
+          if (alert && !m.alerted && Math.hypot(m.x - player.x, m.z - player.z) < 24) {
+            m.alertTimer = 0.9;
+            sfx.growl();
+          }
+          m.alerted = alert;
+        }
+        // Anything not listed is out of range now.
+        for (let i = mobs.length - 1; i >= 0; i--) {
+          if (!seen.has(mobs[i].id)) {
+            this.mobById.delete(mobs[i].id);
+            mobs.splice(i, 1);
+          }
+        }
+      },
+
+      mobGone(msg) {
+        const m = this.mobById.get(msg.id);
+        if (m) {
+          this.mobById.delete(msg.id);
+          const i = mobs.indexOf(m);
+          if (i !== -1) mobs.splice(i, 1);
+        }
+        const near = Math.hypot(msg.x - player.x, msg.z - player.z) < 64;
+        if (msg.how === 'poof' && near) poofMob(m || msg);
+        if (msg.how === 'killed' && near) spawnBreakParticles(msg.x - 0.5, msg.y + 0.5, msg.z - 0.5, 15, 16);
+        if (msg.by === this.name) {
+          game.killedCount++;
+          if (msg.how === 'killed') {
+            sfx.kill();
+            showToast(`Defeated ${msg.type.charAt(0).toUpperCase() + msg.type.slice(1)}!`);
+          }
+          updateQuests();
+        }
+      },
+
+      mobHit(msg) {
+        sfx.hurt();
+        showToast(`Hit ${msg.type.charAt(0).toUpperCase() + msg.type.slice(1)} (${msg.hp} HP left)`);
+      },
+
+      // A mob struck us. Our hurt cooldown, creative mode etc. still apply.
+      hurt(msg) {
+        if (!game.started || game.dead || game.mode === 'creative' || game.hurtCooldown > 0) return;
+        damagePlayer(msg.amount, msg.cause);
+        player.knockX = msg.kx * 7;
+        player.knockZ = msg.kz * 7;
+        if (player.onGround) player.vy = 5.2;
+      },
+
+      dropAdd(msg) {
+        if (this.inWorld) drops.push(msg.d);
+      },
+
+      dropDel(msg) {
+        const i = drops.findIndex(d => d.id === msg.id);
+        if (i !== -1) drops.splice(i, 1);
+      },
+
+      took(msg) {
+        this.handlers.dropDel.call(this, msg);
+        if (addItemToInventory(msg.itemId, msg.count)) {
+          sfx.pickup();
+          renderHotbar();
+        } else {
+          // Filled up meanwhile: put it back on the ground at our feet.
+          this.sendDrop({ x: player.x, y: player.y + 0.4, z: player.z, vy: 2, age: -1, itemId: msg.itemId, count: msg.count });
+        }
+      },
+
+      furn(msg) {
+        if (!this.inWorld) return;
+        for (const [key, data] of Object.entries(msg.list)) this.applyFurnace(key, data);
       }
     }
   };
@@ -1421,7 +1583,7 @@
     51: { name: 'Iron Sword',     isBlock: false, icon: '🗡️', damage: 20, iconColor: '#e4e4e7' }
   };
 
-  const TORCH_ID = 25;
+  const TORCH_ID = VoxelShared.TORCH_ID;
 
   // Tool recipe shape is fixed per class so no two recipes share an ingredient
   // signature: pickaxe = 3 material + 2 sticks, axe = 3 + 1, sword = 2 + 1.
@@ -1452,16 +1614,7 @@
   ];
 
   // ---- Furnace smelting & fuel tables -------------------------------------
-  const SMELT_RECIPES = {
-    17: { out: 40, count: 1 },   // Iron Ore      -> Iron Ingot
-    18: { out: 41, count: 1 },   // Gold Ore      -> Gold Ingot
-    8:  { out: 10, count: 1 },   // Sand          -> Glass
-    4:  { out: 3,  count: 1 },   // Cobblestone   -> Stone
-    5:  { out: 31, count: 1 }    // Oak Log       -> Coal (charcoal)
-  };
-  // Burn seconds granted per single fuel item consumed.
-  const FUEL_VALUES = { 31: 80, 5: 15, 6: 15, 12: 15, 30: 5 };
-  const SMELT_SECONDS = 9.0;
+  const { SMELT_RECIPES, FUEL_VALUES, SMELT_SECONDS } = VoxelShared;
   const FURNACE_LIGHT = 22;
 
   // Break-speed divisor for the held item against a given block.
@@ -1800,25 +1953,14 @@
   // carrying, bright enough to still make out the shape of a tunnel.
   const CAVE_AMBIENT = 0.085;
 
-  const CHUNK_SIZE = 16;
-  const WORLD_RADIUS_CHUNKS = 24; // 49x49 chunks = 784x784 blocks
+  const {
+    CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
+    MOUNTAIN, STONE_LINE, SNOW_LINE, RIVER, WORLD_MIN_BOUND, WORLD_MAX_BOUND
+  } = VoxelShared;
   // Only chunks near the player are lit, meshed and drawn. Block data for the
   // rest is generated on first touch, so a big world costs nothing up front.
   const VIEW_RADIUS_CHUNKS = 9;    // ~150 blocks, just past where fog ends
   const UNLOAD_RADIUS_CHUNKS = 11; // meshes beyond this are freed (hysteresis)
-  const MIN_Y = -64;
-  const MAX_Y = 80; // room for the corner mountain's peak
-  const CHUNK_HEIGHT = MAX_Y - MIN_Y;
-  const SEA_LEVEL = 12;
-  // A tall mountain in the north-east corner (+X, -Z) of the world.
-  const MOUNTAIN = { x: 270, z: -270, radius: 175, height: 50 };
-  // Altitude bands on high ground: bare stone, then a snow cap.
-  const STONE_LINE = 42;
-  const SNOW_LINE = 58;
-  // A river across the middle of the world, from the west wall to the east.
-  const RIVER = { z: 46, halfWidth: 5, bank: 12 };
-  const WORLD_MIN_BOUND = -WORLD_RADIUS_CHUNKS * CHUNK_SIZE + 1;
-  const WORLD_MAX_BOUND = (WORLD_RADIUS_CHUNKS + 1) * CHUNK_SIZE - 2;
 
   // Light reaches through air, water, glass and leaves; everything else blocks it.
   const LIGHT_PASSABLE = new Uint8Array(256);
@@ -1902,6 +2044,7 @@
   class VoxelWorld {
     constructor(seed = 42109) {
       this.seed = seed;
+      this.gen = new VoxelShared.Terrain(seed);
       this.chunks = new Map();
       this.chunkMeshes = new Map();
       this.chunkLight = new Map();    // key -> packed (sky << 8 | blockLight) per cell
@@ -1938,299 +2081,19 @@
       return { sky, block };
     }
 
-    // Pure integer hash (Math.imul, no Math.sin): every browser and the server
-    // compute exactly the same bits, so everyone sees the same terrain.
-    // Inputs may be fractional, so they are quantised to 1/64 first.
-    hash2(x, z) {
-      const xi = Math.floor(x * 64) | 0;
-      const zi = Math.floor(z * 64) | 0;
-      let h = Math.imul(this.seed | 0, 0x9e3779b1) ^ Math.imul(xi, 0x85ebca6b);
-      h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
-      h ^= Math.imul(zi, 0xc2b2ae35);
-      h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
-      h ^= h >>> 16;
-      return (h >>> 0) / 4294967296;
-    }
-
-    noise2D(x, z) {
-      const ix = Math.floor(x), iz = Math.floor(z);
-      const fx = x - ix, fz = z - iz;
-      const ux = fx * fx * (3 - 2 * fx);
-      const uz = fz * fz * (3 - 2 * fz);
-      const a = this.hash2(ix, iz);
-      const b = this.hash2(ix + 1, iz);
-      const c = this.hash2(ix, iz + 1);
-      const d = this.hash2(ix + 1, iz + 1);
-      return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
-    }
-
-    fbm(x, z) {
-      let val = 0, amp = 0.5, freq = 0.028;
-      for (let i = 0; i < 4; i++) {
-        val += this.noise2D(x * freq, z * freq) * amp;
-        freq *= 2.05;
-        amp *= 0.5;
-      }
-      return val;
-    }
-
-    getBiome(wx, wz) {
-      const temp = this.noise2D(wx * 0.012 + 40, wz * 0.012 - 20);
-      const moist = this.noise2D(wx * 0.012 - 80, wz * 0.012 + 60);
-      if (temp > 0.68) return 'Desert';
-      if (temp < 0.28) return 'Snow Taiga';
-      if (moist > 0.56) return 'Forest';
-      return 'Plains';
-    }
-
-    // 0 outside the mountain, rising smoothly to 1 at its summit.
-    mountainFactor(wx, wz) {
-      const t = 1 - Math.hypot(wx - MOUNTAIN.x, wz - MOUNTAIN.z) / MOUNTAIN.radius;
-      return t <= 0 ? 0 : t * t * (3 - 2 * t);
-    }
-
-    // The river runs west to east across the whole world, meandering around
-    // z = RIVER.z, just south of spawn.
-    riverCenterZ(wx) {
-      return RIVER.z + Math.sin(wx * 0.011) * 24 + Math.sin(wx * 0.029 + 1.7) * 10;
-    }
-
-    getSurfaceHeight(wx, wz) {
-      const biome = this.getBiome(wx, wz);
-      const hNorm = this.fbm(wx, wz);
-      let h = biome === 'Desert' ? 12 + hNorm * 9 : 11 + hNorm * 16;
-
-      // Corner mountain: a broad cone with ridged noise so its flanks have
-      // spurs and gullies rather than a perfectly smooth slope.
-      const m = this.mountainFactor(wx, wz);
-      if (m > 0) {
-        const ridge = 1 - Math.abs(this.noise2D(wx * 0.045 + 300, wz * 0.045 - 300) * 2 - 1);
-        h += Math.pow(m, 1.35) * MOUNTAIN.height * (0.78 + 0.32 * ridge);
-      }
-
-      // River: a channel below sea level (so the existing water fill floods
-      // it), with banks that ease the land down to the water.
-      const dist = Math.abs(wz - this.riverCenterZ(wx));
-      if (dist < RIVER.halfWidth) {
-        h = SEA_LEVEL - 1 - 3 * (1 - dist / RIVER.halfWidth);
-      } else if (dist < RIVER.halfWidth + RIVER.bank && h > SEA_LEVEL) {
-        const t = (dist - RIVER.halfWidth) / RIVER.bank;
-        h = SEA_LEVEL + (h - SEA_LEVEL) * t * t * (3 - 2 * t);
-      }
-
-      return Math.min(MAX_Y - 4, Math.floor(h));
-    }
-
-    carveStructures(data, cx, cz) {
-      const idx = (lx, y, lz) => ((y - MIN_Y) * CHUNK_SIZE + lz) * CHUNK_SIZE + lx;
-      const setLocal = (wx, y, wz, blockId) => {
-        if (y <= MIN_Y + 1 || y >= MAX_Y) return;
-        if (wx <= WORLD_MIN_BOUND || wx >= WORLD_MAX_BOUND || wz <= WORLD_MIN_BOUND || wz >= WORLD_MAX_BOUND) return;
-        const lx = wx - cx * CHUNK_SIZE;
-        const lz = wz - cz * CHUNK_SIZE;
-        if (lx >= 0 && lx < CHUNK_SIZE && lz >= 0 && lz < CHUNK_SIZE) {
-          data[idx(lx, y, lz)] = blockId;
-        }
-      };
-
-      // 1. Structured Underground Mineshafts (Oak Plank floors, Log pillars, Glow Lanterns, Rich Ores)
-      const shafts = [
-        { x0: -26, z0: -18, y: -18, len: 54, axis: 'x' },
-        { x0: 14,  z0: -34, y: -32, len: 58, axis: 'z' },
-        { x0: -44, z0: 22,  y: -46, len: 62, axis: 'x' }
-      ];
-      for (const s of shafts) {
-        for (let step = -2; step <= s.len; step++) {
-          const sx = s.axis === 'x' ? s.x0 + step : s.x0;
-          const sz = s.axis === 'z' ? s.z0 + step : s.z0;
-          for (let dx = -2; dx <= 2; dx++) {
-            for (let dz = -2; dz <= 2; dz++) {
-              for (let dy = 0; dy <= 3; dy++) {
-                setLocal(sx + dx, s.y + dy, sz + dz, 0);
-              }
-              setLocal(sx + dx, s.y - 1, sz + dz, 6); // Oak Plank walkway
-            }
-          }
-          if (step > 0 && step < s.len && step % 6 === 0) {
-            if (s.axis === 'x') {
-              for (let dy = 0; dy <= 3; dy++) {
-                setLocal(sx, s.y + dy, sz - 2, 5);
-                setLocal(sx, s.y + dy, sz + 2, 5);
-              }
-              for (let dz = -2; dz <= 2; dz++) setLocal(sx, s.y + 3, sz + dz, 6);
-              setLocal(sx, s.y + 2, sz, 24); // Glow Lantern
-            } else {
-              for (let dy = 0; dy <= 3; dy++) {
-                setLocal(sx - 2, s.y + dy, sz, 5);
-                setLocal(sx + 2, s.y + dy, sz, 5);
-              }
-              for (let dx = -2; dx <= 2; dx++) setLocal(sx + dx, s.y + 3, sz, 6);
-              setLocal(sx, s.y + 2, sz, 24); // Glow Lantern
-            }
-          }
-          if (step % 12 === 0) {
-            for (let ox = -1; ox <= 1; ox++) {
-              for (let oz = -1; oz <= 1; oz++) {
-                setLocal(sx + ox, s.y - 2, sz + oz, (s.y < -25) ? 19 : 18); // Diamond / Gold vein
-              }
-            }
-          }
-        }
-      }
-
-      // 2. Surface Landmark A: Watchtower Outpost at (28, -18)
-      const tx = 28, tz = -18;
-      const tBase = Math.max(SEA_LEVEL + 2, this.getSurfaceHeight(tx, tz));
-      for (let dx = -3; dx <= 3; dx++) {
-        for (let dz = -3; dz <= 3; dz++) {
-          for (let dy = -2; dy <= 0; dy++) setLocal(tx + dx, tBase + dy, tz + dz, 4);
-          for (let dy = 1; dy <= 6; dy++) setLocal(tx + dx, tBase + dy, tz + dz, 0);
-        }
-      }
-      for (let dy = 1; dy <= 7; dy++) {
-        setLocal(tx - 3, tBase + dy, tz - 3, 5);
-        setLocal(tx + 3, tBase + dy, tz - 3, 5);
-        setLocal(tx - 3, tBase + dy, tz + 3, 5);
-        setLocal(tx + 3, tBase + dy, tz + 3, 5);
-      }
-      for (let dx = -3; dx <= 3; dx++) {
-        for (let dz = -3; dz <= 3; dz++) {
-          setLocal(tx + dx, tBase + 4, tz + dz, 6);
-          if (Math.abs(dx) === 3 || Math.abs(dz) === 3) {
-            setLocal(tx + dx, tBase + 8, tz + dz, 14);
-          }
-        }
-      }
-      setLocal(tx, tBase + 1, tz, 12); // Crafting Table inside outpost
-      setLocal(tx + 1, tBase + 1, tz, 24); // Glow Lantern
-
-      // 3. Surface Landmark B: Ancient Temple at (-32, -28)
-      const ax = -32, az = -28;
-      const aBase = Math.max(SEA_LEVEL + 2, this.getSurfaceHeight(ax, az));
-      for (let dx = -4; dx <= 4; dx++) {
-        for (let dz = -4; dz <= 4; dz++) {
-          for (let dy = -2; dy <= 0; dy++) setLocal(ax + dx, aBase + dy, az + dz, 14);
-          for (let dy = 1; dy <= 5; dy++) setLocal(ax + dx, aBase + dy, az + dz, 0);
-        }
-      }
-      for (let dy = 1; dy <= 5; dy++) {
-        setLocal(ax - 4, aBase + dy, az - 4, 3);
-        setLocal(ax + 4, aBase + dy, az - 4, 3);
-        setLocal(ax - 4, aBase + dy, az + 4, 3);
-        setLocal(ax + 4, aBase + dy, az + 4, 3);
-      }
-      for (let dx = -4; dx <= 4; dx++) {
-        for (let dz = -4; dz <= 4; dz++) setLocal(ax + dx, aBase + 6, az + dz, 14);
-      }
-      setLocal(ax, aBase + 1, az, 19); // Diamond Ore centerpiece
-      setLocal(ax - 1, aBase + 1, az, 18); // Gold Ore treasure
-    }
+    // Terrain generation lives in shared/voxel-shared.js so the server builds
+    // exactly the same world.
+    hash2(x, z) { return this.gen.hash2(x, z); }
+    noise2D(x, z) { return this.gen.noise2D(x, z); }
+    getBiome(wx, wz) { return this.gen.getBiome(wx, wz); }
+    getSurfaceHeight(wx, wz) { return this.gen.getSurfaceHeight(wx, wz); }
 
     chunkKey(cx, cz) {
       return `${cx},${cz}`;
     }
 
     generateChunk(cx, cz) {
-      const data = new Uint8Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE);
-      const idx = (lx, y, lz) => ((y - MIN_Y) * CHUNK_SIZE + lz) * CHUNK_SIZE + lx;
-
-      for (let lx = 0; lx < CHUNK_SIZE; lx++) {
-        for (let lz = 0; lz < CHUNK_SIZE; lz++) {
-          const wx = cx * CHUNK_SIZE + lx;
-          const wz = cz * CHUNK_SIZE + lz;
-
-          // Solid World Barrier walls around outer perimeter
-          if (wx <= WORLD_MIN_BOUND || wx >= WORLD_MAX_BOUND || wz <= WORLD_MIN_BOUND || wz >= WORLD_MAX_BOUND) {
-            for (let y = MIN_Y; y < MAX_Y; y++) {
-              data[idx(lx, y, lz)] = y === MIN_Y ? 11 : 23;
-            }
-            continue;
-          }
-
-          const biome = this.getBiome(wx, wz);
-          const surfaceY = this.getSurfaceHeight(wx, wz);
-          // Jittered so the tree line and snow line aren't ruler-straight.
-          const jitter = Math.floor(this.hash2(wx * 0.37, wz * 0.41) * 4) - 2;
-          const snowy = surfaceY >= SNOW_LINE + jitter;
-          const rocky = !snowy && surfaceY >= STONE_LINE + jitter;
-
-          for (let y = MIN_Y; y < MAX_Y; y++) {
-            if (y <= MIN_Y + 1) {
-              data[idx(lx, y, lz)] = 11; // Solid Bedrock floor
-              continue;
-            }
-
-            if (y <= surfaceY) {
-              // Underground caves
-              if (y < surfaceY - 4) {
-                const cave = this.noise2D(wx * 0.085 + y * 0.14, wz * 0.085 - y * 0.14);
-                if (cave > 0.77) {
-                  data[idx(lx, y, lz)] = 0;
-                  continue;
-                }
-              }
-
-              if (y === surfaceY) {
-                if (snowy) data[idx(lx, y, lz)] = 20;
-                else if (rocky) data[idx(lx, y, lz)] = 3;
-                else if (surfaceY <= SEA_LEVEL + 1 || biome === 'Desert') data[idx(lx, y, lz)] = 8;
-                else if (biome === 'Snow Taiga') data[idx(lx, y, lz)] = 20;
-                else data[idx(lx, y, lz)] = 1;
-              } else if (y >= surfaceY - 3) {
-                data[idx(lx, y, lz)] = (snowy || rocky) ? 3 : (biome === 'Desert' ? 8 : 2);
-              } else {
-                const oreRoll = this.hash2(wx * 3.1 + y * 17.3, wz * 5.7 - y * 11.1);
-                if (y < -28 && oreRoll > 0.962) data[idx(lx, y, lz)] = 19; // Diamond Ore
-                else if (y < -12 && oreRoll > 0.945) data[idx(lx, y, lz)] = 18; // Gold Ore
-                else if (oreRoll > 0.925) data[idx(lx, y, lz)] = 17; // Iron Ore
-                else if (oreRoll > 0.895) data[idx(lx, y, lz)] = 16; // Coal Ore
-                else data[idx(lx, y, lz)] = y < -24 ? 22 : 3; // Deepslate or Stone
-              }
-            } else if (y <= SEA_LEVEL) {
-              data[idx(lx, y, lz)] = 9; // Water
-            }
-          }
-        }
-      }
-
-      // Carve underground mineshafts & surface landmarks
-      this.carveStructures(data, cx, cz);
-
-      // Trees
-      for (let lx = 2; lx < CHUNK_SIZE - 2; lx++) {
-        for (let lz = 2; lz < CHUNK_SIZE - 2; lz++) {
-          const wx = cx * CHUNK_SIZE + lx;
-          const wz = cz * CHUNK_SIZE + lz;
-          if (wx <= WORLD_MIN_BOUND + 3 || wx >= WORLD_MAX_BOUND - 3 || wz <= WORLD_MIN_BOUND + 3 || wz >= WORLD_MAX_BOUND - 3) continue;
-          const biome = this.getBiome(wx, wz);
-          if (biome === 'Desert') continue;
-          const surfaceY = this.getSurfaceHeight(wx, wz);
-          if (surfaceY <= SEA_LEVEL + 1 || surfaceY >= STONE_LINE - 2) continue;
-          const topBlock = data[idx(lx, surfaceY, lz)];
-          if (topBlock !== 1 && topBlock !== 20) continue;
-
-          const treeChance = biome === 'Forest' ? 0.055 : 0.014;
-          if (this.hash2(wx * 1.9, wz * 2.3) < treeChance) {
-            const trunkH = 4 + Math.floor(this.hash2(wx, wz) * 2);
-            for (let ty = 1; ty <= trunkH; ty++) {
-              if (surfaceY + ty < MAX_Y) data[idx(lx, surfaceY + ty, lz)] = 5;
-            }
-            for (let dy = trunkH - 1; dy <= trunkH + 1; dy++) {
-              const rad = dy === trunkH + 1 ? 1 : 2;
-              for (let dx = -rad; dx <= rad; dx++) {
-                for (let dz = -rad; dz <= rad; dz++) {
-                  if (Math.abs(dx) === rad && Math.abs(dz) === rad && dy === trunkH + 1) continue;
-                  const ly = surfaceY + dy;
-                  if (ly < MAX_Y && data[idx(lx + dx, ly, lz + dz)] === 0) {
-                    data[idx(lx + dx, ly, lz + dz)] = 7;
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-
+      const data = this.gen.generateChunkData(cx, cz);
       const key = this.chunkKey(cx, cz);
       this.chunks.set(key, data);
       let emitters = 0;
@@ -3183,9 +3046,7 @@
 
   // The world is too big to populate everywhere, so mobs live in a ring
   // around the player and are moved back into it when left far behind.
-  const MOB_SPAWN_MIN = 16;
-  const MOB_SPAWN_MAX = 96;
-  const MOB_LEASH = 128;
+  const { MOB_SPAWN_MIN, MOB_SPAWN_MAX, MOB_LEASH } = VoxelShared;
 
   function randomSpotNearPlayer(minR, maxR) {
     const a = Math.random() * Math.PI * 2;
@@ -3200,6 +3061,7 @@
   // Passive animals are placed up front and stay around. Hostile mobs are
   // never placed here: they only exist at night (see updateHostilePopulation).
   function spawnMobs(count = 34) {
+    if (net.online) { net.clearMobs(); return; } // the server spawns them
     mobs.length = 0;
     hostileSpawnTimer = 0;
     const pool = ['cow', 'pig', 'sheep', 'wolf', 'fox'];
@@ -3210,24 +3072,14 @@
   }
 
   // ---- Hostile mobs: night only, with aggro ------------------------------
-  const HOSTILE_TYPES = { zombie: true, skeleton: true };
-  const NIGHT_HOSTILE_CAP = 16;
-  const HOSTILE_SPAWN_INTERVAL = 1.2; // seconds between night spawns
-  const HOSTILE_SPAWN_MIN = 24, HOSTILE_SPAWN_MAX = 72;
-  const DAWN_POOF_SPREAD = 4;         // dawn despawns are staggered over this many seconds
-  // Aggro: a hostile notices the player inside AGGRO_RADIUS (less while
-  // sneaking) if it can see them, then chases until they get AGGRO_LOSE away.
-  const AGGRO_RADIUS = 14;
-  const AGGRO_RADIUS_SNEAK = 6;
-  const AGGRO_LOSE = 30;
-  const HOSTILE_STATS = {
-    zombie:   { chaseSpeed: 3.3, damage: 3, attackEvery: 1.1 },
-    skeleton: { chaseSpeed: 3.7, damage: 2, attackEvery: 0.8 }
-  };
+  const {
+    HOSTILE_TYPES, NIGHT_HOSTILE_CAP, HOSTILE_SPAWN_INTERVAL, HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX,
+    DAWN_POOF_SPREAD, AGGRO_RADIUS, AGGRO_RADIUS_SNEAK, AGGRO_LOSE, HOSTILE_STATS, MOB_DROPS
+  } = VoxelShared;
   let hostileSpawnTimer = 0;
 
   function isNightTime() {
-    return game.timeOfDay > 0.54 && game.timeOfDay < 0.96;
+    return VoxelShared.isNightTime(game.timeOfDay);
   }
 
   // Grey smoke puff for a mob vanishing at dawn.
@@ -3296,6 +3148,10 @@
 
   function spawnDrop(x, y, z, itemId, count = 1) {
     if (!itemId || !ITEMS[itemId]) return;
+    if (net.online) {
+      net.sendDrop({ x: x + 0.5, y: y + 0.4, z: z + 0.5, vy: 3.2, age: 0, itemId, count });
+      return;
+    }
     drops.push({
       x: x + 0.5, y: y + 0.4, z: z + 0.5,
       vy: 3.2,
@@ -3505,6 +3361,12 @@
     sfx.swing();
     const held = game.inventory[game.selectedSlot];
     const dmg = (held && ITEMS[held.id]?.damage) ? ITEMS[held.id].damage : 10;
+    if (net.online) {
+      // The server applies the hit; flash the mob right away so it feels instant.
+      targetMob.hurtTimer = 0.3;
+      net.send({ t: 'hitMob', id: targetMob.id, dmg });
+      return;
+    }
     targetMob.hp -= dmg;
     targetMob.hurtTimer = 0.3;
     targetMob.vy = 4.6;
@@ -3524,12 +3386,7 @@
     if (targetMob.hp <= 0) {
       sfx.kill();
       game.killedCount++;
-      const dropMap = {
-        pig: 34, cow: 38, sheep: 21,
-        wolf: 36, fox: 39,
-        zombie: 31, skeleton: 36
-      };
-      spawnDrop(targetMob.x - 0.5, targetMob.y, targetMob.z - 0.5, dropMap[targetMob.type] || 34, 1 + Math.floor(Math.random() * 2));
+      spawnDrop(targetMob.x - 0.5, targetMob.y, targetMob.z - 0.5, MOB_DROPS[targetMob.type] || 34, 1 + Math.floor(Math.random() * 2));
       if (targetMob.type === 'skeleton' && Math.random() > 0.35) {
         spawnDrop(targetMob.x - 0.5, targetMob.y, targetMob.z - 0.5, 37, 1);
       }
@@ -3561,11 +3418,15 @@
         }
       }
     }
-    for (let i = mobs.length - 1; i >= 0; i--) {
-      const m = mobs[i];
-      if (Math.hypot(m.x - tx, m.y - ty, m.z - tz) < 5.5) {
-        mobs.splice(i, 1);
-        game.killedCount++;
+    if (net.online) {
+      net.send({ t: 'boom', x: tx, y: ty, z: tz }); // the server clears the mobs
+    } else {
+      for (let i = mobs.length - 1; i >= 0; i--) {
+        const m = mobs[i];
+        if (Math.hypot(m.x - tx, m.y - ty, m.z - tz) < 5.5) {
+          mobs.splice(i, 1);
+          game.killedCount++;
+        }
       }
     }
     updateQuests();
@@ -3633,7 +3494,7 @@
     if (!held) return;
     const dir = getLookDir();
     const eyeY = player.y + (player.crouching ? 1.32 : 1.62);
-    drops.push({
+    const thrown = {
       x: player.x + dir.x * 1.1,
       y: eyeY - 0.25,
       z: player.z + dir.z * 1.1,
@@ -3641,7 +3502,9 @@
       itemId: held.id,
       count: 1,
       age: -0.65 // Brief pickup delay so player doesn't instantly re-absorb it
-    });
+    };
+    if (net.online) net.sendDrop(thrown);
+    else drops.push(thrown);
     if (game.mode === 'survival') {
       held.count--;
       if (held.count <= 0) game.inventory[game.selectedSlot] = null;
@@ -3695,7 +3558,7 @@
   let keyMinePulse = 0;
 
   // One full day/night cycle, in real seconds (20 minutes).
-  const DAY_LENGTH_SECONDS = 1200;
+  const DAY_LENGTH_SECONDS = VoxelShared.DAY_LENGTH_SECONDS;
 
   // Hunger: activity builds up exhaustion, and every EXHAUSTION_PER_POINT of
   // it costs one hunger point (half a drumstick). A well-fed player slowly
@@ -3759,13 +3622,6 @@
     // Enforce Survival Gravity & No-Flight rule unconditionally
     if (game.mode !== 'creative' && player.flying) {
       player.flying = false;
-    }
-
-    // Advance Day/Night cycle
-    game.timeOfDay += dt / DAY_LENGTH_SECONDS;
-    if (game.timeOfDay >= 1.0) {
-      game.timeOfDay -= 1.0;
-      game.dayCount++;
     }
 
     if (game.hurtCooldown > 0) game.hurtCooldown -= dt;
@@ -3950,7 +3806,26 @@
       showToast('World Boundary Reached!');
     }
 
-    // Update Mobs
+  }
+
+  // Everything in the world besides your own player: the clock, mobs, items,
+  // particles and chunk rebuilds. Single-player runs it only while playing;
+  // on a server the world doesn't stop just because your menu is open.
+  function updateWorldEntities(dt) {
+    // Advance Day/Night cycle (a server corrects this every few seconds)
+    game.timeOfDay += dt / DAY_LENGTH_SECONDS;
+    if (game.timeOfDay >= 1.0) {
+      game.timeOfDay -= 1.0;
+      game.dayCount++;
+    }
+
+    // Update Mobs (on a server they move in net.tick instead)
+    if (!net.online) updateMobs(dt);
+    updateDrops(dt);
+    updateParticlesAndChunks(dt);
+  }
+
+  function updateMobs(dt) {
     updateHostilePopulation(dt);
     for (const m of mobs) {
       if (m.hurtTimer > 0) m.hurtTimer -= dt;
@@ -4039,7 +3914,11 @@
       }
     }
 
-    // Magnetic Item Drops
+  }
+
+  // Magnetic Item Drops
+  function updateDrops(dt) {
+    const canCollect = game.started && !game.dead;
     for (let i = drops.length - 1; i >= 0; i--) {
       const d = drops[i];
       d.age += dt;
@@ -4051,13 +3930,21 @@
         d.vy = 0;
       }
 
+      if (!canCollect) continue;
       const dist = Math.hypot(player.x - d.x, (player.y + 0.8) - d.y, player.z - d.z);
       if (dist < 3.4 && d.age > 0.25) {
         d.x += (player.x - d.x) * 7 * dt;
         d.y += ((player.y + 0.8) - d.y) * 7 * dt;
         d.z += (player.z - d.z) * 7 * dt;
       }
-      if (dist < 1.15 && d.age > 0.25) {
+      if (dist < 1.15 && d.age > 0.25 && net.online) {
+        // Ask the server; whoever asks first gets it (see the 'took' handler).
+        const now = performance.now();
+        if (now - (d.requestedAt || -1e9) > 2000 && addItemToInventory(d.itemId, d.count, true)) {
+          d.requestedAt = now;
+          net.send({ t: 'take', id: d.id });
+        }
+      } else if (dist < 1.15 && d.age > 0.25) {
         if (addItemToInventory(d.itemId, d.count)) {
           sfx.pickup();
           renderHotbar();
@@ -4066,6 +3953,9 @@
       }
     }
 
+  }
+
+  function updateParticlesAndChunks(dt) {
     // Break Particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
@@ -4811,7 +4701,8 @@
   // Callers treat a false return as "the source still holds the items" (a drop
   // stays on the ground, a furnace keeps its output), so a partial add would
   // hand over part of the stack and leave the source intact — duplicating it.
-  function addItemToInventory(itemId, count = 1) {
+  // With dryRun, only reports whether it would all fit.
+  function addItemToInventory(itemId, count = 1, dryRun = false) {
     const maxStack = ITEMS[itemId]?.damage ? 1 : 64;
     const topUps = [];   // [slotIndex, amount] merged into existing stacks
     const newSlots = []; // [slotIndex, amount] placed into empty slots
@@ -4834,6 +4725,7 @@
       remaining -= add;
     }
     if (remaining > 0) return false; // no room for all of it; commit nothing
+    if (dryRun) return true;
 
     for (const [i, add] of topUps) game.inventory[i].count += add;
     for (const [i, add] of newSlots) game.inventory[i] = { id: itemId, count: add };
@@ -5174,45 +5066,10 @@
     return f;
   }
 
-  function furnaceCanOutput(f, outId) {
-    if (!f.output) return true;
-    return f.output.id === outId && f.output.count < 64;
-  }
 
-  // One furnace step. Fuel is only consumed when there is something smeltable
-  // waiting and room for the result, so coal is never wasted on an empty box.
   function tickFurnace(key, f, dt) {
-    const recipe = f.input ? SMELT_RECIPES[f.input.id] : null;
-    const canSmelt = !!recipe && furnaceCanOutput(f, recipe.out);
-    const wasBurning = f.burn > 0;
-
-    if (f.burn <= 0 && canSmelt && f.fuel && FUEL_VALUES[f.fuel.id]) {
-      f.burnMax = FUEL_VALUES[f.fuel.id];
-      f.burn = f.burnMax;
-      f.fuel.count--;
-      if (f.fuel.count <= 0) f.fuel = null;
-    }
-
-    if (f.burn > 0) {
-      f.burn = Math.max(0, f.burn - dt);
-      if (canSmelt) {
-        f.cook += dt;
-        if (f.cook >= SMELT_SECONDS) {
-          f.cook = 0;
-          f.input.count--;
-          if (f.input.count <= 0) f.input = null;
-          if (f.output) f.output.count += recipe.count;
-          else f.output = { id: recipe.out, count: recipe.count };
-        }
-      } else {
-        f.cook = Math.max(0, f.cook - dt * 2);
-      }
-    } else {
-      f.cook = Math.max(0, f.cook - dt * 2);
-    }
-
     // A lit furnace emits light, so starting or stopping has to relight around it.
-    if ((f.burn > 0) !== wasBurning) {
+    if (VoxelShared.tickFurnace(f, dt)) {
       const [fx, , fz] = key.split(',').map(Number);
       world.markLightDirtyAround(fx, fz);
     }
@@ -5220,8 +5077,12 @@
 
   let furnaceUiTimer = 0;
   function tickAllFurnaces(dt) {
-    for (const [key, f] of world.furnaces) {
-      tickFurnace(key, f, dt);
+    if (net.online) {
+      net.checkOpenFurnace(); // the server runs the fires; we report slot changes
+    } else {
+      for (const [key, f] of world.furnaces) {
+        tickFurnace(key, f, dt);
+      }
     }
     if (!game.openFurnace) return;
     // Meters animate every frame; the slot grids only need redrawing when the
@@ -5337,7 +5198,7 @@
     if (f.burn > 0 && recipe) status = `Smelting ${ITEMS[f.input.id].name} to ${ITEMS[recipe.out].name}...`;
     else if (!f.input) status = 'Add something smeltable to the Smelt slot.';
     else if (!recipe) status = `${ITEMS[f.input.id].name} cannot be smelted.`;
-    else if (!furnaceCanOutput(f, recipe.out)) status = 'Result slot is blocked — collect it.';
+    else if (!VoxelShared.furnaceCanOutput(f, recipe.out)) status = 'Result slot is blocked — collect it.';
     else if (f.burn <= 0) status = 'Out of fuel. Add coal, logs, planks or sticks.';
     else status = 'Idle.';
     document.getElementById('furnace-status').textContent = status;
@@ -5983,9 +5844,10 @@
       tickAllFurnaces(dt);
     }
 
-    if (game.started && !game.paused && !game.invOpen && !game.dead) {
-      updateSimulation(dt);
-    } else if (!game.started) {
+    const playing = game.started && !game.paused && !game.invOpen && !game.dead;
+    if (playing) updateSimulation(dt);
+    if (playing || (net.online && game.started)) updateWorldEntities(dt);
+    if (!game.started) {
       // Gentle scenic camera pan behind the Title Screen
       player.yaw += dt * 0.08;
     }
@@ -5998,6 +5860,10 @@
 
   // Boot World Immediately on Frame 1
   if (net.online) net.initUI();
+  // Testing aid: open the page with ?debug to reach the game state from the console.
+  if (/[?&]debug\b/.test(location.search)) {
+    window.__vc = { game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, detonateTNT };
+  }
   findSafeSpawn();
   setDefaultStarterInventory();
   warmUpChunks();

@@ -8,13 +8,14 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { WebSocketServer, WebSocket } = require('ws');
+const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 
-// Must match DAY_LENGTH_SECONDS in the client.
-const DAY_LENGTH_SECONDS = 1200;
+const { DAY_LENGTH_SECONDS } = require('../public/shared/voxel-shared.js');
+const SIM_HZ = 20;
 const AUTOSAVE_SECONDS = 30;
 const SHIRT_COLORS = 8; // must match PLAYER_SHIRTS in the client
 const TIME_SYNC_SECONDS = 5;
@@ -181,6 +182,8 @@ function cleanState(m) {
     c: !!m.c,            // crouching
     s: !!m.s,            // swinging (mining / attacking)
     f: !!m.f,            // flying
+    m: !!m.m,            // creative mode (mobs ignore them)
+    d: !!m.d,            // dead
     h: Number.isInteger(m.h) && m.h >= 0 && m.h < 256 ? m.h : 0 // held item id
   };
 }
@@ -206,11 +209,16 @@ const handlers = {
     }
     const name = msg.name.trim();
     const key = nameKey(name);
-    for (const c of clients.values()) {
+    // Same name already connected: almost always that player's own old tab
+    // (a refresh, or a dropped Wi-Fi link the server hasn't noticed yet).
+    // The new connection takes over quietly.
+    for (const [oldWs, c] of clients) {
       if (c.key === key) {
-        send(ws, { t: 'reject', reason: `"${name}" is already playing. Pick a different name.` });
-        ws.close();
-        return;
+        clients.delete(oldWs);
+        send(oldWs, { t: 'reject', reason: 'You joined from another window, so this one was disconnected.' });
+        oldWs.terminate();
+        broadcast({ t: 'leave', name: c.name, players: onlineNames() });
+        log(`${c.name} reconnected (replacing an old connection)`);
       }
     }
 
@@ -232,7 +240,8 @@ const handlers = {
       furnaces: world.furnaces,
       profile,
       players: onlineNames(),
-      others
+      others,
+      ...sim.joinState()
     });
     broadcast({ t: 'join', name, color, players: onlineNames() }, ws);
     log(`${name} joined${profile ? '' : ' for the first time'} (${clients.size} online)`);
@@ -247,6 +256,7 @@ const handlers = {
       const [x, y, z, id] = e;
       if (!isInt(x) || !isInt(y) || !isInt(z) || !Number.isInteger(id) || id < 0 || id > 255) continue;
       world.modifications[`${x},${y},${z}`] = id;
+      sim.onBlockEdit(x, y, z, id);
       accepted.push([x, y, z, id]);
     }
     if (!accepted.length) return;
@@ -281,14 +291,39 @@ const handlers = {
     } catch (e) {
       log(`!! Could not save ${c.name}: ${e.message}`);
     }
-    // Until the server runs furnaces itself, the latest player to save
-    // carries the furnace contents.
-    if (msg.furnaces && typeof msg.furnaces === 'object') {
-      world.furnaces = msg.furnaces;
+  },
+
+  // ---- things the server simulates (see sim.js) ----
+  hitMob(ws, msg) {
+    if (Number.isInteger(msg.id)) sim.onHitMob(playerOf(ws), msg.id, Number(msg.dmg) || 0);
+  },
+
+  boom(ws, msg) {
+    if ([msg.x, msg.y, msg.z].every(Number.isFinite)) sim.onBoom(playerOf(ws), msg.x, msg.y, msg.z);
+  },
+
+  // A player dropped or spilled an item.
+  drop(ws, msg) {
+    if (![msg.x, msg.y, msg.z].every(Number.isFinite)) return;
+    sim.addDrop({ x: msg.x, y: msg.y, z: msg.z, vy: Number(msg.vy) || 0, age: Number(msg.age) || 0, itemId: msg.itemId, count: msg.count });
+  },
+
+  take(ws, msg) {
+    if (Number.isInteger(msg.id)) sim.onTake(playerOf(ws), msg.id);
+  },
+
+  furnaceSet(ws, msg) {
+    if (typeof msg.key === 'string') {
+      sim.onFurnaceSet(msg.key, msg);
       worldDirty = true;
     }
   }
 };
+
+function playerOf(ws) {
+  const c = clients.get(ws);
+  return { ws, name: c.name, s: c.state };
+}
 
 wss.on('connection', (ws, req) => {
   ws.isAlive = true;
@@ -321,6 +356,27 @@ wss.on('connection', (ws, req) => {
 
   ws.on('error', () => {});
 });
+
+// ---------------------------------------------------------------------------
+// Mobs, dropped items and furnaces
+// ---------------------------------------------------------------------------
+const sim = new Sim(world, {
+  players: () => Array.from(clients, ([ws, c]) => ({ ws, name: c.name, s: c.state })),
+  send,
+  broadcast
+});
+
+let lastSimTick = Date.now();
+setInterval(() => {
+  const now = Date.now();
+  const dt = Math.min(0.2, (now - lastSimTick) / 1000);
+  lastSimTick = now;
+  try {
+    sim.tick(dt);
+  } catch (e) {
+    log(`!! Simulation error: ${e.stack || e}`);
+  }
+}, 1000 / SIM_HZ);
 
 // Drop connections that stopped answering (a laptop lid closed, Wi-Fi lost).
 setInterval(() => {
