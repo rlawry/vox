@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>VoxelCraft</title>
 <style>
   * {
@@ -737,6 +737,96 @@
   #player-list h4 { margin: 0 0 6px; text-align: center; color: #fde047; font-size: 14px; }
   #player-list .pl-row { display: flex; justify-content: space-between; gap: 18px; padding: 2px 0; }
   #player-list .pl-row span:last-child { color: #a1a1aa; }
+
+  /* ---- Touch controls (phones and tablets) ----
+     Only shown when the page is in touch mode (body.touch-mode) and a game is
+     being played (body.touch-playing). */
+  #touch-ui { display: none; }
+  body.touch-mode { -webkit-touch-callout: none; overscroll-behavior: none; }
+  body.touch-mode.touch-playing #touch-ui { display: block; }
+  body.touch-mode #hud-menu-hint, body.touch-mode #chat-hint { display: none !important; }
+  .touch-only { display: none; }
+  body.touch-mode .touch-only { display: inline; }
+  body.touch-mode .mouse-only { display: none; }
+  #touch-zone {
+    position: fixed;
+    inset: 0;
+    z-index: 11;
+    touch-action: none;
+  }
+  #touch-stick-base, #touch-stick-knob {
+    position: fixed;
+    border-radius: 50%;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    z-index: 13;
+  }
+  #touch-stick-base {
+    width: 120px;
+    height: 120px;
+    background: rgba(255, 255, 255, 0.10);
+    border: 2px solid rgba(255, 255, 255, 0.35);
+  }
+  #touch-stick-knob {
+    width: 54px;
+    height: 54px;
+    background: rgba(255, 255, 255, 0.45);
+    border: 2px solid rgba(255, 255, 255, 0.7);
+  }
+  #touch-stick-base.idle { opacity: 0.45; }
+  #touch-stick-knob.sprint { background: rgba(253, 224, 71, 0.7); }
+  .touch-btn {
+    position: fixed;
+    z-index: 16;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: rgba(20, 20, 24, 0.45);
+    border: 2px solid rgba(255, 255, 255, 0.45);
+    color: #fff;
+    font-family: inherit;
+    font-weight: bold;
+    text-shadow: 1px 1px 0 #000;
+    touch-action: none;
+    padding: 0;
+  }
+  .touch-btn.on, .touch-btn.pressed { background: rgba(253, 224, 71, 0.55); border-color: #fde047; }
+  #tbtn-jump {
+    width: 78px; height: 78px; font-size: 15px;
+    right: calc(22px + env(safe-area-inset-right));
+    bottom: calc(26px + env(safe-area-inset-bottom));
+  }
+  #tbtn-sneak {
+    width: 58px; height: 58px; font-size: 11px;
+    right: calc(112px + env(safe-area-inset-right));
+    bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+  #touch-top {
+    position: fixed;
+    top: calc(6px + env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 8px;
+    z-index: 16;
+  }
+  #touch-top .touch-btn {
+    position: static;
+    width: 44px; height: 44px; font-size: 19px;
+    border-radius: 8px;
+  }
+  body.touch-mode #hud-top-left { pointer-events: none; }
+  /* Small screens: keep the hotbar inside the screen and clear of the buttons. */
+  @media (max-width: 560px) {
+    body.touch-mode #hotbar .slot { width: 34px; height: 34px; font-size: 16px; }
+    body.touch-mode #hud-bottom { bottom: calc(96px + env(safe-area-inset-bottom)); }
+  }
+  @media (max-height: 460px) {
+    body.touch-mode #hotbar .slot { width: 38px; height: 38px; font-size: 17px; }
+    body.touch-mode #hud-bottom { bottom: calc(4px + env(safe-area-inset-bottom)); }
+    body.touch-mode #hud-top-right { top: 56px; }
+  }
 </style>
 </head>
 <body>
@@ -783,6 +873,22 @@
   <div id="hotbar"></div>
 </div>
 
+<!-- Touch controls: movement stick (left), look/act area (right), buttons -->
+<div id="touch-ui">
+  <div id="touch-zone"></div>
+  <div id="touch-stick-base" class="idle"></div>
+  <div id="touch-stick-knob"></div>
+  <button class="touch-btn" id="tbtn-jump">JUMP</button>
+  <button class="touch-btn" id="tbtn-sneak">SNEAK</button>
+  <div id="touch-top">
+    <button class="touch-btn" id="tbtn-pause" title="Menu">&#9208;</button>
+    <button class="touch-btn" id="tbtn-inv" title="Inventory">&#127890;</button>
+    <button class="touch-btn" id="tbtn-drop" title="Drop one">&#11015;</button>
+    <button class="touch-btn" id="tbtn-chat" title="Chat">&#128172;</button>
+    <button class="touch-btn" id="tbtn-full" title="Full screen">&#9974;</button>
+  </div>
+</div>
+
 <!-- START SCREEN / SAVE SLOT SELECTOR -->
 <div id="start-modal" class="modal-backdrop">
   <div class="mc-panel">
@@ -802,7 +908,8 @@
     <div class="slots-grid hidden-online" id="start-slots-grid"></div>
 
     <div style="background:rgba(255,255,255,0.45); padding:9px 12px; border-radius:6px; font-size:11.5px; line-height:1.5;">
-      <b>WASD</b> move &middot; <b>Mouse</b> look &middot; <b>Left-click</b> mine &middot; <b>Right-click</b> place &middot; <b>E</b> inventory &middot; <b>Esc</b> menu, controls &amp; saving
+      <span class="mouse-only"><b>WASD</b> move &middot; <b>Mouse</b> look &middot; <b>Left-click</b> mine &middot; <b>Right-click</b> place &middot; <b>E</b> inventory &middot; <b>Esc</b> menu, controls &amp; saving</span>
+      <span class="touch-only"><b>Left thumb</b> move (push to the edge to sprint) &middot; <b>Drag right side</b> look &middot; <b>Tap</b> place / use / hit &middot; <b>Hold</b> mine or draw a bow &middot; turn your phone sideways for the best view</span>
     </div>
   </div>
 </div>
@@ -6729,6 +6836,7 @@
   // 12. INPUT HANDLING & POINTER LOCK / DRAG LOOK FALLBACK
   // =========================================================================
   function requestLockSafe() {
+    if (document.body.classList.contains('touch-mode')) return; // touch play never captures the pointer
     try {
       if (canvas.requestPointerLock) {
         const res = canvas.requestPointerLock();
@@ -6946,6 +7054,275 @@
     if (e.code === 'KeyF') releaseBow();
     if (e.code === 'Enter') keyMinePulse = 0;
   });
+
+  // =========================================================================
+  // 12b. TOUCH CONTROLS
+  // Phones have no keys or mouse, so this layer turns touches into the same
+  // inputs the keyboard and mouse use: the `keys` set, player yaw/pitch,
+  // lmbHeld for hold-to-mine, and the primary/secondary actions.
+  //   Left part of the screen: a stick that appears under the thumb.
+  //   Right part: drag to look; tap to place/use (or hit a mob); hold to
+  //   mine/attack (or draw a bow, released on lift).
+  // =========================================================================
+  const TOUCH_LOOK_SENS = 0.0058;  // radians per CSS pixel
+  const TOUCH_HOLD_MS = 260;       // a still press this long becomes "hold"
+  const TOUCH_TAP_SLOP = 10;       // pixels a tap may wander and stay a tap
+  const STICK_RADIUS = 56;
+  const STICK_ZONE = 0.42;         // left fraction of the screen for the stick
+
+  const touchUI = {
+    enabled: false,
+    stick: null,    // { id, x0, y0, dx, dy }
+    look: null,     // { id, x, y, x0, y0, moved, hold, timer }
+    jumpHeld: false,
+    sneakOn: false,
+    owned: new Set(), // keys this layer put into `keys`
+    playing: false,
+    lastJumpTap: 0
+  };
+
+  function enableTouchMode() {
+    if (touchUI.enabled) return;
+    touchUI.enabled = true;
+    document.body.classList.add('touch-mode');
+    exitLockSafe();
+    const fs = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+    if (!fs) document.getElementById('tbtn-full').style.display = 'none';
+  }
+  if (window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) {
+    enableTouchMode();
+  }
+  // A real touch anywhere also switches it on (tablets with a keyboard, etc).
+  window.addEventListener('touchstart', enableTouchMode, { passive: true, capture: true });
+
+  function touchPlayingNow() {
+    return touchUI.enabled && game.started && !game.paused && !game.invOpen &&
+           !game.dead && !net.chatOpen;
+  }
+
+  function releaseTouchLookAction() {
+    const lk = touchUI.look;
+    if (!lk) return;
+    clearTimeout(lk.timer);
+    if (lk.hold) {
+      lmbHeld = false;
+      cancelMining();
+      releaseBow();
+    }
+  }
+
+  function resetTouchGestures() {
+    releaseTouchLookAction();
+    touchUI.look = null;
+    touchUI.stick = null;
+    touchUI.jumpHeld = false;
+    document.getElementById('tbtn-jump').classList.remove('pressed');
+    drawStick();
+  }
+
+  function drawStick() {
+    const base = document.getElementById('touch-stick-base');
+    const knob = document.getElementById('touch-stick-knob');
+    const st = touchUI.stick;
+    let bx, by, kx, ky;
+    if (st) {
+      bx = st.x0; by = st.y0;
+      kx = st.x0 + st.dx; ky = st.y0 + st.dy;
+    } else {
+      // Resting spot: a faint hint of where the stick lives.
+      bx = kx = 96;
+      by = ky = window.innerHeight - 110;
+    }
+    base.classList.toggle('idle', !st);
+    knob.classList.toggle('sprint', !!st && player.sprinting);
+    base.style.left = bx + 'px'; base.style.top = by + 'px';
+    knob.style.left = kx + 'px'; knob.style.top = ky + 'px';
+  }
+
+  // Turn the press into its "hold" action: mine/attack, or draw a held bow.
+  function beginTouchHold() {
+    const lk = touchUI.look;
+    if (!lk || !touchPlayingNow()) return;
+    lk.hold = true;
+    const held = game.inventory[game.selectedSlot];
+    if (held && held.id === BOW_ID) {
+      performSecondaryPlaceOrUse(); // starts the draw; lifting fires
+    } else {
+      lmbHeld = true;
+      mineRepeatTimer = 0.42;
+      performPrimaryAttackOrMine();
+    }
+  }
+
+  const touchZone = document.getElementById('touch-zone');
+  touchZone.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (game.sleeping) { wakeUp(true); return; }
+    if (!touchPlayingNow()) return;
+    if (e.clientX < window.innerWidth * STICK_ZONE) {
+      if (touchUI.stick) return;
+      touchUI.stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 };
+    } else {
+      if (touchUI.look) return;
+      touchUI.look = {
+        id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY,
+        moved: false, hold: false, timer: setTimeout(beginTouchHold, TOUCH_HOLD_MS)
+      };
+    }
+    try { touchZone.setPointerCapture(e.pointerId); } catch (err) {}
+    drawStick();
+  });
+
+  touchZone.addEventListener('pointermove', (e) => {
+    const st = touchUI.stick;
+    if (st && e.pointerId === st.id) {
+      let dx = e.clientX - st.x0, dy = e.clientY - st.y0;
+      const d = Math.hypot(dx, dy);
+      if (d > STICK_RADIUS) { dx *= STICK_RADIUS / d; dy *= STICK_RADIUS / d; }
+      st.dx = dx; st.dy = dy;
+      drawStick();
+      return;
+    }
+    const lk = touchUI.look;
+    if (lk && e.pointerId === lk.id) {
+      const dx = e.clientX - lk.x, dy = e.clientY - lk.y;
+      lk.x = e.clientX; lk.y = e.clientY;
+      if (!lk.moved && Math.hypot(e.clientX - lk.x0, e.clientY - lk.y0) > TOUCH_TAP_SLOP) {
+        lk.moved = true;
+        if (!lk.hold) clearTimeout(lk.timer); // it's a look drag, not a hold
+      }
+      if (lk.moved && touchPlayingNow()) {
+        player.yaw -= dx * TOUCH_LOOK_SENS;
+        player.pitch = Math.max(-1.48, Math.min(1.48, player.pitch - dy * TOUCH_LOOK_SENS));
+      }
+    }
+  });
+
+  function endTouchPointer(e, cancelled) {
+    const st = touchUI.stick;
+    if (st && e.pointerId === st.id) {
+      touchUI.stick = null;
+      drawStick();
+      return;
+    }
+    const lk = touchUI.look;
+    if (lk && e.pointerId === lk.id) {
+      clearTimeout(lk.timer);
+      if (lk.hold) {
+        releaseTouchLookAction();
+      } else if (!lk.moved && !cancelled && touchPlayingNow()) {
+        // A tap: hit a mob in the crosshair, otherwise place / use.
+        if (raycastMob(MOB_ATTACK_REACH)) performPrimaryAttackOrMine();
+        else performSecondaryPlaceOrUse();
+        releaseBow(); // a tap with a bow never charges, so nothing fires
+      }
+      touchUI.look = null;
+    }
+  }
+  touchZone.addEventListener('pointerup', (e) => endTouchPointer(e, false));
+  touchZone.addEventListener('pointercancel', (e) => endTouchPointer(e, true));
+
+  // Buttons. pointerdown (not click) so they react instantly and can be held.
+  function touchButton(id, onDown, onUp) {
+    const el = document.getElementById(id);
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+      onDown(e);
+    });
+    const up = (e) => { if (onUp) onUp(e); };
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  touchButton('tbtn-jump', () => {
+    if (game.sleeping) { wakeUp(true); return; }
+    touchUI.jumpHeld = true;
+    document.getElementById('tbtn-jump').classList.add('pressed');
+    // Double-tap jump toggles flight in Creative, like double-tap Space.
+    const now = performance.now();
+    if (game.mode === 'creative' && now - touchUI.lastJumpTap < 300) {
+      player.flying = !player.flying;
+      player.vy = 0;
+      showToast(player.flying ? 'Creative Flight: ON' : 'Creative Flight: OFF');
+      touchUI.lastJumpTap = 0;
+    } else {
+      touchUI.lastJumpTap = now;
+    }
+  }, () => {
+    touchUI.jumpHeld = false;
+    document.getElementById('tbtn-jump').classList.remove('pressed');
+  });
+
+  touchButton('tbtn-sneak', () => {
+    touchUI.sneakOn = !touchUI.sneakOn; // a toggle: holding it with a thumb is awkward
+    document.getElementById('tbtn-sneak').classList.toggle('on', touchUI.sneakOn);
+  });
+  touchButton('tbtn-pause', () => { if (!game.paused) openPauseMenu(); });
+  touchButton('tbtn-inv', () => { if (!game.paused && !game.invOpen) openInventoryModal(); });
+  touchButton('tbtn-drop', () => dropSelectedItem());
+  touchButton('tbtn-chat', () => { if (net.online && !net.chatOpen) net.openChat(); });
+  touchButton('tbtn-full', () => {
+    const de = document.documentElement;
+    const inFs = document.fullscreenElement || document.webkitFullscreenElement;
+    if (inFs) {
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      return;
+    }
+    const req = de.requestFullscreen || de.webkitRequestFullscreen;
+    try {
+      const res = req.call(de, { navigationUI: 'hide' });
+      const lock = () => {
+        if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+      };
+      if (res && typeof res.then === 'function') res.then(lock).catch(() => {});
+      else lock();
+    } catch (err) {}
+  });
+
+  // Each frame: show or hide the layer and mirror its state into `keys`.
+  function touchFrame() {
+    requestAnimationFrame(touchFrame);
+    if (!touchUI.enabled) return;
+    const playing = touchPlayingNow();
+    if (playing !== touchUI.playing) {
+      touchUI.playing = playing;
+      document.body.classList.toggle('touch-playing', playing);
+      if (!playing) resetTouchGestures();
+      document.getElementById('tbtn-chat').style.display = net.online ? '' : 'none';
+    }
+
+    const want = new Set();
+    const st = touchUI.stick;
+    if (playing && st) {
+      const fx = st.dx / STICK_RADIUS, fy = st.dy / STICK_RADIUS;
+      const DEAD = 0.35;
+      if (fy < -DEAD) want.add('KeyW');
+      if (fy > DEAD) want.add('KeyS');
+      if (fx > DEAD) want.add('KeyD');
+      if (fx < -DEAD) want.add('KeyA');
+      // Pushed all the way and mostly forward: sprint.
+      if (Math.hypot(fx, fy) > 0.92 && fy < -0.75 && !touchUI.sneakOn) player.sprinting = true;
+      if (game.sleeping && want.size) wakeUp(true);
+    }
+    if (playing && touchUI.jumpHeld) want.add('Space');
+    if (playing && touchUI.sneakOn) want.add('KeyC');
+
+    for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyC']) {
+      if (want.has(k)) {
+        if (!keys.has(k)) { keys.add(k); touchUI.owned.add(k); }
+      } else if (touchUI.owned.has(k)) {
+        keys.delete(k);
+        touchUI.owned.delete(k);
+      }
+    }
+    if (st) drawStick(); // keeps the sprint tint current
+  }
+  requestAnimationFrame(touchFrame);
+  window.addEventListener('resize', () => { if (!touchUI.stick) drawStick(); });
+  drawStick();
 
   // Pause & Modal Button Listeners
   document.getElementById('btn-resume').addEventListener('click', () => {
