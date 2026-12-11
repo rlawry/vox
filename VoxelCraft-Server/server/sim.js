@@ -229,6 +229,11 @@ class Sim {
     }
   }
 
+  // A skipped night: every hostile poofs within about a second.
+  clearHostilesSoon() {
+    for (const m of this.mobs.values()) if (HOSTILE_TYPES[m.type]) m.poofIn = rand() * 1.2;
+  }
+
   mobCanSee(m, p) {
     const ex = p.s.x, ey = p.s.y + 1.5, ez = p.s.z;
     const sx = m.x, sy = m.y + 1.5, sz = m.z;

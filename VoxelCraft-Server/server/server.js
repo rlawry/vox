@@ -12,9 +12,9 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 7;
+const PROTOCOL = 8;
 
-const { DAY_LENGTH_SECONDS, CURRENT_GEN } = require('../public/shared/voxel-shared.js');
+const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');
 const SIM_HZ = 20;
 const AUTOSAVE_SECONDS = 10;
 const SHIRT_COLORS = 8; // must match PLAYER_SHIRTS in the client
@@ -190,6 +190,41 @@ function onlineNames() {
   return Array.from(clients.values()).map(c => c.name);
 }
 
+// ---------------------------------------------------------------------------
+// Beds: the night is skipped only when everyone online is in bed.
+// ---------------------------------------------------------------------------
+const DAWN_TIME = 0.975; // just after night ends, with the sun coming up
+
+function sleepers() {
+  return Array.from(clients.values()).filter(c => c.sleeping);
+}
+
+function announceSleepers() {
+  broadcast({ t: 'sleepers', asleep: sleepers().map(c => c.name), total: clients.size });
+}
+
+// Wake everyone who is in bed (a skipped night, or a natural morning).
+function wakeAll(reason) {
+  for (const [ws, c] of clients) {
+    if (!c.sleeping) continue;
+    c.sleeping = false;
+    send(ws, { t: 'wake', reason });
+  }
+}
+
+function checkAllAsleep() {
+  if (clients.size === 0 || sleepers().length < clients.size) return;
+  if (!isNightTime(world.timeOfDay)) return;
+  if (world.timeOfDay > DAWN_TIME) world.dayCount++; // (can't happen: night ends at 0.96)
+  world.timeOfDay = DAWN_TIME;
+  worldDirty = true;
+  sim.clearHostilesSoon();
+  broadcast({ t: 'time', timeOfDay: world.timeOfDay, dayCount: world.dayCount });
+  wakeAll('morning');
+  broadcast({ t: 'chat', system: true, text: '☀ Everyone slept through the night. Good morning!' });
+  log('Everyone slept: skipped to morning');
+}
+
 function validName(name) {
   return typeof name === 'string' && /^[A-Za-z0-9_\- ]{1,16}$/.test(name.trim()) && name.trim().length > 0;
 }
@@ -291,6 +326,31 @@ const handlers = {
     const c = clients.get(ws);
     c.state = cleanState(msg);
     broadcast({ t: 'p', n: c.name, ...c.state }, ws);
+  },
+
+  // A player lay down in a bed (their browser checked it's night and the bed
+  // is in reach) or got up again.
+  sleep(ws) {
+    const c = clients.get(ws);
+    if (!c || c.sleeping) return;
+    if (!isNightTime(world.timeOfDay)) {
+      send(ws, { t: 'wake', reason: 'day' });
+      return;
+    }
+    c.sleeping = true;
+    const n = sleepers().length;
+    if (n < clients.size) {
+      broadcast({ t: 'chat', system: true, text: `🛏 ${c.name} went to bed (${n}/${clients.size} asleep)` });
+    }
+    announceSleepers();
+    checkAllAsleep();
+  },
+
+  wake(ws) {
+    const c = clients.get(ws);
+    if (!c || !c.sleeping) return;
+    c.sleeping = false;
+    announceSleepers();
   },
 
   chat(ws, msg) {
@@ -420,6 +480,11 @@ wss.on('connection', (ws, req) => {
     clients.delete(ws);
     broadcast({ t: 'leave', name: c.name, players: onlineNames() });
     log(`${c.name} left (${clients.size} online)`);
+    // Whoever is left might all be in bed now.
+    if (sleepers().length) {
+      announceSleepers();
+      checkAllAsleep();
+    }
   });
 
   ws.on('error', () => {});
@@ -474,6 +539,10 @@ setInterval(() => {
     world.dayCount++;
   }
   worldDirty = true;
+  if (!isNightTime(world.timeOfDay) && sleepers().length) {
+    wakeAll('morning'); // morning came the slow way
+    announceSleepers();
+  }
   timeSyncTimer += dt;
   if (timeSyncTimer >= TIME_SYNC_SECONDS) {
     timeSyncTimer = 0;

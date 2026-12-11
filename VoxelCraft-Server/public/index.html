@@ -580,6 +580,25 @@
     border-radius: 3px;
   }
 
+  /* Sleeping in a bed: the screen fades to night-black */
+  #sleep-overlay {
+    position: fixed;
+    inset: 0;
+    background: #05060f;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: #e5e7eb;
+    font-size: 20px;
+    font-weight: bold;
+  }
+  #sleep-overlay.hidden { display: none; }
+  #sleep-hint { font-size: 12px; font-weight: normal; color: #9ca3af; margin-top: 8px; }
+
   /* Achievement pop-up (recipe discoveries) */
   #achievement {
     position: fixed;
@@ -733,6 +752,7 @@
   <button class="mc-btn" id="btn-death-title">Title Screen</button>
 </div>
 <div id="toast"></div>
+<div id="sleep-overlay" class="hidden"><div id="sleep-text">Sleeping...</div><div id="sleep-hint">Move to get up</div></div>
 <div id="achievement"><div class="ach-icon"></div><div><div class="ach-title">Recipe Discovered!</div><div class="ach-name"></div></div></div>
 <div id="nametags"></div>
 <div id="chat">
@@ -922,7 +942,7 @@
   // Opened from the server (http://...) the game joins the shared world.
   // Opened as a local file it stays single-player with local save slots.
   // =========================================================================
-  const NET_PROTOCOL = 7; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 8; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -1464,6 +1484,19 @@
         game.dayCount = msg.dayCount;
       },
 
+      sleepers(msg) {
+        this.sleepAsleep = (msg.asleep || []).length;
+        this.sleepTotal = msg.total || 1;
+        if (game.sleeping) updateSleepText();
+      },
+
+      wake(msg) {
+        if (!game.sleeping) return;
+        wakeUp(false);
+        if (msg.reason === 'morning') showToast('Good morning!');
+        else if (msg.reason === 'day') showToast('You can only sleep at night.');
+      },
+
       join(msg) {
         this.players = msg.players || this.players;
         this.colors.set(msg.name, msg.color);
@@ -1710,6 +1743,8 @@
     27: { name: 'Gravel',         isBlock: true,  tex: 30, drop: 27, swatch: '#8a817c', hardness: 1.0,  toolClass: 'shovel' },
     28: { name: 'Cactus',         isBlock: true,  tex: 31, drop: 28, swatch: '#3f8f3a', hardness: 0.6 },
     29: { name: 'Clay',           isBlock: true,  tex: 33, drop: 29, swatch: '#a3a8b8', hardness: 0.9,  toolClass: 'shovel' },
+    // Sleep in it at night and you come back to it when you die.
+    70: { name: 'Bed',            isBlock: true,  tex: 34, drop: 70, swatch: '#b91c1c', hardness: 0.8,  toolClass: 'axe' },
     25: { name: 'Glow Torch',     isBlock: true,  tex: 28, drop: 25, swatch: '#fcd34d', lightLevel: 24, hardness: 0.05,
           passable: true, swatchClass: 'torch-swatch' },
 
@@ -1752,6 +1787,7 @@
   }
   const IS_WATER = VoxelShared.IS_WATER;
   const BUCKET_ID = 53, WATER_BUCKET_ID = 54;
+  const BED_ID = 70;
 
   const TORCH_ID = VoxelShared.TORCH_ID;
 
@@ -1784,7 +1820,8 @@
 
     { name: 'Bow',                ingredients: [{ id: 30, count: 3 }, { id: 21, count: 2 }], output: { id: 52, count: 1 } },
     { name: 'Arrows (x4)',        ingredients: [{ id: 30, count: 1 }, { id: 4, count: 1 }], output: { id: 37, count: 4 } },
-    { name: 'Bucket',             ingredients: [{ id: 40, count: 3 }], output: { id: 53, count: 1 } }
+    { name: 'Bucket',             ingredients: [{ id: 40, count: 3 }], output: { id: 53, count: 1 } },
+    { name: 'Bed',                ingredients: [{ id: 21, count: 3 }, { id: 6, count: 3 }], output: { id: 70, count: 1 } }
   ];
 
   // ---- Furnace smelting & fuel tables -------------------------------------
@@ -1957,6 +1994,25 @@
     }
     // 33: Clay
     fillNoise(33, '#a3a8b8', 10, '#8d93a5', 0.2);
+    // 34: Bed top (red blanket, white pillow) / 35: Bed side (wood frame, blanket edge)
+    fillNoise(34, '#b91c1c', 10, '#991b1b', 0.25);
+    fillNoise(35, '#b8945f', 12);
+    {
+      const tx = (34 % ATLAS_COLS) * TILE_SIZE, ty = Math.floor(34 / ATLAS_COLS) * TILE_SIZE;
+      ctx.fillStyle = '#f4f4f5';
+      ctx.fillRect(tx + 2, ty + 1, 12, 4);
+      ctx.fillStyle = '#d4d4d8';
+      ctx.fillRect(tx + 2, ty + 4, 12, 1);
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillRect(tx, ty + 7, 16, 1);
+      const sx = (35 % ATLAS_COLS) * TILE_SIZE, sy = Math.floor(35 / ATLAS_COLS) * TILE_SIZE;
+      ctx.fillStyle = '#b91c1c';
+      ctx.fillRect(sx, sy, 16, 6);
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillRect(sx, sy + 6, 16, 1);
+      ctx.fillStyle = '#6b4a2a';
+      ctx.fillRect(sx, sy + 7, 2, 9); ctx.fillRect(sx + 14, sy + 7, 2, 9);
+    }
 
     return c;
   }
@@ -1967,6 +2023,7 @@
     if (blockId === 5) return (faceIdx === 2 || faceIdx === 3) ? 6 : 5;
     if (blockId === 12) return faceIdx === 2 ? 13 : 14;
     if (blockId === 28) return (faceIdx === 2 || faceIdx === 3) ? 32 : 31; // Cactus
+    if (blockId === BED_ID) return faceIdx === 2 ? 34 : (faceIdx === 3 ? 7 : 35);
     return ITEMS[blockId] ? ITEMS[blockId].tex : 3;
   }
 
@@ -2956,6 +3013,8 @@
     killedCount: 0,
     openFurnace: null,
     knownRecipes: new Set(), // names of recipes this player has discovered
+    spawnPoint: null,        // bed {x, y, z} slept in at night; respawn there
+    sleeping: null,          // { since } while lying in a bed
     bowCharge: -1, // seconds the bow has been drawn; -1 when not drawing
     // In-progress dig: which cell is being chewed on and how far along it is.
     mining: { key: null, x: 0, y: 0, z: 0, blockId: 0, progress: 0, total: 0, soundTimer: 0 },
@@ -3099,7 +3158,8 @@
       killedCount: game.killedCount,
       visitedLandmarks: Array.from(game.visitedLandmarks),
       claimedQuests: Array.from(game.claimedQuests),
-      recipes: Array.from(game.knownRecipes)
+      recipes: Array.from(game.knownRecipes),
+      spawnPoint: game.spawnPoint
     };
   }
 
@@ -3140,6 +3200,7 @@
       visitedLandmarks: Array.from(game.visitedLandmarks),
       claimedQuests: Array.from(game.claimedQuests),
       recipes: Array.from(game.knownRecipes),
+      spawnPoint: game.spawnPoint,
       furnaces: serializeFurnaces(),
       flow: waterFlow.pending(),
       modifications: modObj
@@ -3169,6 +3230,8 @@
     game.visitedLandmarks = new Set();
     game.claimedQuests = new Set();
     game.knownRecipes = new Set();
+    game.spawnPoint = null;
+    game.sleeping = null;
     player.flying = (mode === 'creative');
     player.crouching = false;
     player.sprinting = false;
@@ -3218,6 +3281,8 @@
     game.visitedLandmarks = new Set(data.visitedLandmarks || []);
     game.claimedQuests = new Set(data.claimedQuests || []);
     game.knownRecipes = new Set(data.recipes || []);
+    game.spawnPoint = data.spawnPoint || null;
+    game.sleeping = null;
 
     world = new VoxelWorld(data.seed || 42109);
     waterFlow.clear();
@@ -3836,6 +3901,87 @@
   }
 
   // Secondary Use / Place Action (RMB)
+  // ---- Beds ------------------------------------------------------------------
+  function trySleep(t) {
+    if (game.sleeping) return;
+    if (!isNightTime()) {
+      showToast('You can only sleep at night.');
+      return;
+    }
+    const near = mobs.some(m => HOSTILE_TYPES[m.type] && Math.hypot(m.x - t.x, m.z - t.z) < 8 && Math.abs(m.y - t.y) < 5);
+    if (near) {
+      showToast("You can't sleep now, there are monsters nearby!");
+      return;
+    }
+    if (world.getBlock(t.x, t.y + 1, t.z) !== 0 && world.getBlock(t.x, t.y + 1, t.z) !== TORCH_ID) {
+      showToast('There is no room to lie on that bed.');
+      return;
+    }
+    game.spawnPoint = { x: t.x, y: t.y, z: t.z };
+    game.sleeping = { since: 0, bed: { x: t.x, y: t.y, z: t.z } };
+    player.x = t.x + 0.5; player.y = t.y + 1; player.z = t.z + 0.5;
+    player.vx = player.vy = player.vz = 0;
+    player.knockX = player.knockZ = 0;
+    cancelMining();
+    document.getElementById('sleep-overlay').classList.remove('hidden');
+    updateSleepText();
+    showToast('Respawn point set. Sleeping...');
+    if (net.online) {
+      net.send({ t: 'sleep' });
+      net.saveProfile(true);
+    }
+  }
+
+  function updateSleepText() {
+    const el = document.getElementById('sleep-text');
+    if (!net.online) el.textContent = 'Sleeping...';
+    else {
+      const total = net.sleepTotal || net.players.length || 1;
+      const asleep = net.sleepAsleep || 1;
+      el.textContent = asleep >= total ? 'Sleeping...' : `Sleeping... waiting for everyone (${asleep}/${total} in bed)`;
+    }
+  }
+
+  // Get out of bed. byPlayer: they moved, got hurt, etc. (tell the server).
+  function wakeUp(byPlayer) {
+    if (!game.sleeping) return;
+    game.sleeping = null;
+    document.getElementById('sleep-overlay').classList.add('hidden');
+    if (net.online && byPlayer) net.send({ t: 'wake' });
+  }
+
+  // While in bed: stay put; single-player skips the night after a moment.
+  function updateSleep(dt) {
+    const s = game.sleeping;
+    s.since += dt;
+    if (world.getBlock(s.bed.x, s.bed.y, s.bed.z) !== BED_ID) {
+      wakeUp(true);
+      showToast('Your bed is gone!');
+      return;
+    }
+    player.x = s.bed.x + 0.5; player.y = s.bed.y + 1; player.z = s.bed.z + 0.5;
+    player.vx = player.vy = player.vz = 0;
+    document.getElementById('sleep-overlay').style.opacity = String(Math.min(0.92, s.since / 1.5));
+    if (!net.online && s.since > 2.5) {
+      game.timeOfDay = 0.975; // morning
+      for (const m of mobs) if (HOSTILE_TYPES[m.type]) m.poofIn = Math.random() * 1.2;
+      wakeUp(false);
+      showToast('Good morning!');
+    }
+  }
+
+  // Where to put a player respawning at their bed, or null if it's gone/blocked.
+  function bedRespawnSpot() {
+    const sp = game.spawnPoint;
+    if (!sp || world.getBlock(sp.x, sp.y, sp.z) !== BED_ID) return null;
+    const free = (x, y, z) => !isSolidAt(x, y, z) && !isSolidAt(x, y + 1, z);
+    if (free(sp.x, sp.y + 1, sp.z)) return { x: sp.x + 0.5, y: sp.y + 1, z: sp.z + 0.5 };
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (free(sp.x + dx, sp.y, sp.z + dz)) return { x: sp.x + dx + 0.5, y: sp.y, z: sp.z + dz + 0.5 };
+    }
+    return null;
+  }
+
   // Swap the held item for one `newId` (a bucket filling or emptying).
   function exchangeHeld(newId) {
     const held = game.inventory[game.selectedSlot];
@@ -3896,7 +4042,7 @@
     const held = game.inventory[game.selectedSlot];
     const t = raycastBlock(PLAYER_REACH);
 
-    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15);
+    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || t.blockId === BED_ID);
     if (held && (held.id === BUCKET_ID || held.id === WATER_BUCKET_ID) && !usable) {
       useBucket(held, t);
       return;
@@ -3913,6 +4059,10 @@
       }
       if (t.blockId === 15) {
         detonateTNT(t.x, t.y, t.z);
+        return;
+      }
+      if (t.blockId === BED_ID && !player.crouching) { // sneak to place blocks against a bed
+        trySleep(t);
         return;
       }
       if (held && ITEMS[held.id]?.isBlock) {
@@ -4094,6 +4244,10 @@
     }
 
     if (game.hurtCooldown > 0) game.hurtCooldown -= dt;
+    if (game.sleeping) {
+      updateSleep(dt);
+      return;
+    }
     updateHungerAndRegen(dt);
     if (game.boundaryToastCooldown > 0) game.boundaryToastCooldown -= dt;
 
@@ -4480,6 +4634,7 @@
   // cause: 'fall' or a mob type, used for the death message.
   function damagePlayer(amount, cause = null) {
     if (game.mode === 'creative' || game.dead) return; // Creative is invulnerable
+    if (game.sleeping) wakeUp(true);
     game.hurtCooldown = 0.85;
     game.health = Math.max(0, game.health - amount);
     sfx.hurt();
@@ -4536,7 +4691,16 @@
     game.hunger = 20;
     game.hurtCooldown = 1.5; // brief grace so a mob at spawn can't chain-kill
     player.flying = false;
-    findSafeSpawn();
+    wakeUp(false);
+    const bed = bedRespawnSpot();
+    if (bed) {
+      player.x = bed.x; player.y = bed.y; player.z = bed.z;
+      player.vx = player.vy = player.vz = 0;
+    } else {
+      if (game.spawnPoint) showToast('Your bed was missing or blocked, so you woke up at spawn.');
+      game.spawnPoint = null;
+      findSafeSpawn();
+    }
     warmUpChunks();
     document.getElementById('death-screen').classList.add('hidden');
     renderStatusBars();
@@ -5039,13 +5203,17 @@
       const hurt = m.hurtTimer > 0;
       const swing = Math.sin(m.walkPhase) * 0.35;
       setDynLight(m.x, m.y + 1, m.z);
+      // appendColoredBox turns a box the opposite way to the facing used to
+      // place a mob's parts (forward = -sin/-cos of yaw); this angle lines the
+      // boxes up with it, so bodies, arms and legs point where the mob faces.
+      const boxYaw = Math.PI - m.yaw;
       if (m.type === 'zombie' || m.type === 'skeleton') {
         const isSkel = m.type === 'skeleton';
         const headCol = hurt ? [1, 0.2, 0.2] : (isSkel ? [0.88, 0.88, 0.85] : [0.32, 0.65, 0.32]);
         const bodyCol = hurt ? [1, 0.2, 0.2] : (isSkel ? [0.78, 0.78, 0.75] : [0.18, 0.58, 0.68]);
         const legCol  = hurt ? [1, 0.2, 0.2] : (isSkel ? [0.75, 0.75, 0.72] : [0.24, 0.24, 0.62]);
 
-        appendColoredBox(dynColored, m.x, m.y + 1.55, m.z, 0.48, 0.48, 0.48, ...headCol, 1, m.yaw);
+        appendColoredBox(dynColored, m.x, m.y + 1.55, m.z, 0.48, 0.48, 0.48, ...headCol, 1, boxYaw);
         // Eyes on the face (mobs face -sin/-cos of their yaw). They glow red
         // while the mob is hunting the player.
         {
@@ -5055,24 +5223,56 @@
           const glow = m.aggro ? 1.0 : dynBlockLight;
           for (const side of [-1, 1]) {
             appendColoredBox(dynColored, m.x + fx * 0.245 + rx * 0.11 * side, m.y + 1.6, m.z + fz * 0.245 + rz * 0.11 * side,
-                             0.1, 0.07, 0.02, ...ec, 1, m.yaw, dynSkyLight, glow);
+                             0.1, 0.07, 0.02, ...ec, 1, boxYaw, dynSkyLight, glow);
           }
         }
         // "!" over the head for a moment when it first spots the player.
         if (m.alertTimer > 0) {
           const bob = Math.sin(m.alertTimer * 18) * 0.03;
-          appendColoredBox(dynColored, m.x, m.y + 2.28 + bob, m.z, 0.1, 0.3, 0.1, 1.0, 0.2, 0.15, 1, m.yaw, 1.0, 1.0);
-          appendColoredBox(dynColored, m.x, m.y + 2.03 + bob, m.z, 0.1, 0.1, 0.1, 1.0, 0.2, 0.15, 1, m.yaw, 1.0, 1.0);
+          appendColoredBox(dynColored, m.x, m.y + 2.28 + bob, m.z, 0.1, 0.3, 0.1, 1.0, 0.2, 0.15, 1, boxYaw, 1.0, 1.0);
+          appendColoredBox(dynColored, m.x, m.y + 2.03 + bob, m.z, 0.1, 0.1, 0.1, 1.0, 0.2, 0.15, 1, boxYaw, 1.0, 1.0);
         }
-        appendColoredBox(dynColored, m.x, m.y + 0.98, m.z, 0.48, 0.66, 0.26, ...bodyCol, 1, m.yaw);
+        appendColoredBox(dynColored, m.x, m.y + 0.98, m.z, 0.48, 0.66, 0.26, ...bodyCol, 1, boxYaw);
         // Outstretched arms
         const ax = -Math.sin(m.yaw) * 0.34;
         const az = -Math.cos(m.yaw) * 0.34;
-        appendColoredBox(dynColored, m.x + ax - 0.32 * Math.cos(m.yaw), m.y + 1.18, m.z + az + 0.32 * Math.sin(m.yaw), 0.18, 0.18, 0.56, ...headCol, 1, m.yaw);
-        appendColoredBox(dynColored, m.x + ax + 0.32 * Math.cos(m.yaw), m.y + 1.18, m.z + az - 0.32 * Math.sin(m.yaw), 0.18, 0.18, 0.56, ...headCol, 1, m.yaw);
+        appendColoredBox(dynColored, m.x + ax - 0.32 * Math.cos(m.yaw), m.y + 1.18, m.z + az + 0.32 * Math.sin(m.yaw), 0.18, 0.18, 0.56, ...headCol, 1, boxYaw);
+        appendColoredBox(dynColored, m.x + ax + 0.32 * Math.cos(m.yaw), m.y + 1.18, m.z + az - 0.32 * Math.sin(m.yaw), 0.18, 0.18, 0.56, ...headCol, 1, boxYaw);
         // Legs
-        appendColoredBox(dynColored, m.x - 0.13, m.y + 0.33, m.z + swing * 0.25, 0.2, 0.66, 0.2, ...legCol, 1, m.yaw);
-        appendColoredBox(dynColored, m.x + 0.13, m.y + 0.33, m.z - swing * 0.25, 0.2, 0.66, 0.2, ...legCol, 1, m.yaw);
+        appendColoredBox(dynColored, m.x - 0.13, m.y + 0.33, m.z + swing * 0.25, 0.2, 0.66, 0.2, ...legCol, 1, boxYaw);
+        appendColoredBox(dynColored, m.x + 0.13, m.y + 0.33, m.z - swing * 0.25, 0.2, 0.66, 0.2, ...legCol, 1, boxYaw);
+      } else if (m.type === 'sheep') {
+        // A fluffy wool body with tufts, a dark face and legs, a wool cap
+        // between floppy ears.
+        const fx = -Math.sin(m.yaw), fz = -Math.cos(m.yaw);   // forward
+        const rx = Math.cos(m.yaw), rz = -Math.sin(m.yaw);    // right
+        const at = (f, r) => [m.x + fx * f + rx * r, m.z + fz * f + rz * r];
+        const red = [1, 0.2, 0.2];
+        const wool = hurt ? red : [0.96, 0.95, 0.92];
+        const tuft = hurt ? red : [0.9, 0.89, 0.85];
+        const face = hurt ? red : [0.26, 0.22, 0.2];
+        const box = (f, r, y, w, h, d, col) => {
+          const [bx, bz] = at(f, r);
+          appendColoredBox(dynColored, bx, m.y + y, bz, w, h, d, ...col, 1, boxYaw);
+        };
+        // legs (dark, with a wool cuff where they meet the body)
+        const legs = [[0.3, -0.2, 1], [0.3, 0.2, -1], [-0.3, -0.2, -1], [-0.3, 0.2, 1]];
+        for (const [f, r, ph] of legs) {
+          box(f + swing * 0.18 * ph, r, 0.2, 0.15, 0.4, 0.15, face);
+          box(f, r, 0.42, 0.22, 0.1, 0.22, tuft);
+        }
+        box(0, 0, 0.66, 0.8, 0.56, 1.0, wool);           // body
+        box(0.05, 0, 0.97, 0.62, 0.1, 0.76, tuft);       // tufts on the back
+        box(0, -0.42, 0.68, 0.06, 0.36, 0.78, tuft);     // and the sides
+        box(0, 0.42, 0.68, 0.06, 0.36, 0.78, tuft);
+        box(-0.5, 0, 0.72, 0.4, 0.4, 0.1, tuft);         // rump
+        box(0.62, 0, 0.84, 0.32, 0.34, 0.3, face);       // head
+        box(0.6, 0, 1.03, 0.36, 0.1, 0.24, wool);        // wool cap
+        box(0.58, -0.22, 0.9, 0.14, 0.06, 0.08, face);   // ears
+        box(0.58, 0.22, 0.9, 0.14, 0.06, 0.08, face);
+        box(0.78, -0.08, 0.88, 0.03, 0.05, 0.05, [0.95, 0.95, 0.95]); // eyes
+        box(0.78, 0.08, 0.88, 0.03, 0.05, 0.05, [0.95, 0.95, 0.95]);
+        box(0.785, 0, 0.76, 0.02, 0.05, 0.12, hurt ? red : [0.85, 0.6, 0.6]); // nose
       } else {
         const cols = {
           pig:   hurt ? [1, 0.2, 0.2] : [0.95, 0.62, 0.68],
@@ -5086,19 +5286,21 @@
         const bodyH   = m.type === 'cow' ? 0.65 : (m.type === 'wolf' || m.type === 'fox' ? 0.45 : 0.55);
         const bodyW   = m.type === 'cow' ? 0.75 : (m.type === 'wolf' || m.type === 'fox' ? 0.44 : 0.65);
 
-        appendColoredBox(dynColored, m.x, m.y + 0.55, m.z, bodyW, bodyH, bodyLen, ...c, 1, m.yaw);
+        appendColoredBox(dynColored, m.x, m.y + 0.55, m.z, bodyW, bodyH, bodyLen, ...c, 1, boxYaw);
         const hx = m.x - Math.sin(m.yaw) * (bodyLen * 0.55);
         const hz = m.z - Math.cos(m.yaw) * (bodyLen * 0.55);
-        appendColoredBox(dynColored, hx, m.y + 0.78, hz, 0.42, 0.42, 0.42, ...c, 1, m.yaw);
+        appendColoredBox(dynColored, hx, m.y + 0.78, hz, 0.42, 0.42, 0.42, ...c, 1, boxYaw);
         if (m.type === 'fox') {
           const tx = m.x + Math.sin(m.yaw) * 0.55;
           const tz = m.z + Math.cos(m.yaw) * 0.55;
-          appendColoredBox(dynColored, tx, m.y + 0.66, tz, 0.24, 0.22, 0.42, 1.0, 0.95, 0.9, 1, m.yaw);
+          appendColoredBox(dynColored, tx, m.y + 0.66, tz, 0.24, 0.22, 0.42, 1.0, 0.95, 0.9, 1, boxYaw);
         }
-        appendColoredBox(dynColored, m.x - 0.2, m.y + 0.18, m.z + 0.28 + swing * 0.2, 0.18, 0.36, 0.18, ...c, 1, m.yaw);
-        appendColoredBox(dynColored, m.x + 0.2, m.y + 0.18, m.z + 0.28 - swing * 0.2, 0.18, 0.36, 0.18, ...c, 1, m.yaw);
-        appendColoredBox(dynColored, m.x - 0.2, m.y + 0.18, m.z - 0.28 - swing * 0.2, 0.18, 0.36, 0.18, ...c, 1, m.yaw);
-        appendColoredBox(dynColored, m.x + 0.2, m.y + 0.18, m.z - 0.28 + swing * 0.2, 0.18, 0.36, 0.18, ...c, 1, m.yaw);
+        // Legs, placed relative to the way the animal faces.
+        const fx = -Math.sin(m.yaw), fz = -Math.cos(m.yaw), rx = Math.cos(m.yaw), rz = -Math.sin(m.yaw);
+        for (const [f, r, ph] of [[0.28, -0.2, 1], [0.28, 0.2, -1], [-0.28, -0.2, -1], [-0.28, 0.2, 1]]) {
+          const ff = f + swing * 0.2 * ph;
+          appendColoredBox(dynColored, m.x + fx * ff + rx * r, m.y + 0.18, m.z + fz * ff + rz * r, 0.18, 0.36, 0.18, ...c, 1, boxYaw);
+        }
       }
     }
 
@@ -6277,6 +6479,11 @@
   let lastWTapTime = 0;
 
   window.addEventListener('keydown', (e) => {
+    // Moving or jumping gets you out of bed.
+    if (game.sleeping && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight'].includes(e.code) &&
+        !(net.chatOpen)) {
+      wakeUp(true);
+    }
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'F5'].includes(e.code)) {
       e.preventDefault();
     }
