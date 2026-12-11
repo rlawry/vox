@@ -42,7 +42,8 @@ PART 1: START THE SERVER (only ONE computer does this)
 Pick one computer to be the "host". It holds the world. It has to stay
 on while everyone plays.
 
-  1. Open this folder (VoxelCraft-Server) on the host computer.
+  1. On the host computer, open the folder called  VoxelCraft-Server
+     (it's right next to this file).
 
   2. Double-click the file called:   Start Server
      (it may show as "Start Server.bat")
@@ -142,7 +143,7 @@ PROBLEMS
         2. Click "Change settings".
         3. Find "node.exe" in the list and tick the "Private" box.
            (Not there? Click "Allow another app", then "Browse", and
-            pick node.exe inside this folder's "runtime" folder.)
+            pick node.exe inside VoxelCraft-Server > runtime.)
         4. Click OK.
       Also check that Windows thinks your Wi-Fi is a "Private"
       network: Settings > Network & internet > Wi-Fi > (your Wi-Fi)
@@ -168,6 +169,6 @@ PROBLEMS
 
 
 =====================================================================
-  (For the curious: README.txt in this folder has more technical
+  (For the curious: README.txt inside VoxelCraft-Server has more technical
    details. You don't need it to play.)
 =====================================================================
