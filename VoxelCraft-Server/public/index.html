@@ -532,6 +532,84 @@
     cursor: pointer;
   }
   .recipe-row:hover { background: #fef08a; }
+  .block-swatch.iso {
+    border: none;
+    box-shadow: none;
+    background: center / contain no-repeat;
+    image-rendering: pixelated;
+    width: 30px;
+    height: 30px;
+  }
+  .recipe-row.missing { opacity: 0.62; }
+  .recipe-art { display: flex; align-items: center; gap: 3px; }
+  .recipe-art .r-item {
+    position: relative;
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #a1a1aa;
+    border: 1px solid #52525b;
+    border-radius: 3px;
+    font-size: 18px;
+  }
+  .recipe-art .r-item .block-swatch.iso { width: 26px; height: 26px; }
+  .recipe-art .r-item .block-swatch { width: 20px; height: 20px; }
+  .recipe-art .r-item b {
+    position: absolute;
+    right: 1px;
+    bottom: -2px;
+    font-size: 10px;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+  }
+  .recipe-art .r-sym { font-weight: bold; color: #3f3f46; font-size: 12px; }
+  .recipe-art .r-out { background: #fde68a; border-color: #a16207; }
+  .recipe-name { font-weight: bold; margin-left: 8px; flex: 1; }
+  .recipe-locked {
+    font-size: 11px;
+    color: #27272a;
+    text-align: center;
+    padding: 6px;
+    background: #d4d4d8;
+    border: 1px dashed #52525b;
+    border-radius: 3px;
+  }
+
+  /* Achievement pop-up (recipe discoveries) */
+  #achievement {
+    position: fixed;
+    top: 14px;
+    right: 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 230px;
+    padding: 8px 14px 8px 10px;
+    background: #212121;
+    border: 2px solid #555;
+    border-radius: 4px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+    color: #fff;
+    font-size: 13px;
+    pointer-events: none;
+    z-index: 60;
+    transform: translateX(130%);
+    transition: transform 0.35s ease;
+  }
+  #achievement.show { transform: translateX(0); }
+  #achievement .ach-icon {
+    width: 34px;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    background: #3f3f46;
+    border-radius: 3px;
+  }
+  #achievement .ach-title { color: #facc15; font-weight: bold; font-size: 12px; }
 
   /* LAN join screen */
   #join-panel {
@@ -652,6 +730,7 @@
   <button class="mc-btn" id="btn-death-title">Title Screen</button>
 </div>
 <div id="toast"></div>
+<div id="achievement"><div class="ach-icon"></div><div><div class="ach-title">Recipe Discovered!</div><div class="ach-name"></div></div></div>
 <div id="nametags"></div>
 <div id="chat">
   <div id="chat-log"></div>
@@ -763,8 +842,8 @@
         </div>
 
         <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">
-          One-Click Recipe Book
-          <span style="font-weight:normal; font-size:10.5px;">(exact amounts required &mdash; click a row to auto-fill)</span>
+          Recipe Book <span id="recipe-count" style="font-weight:normal;"></span>
+          <span style="font-weight:normal; font-size:10.5px;">(click a recipe to fill the grid)</span>
         </div>
         <div class="recipe-list" id="recipe-list"></div>
       </div>
@@ -842,7 +921,7 @@
   // Opened from the server (http://...) the game joins the shared world.
   // Opened as a local file it stays single-player with local save slots.
   // =========================================================================
-  const NET_PROTOCOL = 4; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 5; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -1021,6 +1100,16 @@
         m.walkPhase += dt * 7;
         if (m.hurtTimer > 0) m.hurtTimer -= dt;
         if (m.alertTimer > 0) m.alertTimer -= dt;
+      }
+
+      this.saveTimer = (this.saveTimer || 0) + dt;
+      if (this.saveTimer >= 5) {
+        this.saveTimer = 0;
+        const snap = JSON.stringify(buildPlayerProfile());
+        if (snap !== this.lastProfile) {
+          this.lastProfile = snap;
+          this.send({ t: 'save', profile: JSON.parse(snap) });
+        }
       }
 
       if (this.listShown) {
@@ -1295,6 +1384,7 @@
       this.clearRemotes();
       this.clearMobs();
       drops.length = 0;
+      arrows.length = 0;
       if (this.chatOpen) this.closeChat(false);
       this.showPlayerList(false);
       document.body.classList.remove('in-world');
@@ -1338,7 +1428,11 @@
         this.furnLocalAt.clear();
         loadGameFromData(data);
         for (const d of msg.drops || []) drops.push(d);
-        if (!msg.profile) this.saveProfile(true); // put new players on record
+        if (!msg.profile) {
+          if (game.mode === 'survival') game.inventory[0] = { id: 30, count: 1 }; // everyone starts with a stick
+          renderHotbar();
+          this.saveProfile(true); // put new players on record
+        }
         this.addChatLine(null, `You joined as ${msg.name}. Press T to chat, hold Tab to see who's on.`);
         const others = this.players.filter(n => n !== msg.name);
         showToast(`${msg.profile ? 'Welcome back' : 'Welcome'}, ${msg.name}!` +
@@ -1458,6 +1552,20 @@
         player.knockX = msg.kx * 7;
         player.knockZ = msg.kz * 7;
         if (player.onGround) player.vy = 5.2;
+      },
+
+      arrow(msg) {
+        if (this.inWorld) arrows.push({ id: msg.id, x: msg.x, y: msg.y, z: msg.z, vx: msg.vx, vy: msg.vy, vz: msg.vz, age: 0 });
+      },
+
+      arrowEnd(msg) {
+        const i = arrows.findIndex(a => a.id === msg.id);
+        if (i === -1) return;
+        if (msg.how === 'stuck') {
+          Object.assign(arrows[i], { x: msg.x, y: msg.y, z: msg.z, stuck: true, age: 0 });
+        } else {
+          arrows.splice(i, 1);
+        }
       },
 
       dropAdd(msg) {
@@ -1607,7 +1715,7 @@
     34: { name: 'Cooked Porkchop',isBlock: false, icon: '🍖', food: 8, iconColor: '#d97b66' },
     35: { name: 'Diamond Pickaxe',isBlock: false, icon: '⛏️', damage: 14, iconColor: '#3ad4de', toolClass: 'pickaxe', toolSpeed: 8 },
     36: { name: 'Bone',           isBlock: false, icon: '🦴', iconColor: '#f0efe9' },
-    37: { name: 'Arrow',          isBlock: false, icon: '🏹', damage: 8, iconColor: '#9c7850' },
+    37: { name: 'Arrow',          isBlock: false, icon: '➶', iconColor: '#9c7850' },
     38: { name: 'Cooked Steak',   isBlock: false, icon: '🥩', food: 8, iconColor: '#b53b3b' },
     39: { name: 'Emerald Gem',    isBlock: false, icon: '❇️', iconColor: '#22c55e' },
 
@@ -1623,7 +1731,9 @@
     48: { name: 'Diamond Axe',    isBlock: false, icon: '🪓', damage: 15, iconColor: '#3ad4de', toolClass: 'axe', toolSpeed: 8 },
     49: { name: 'Wooden Sword',   isBlock: false, icon: '🗡️', damage: 11, iconColor: '#a67c46' },
     50: { name: 'Stone Sword',    isBlock: false, icon: '🗡️', damage: 15, iconColor: '#8a8a8a' },
-    51: { name: 'Iron Sword',     isBlock: false, icon: '🗡️', damage: 20, iconColor: '#e4e4e7' }
+    51: { name: 'Iron Sword',     isBlock: false, icon: '🗡️', damage: 20, iconColor: '#e4e4e7' },
+    // Hold right-click to draw, release to shoot; uses one Arrow per shot.
+    52: { name: 'Bow',            isBlock: false, icon: '🏹', iconColor: '#8b5a2b', bow: true }
   };
 
   const TORCH_ID = VoxelShared.TORCH_ID;
@@ -1653,7 +1763,10 @@
 
     { name: 'TNT Block',          ingredients: [{ id: 8, count: 4 }, { id: 31, count: 2 }], output: { id: 15, count: 1 } },
     { name: 'Glass (x2)',         ingredients: [{ id: 8, count: 2 }], output: { id: 10, count: 2 } },
-    { name: 'Brick Block (x2)',   ingredients: [{ id: 2, count: 4 }], output: { id: 14, count: 2 } }
+    { name: 'Brick Block (x2)',   ingredients: [{ id: 2, count: 4 }], output: { id: 14, count: 2 } },
+
+    { name: 'Bow',                ingredients: [{ id: 30, count: 3 }, { id: 21, count: 2 }], output: { id: 52, count: 1 } },
+    { name: 'Arrows (x4)',        ingredients: [{ id: 30, count: 1 }, { id: 4, count: 1 }], output: { id: 37, count: 4 } }
   ];
 
   // ---- Furnace smelting & fuel tables -------------------------------------
@@ -1921,7 +2034,39 @@
 
   const atlasTexture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, buildTextureAtlasCanvas());
+  const ATLAS_CANVAS = buildTextureAtlasCanvas();
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ATLAS_CANVAS);
+
+  // A little 3D cube picture of a block, drawn from its real textures, for
+  // inventory slots and the recipe book. Cached as a data URL per block.
+  const blockIconCache = new Map();
+  function blockIconURL(id) {
+    if (blockIconCache.has(id)) return blockIconCache.get(id);
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    const k = 1 / TILE_SIZE;
+    // [face index, transform (x axis, y axis, origin), darkening]
+    const faces = [
+      [2, [14 * k, 7 * k, -14 * k, 7 * k, 16, 1], 0],      // top
+      [4, [14 * k, 7 * k, 0, 15 * k, 2, 8], 0.22],        // left side
+      [0, [14 * k, -7 * k, 0, 15 * k, 16, 15], 0.4]       // right side
+    ];
+    for (const [f, m, dark] of faces) {
+      const tile = getFaceTile(id, f);
+      ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+      ctx.drawImage(ATLAS_CANVAS, (tile % ATLAS_COLS) * TILE_SIZE, Math.floor(tile / ATLAS_COLS) * TILE_SIZE,
+        TILE_SIZE, TILE_SIZE, 0, 0, TILE_SIZE, TILE_SIZE);
+      if (dark) {
+        ctx.fillStyle = `rgba(0,0,0,${dark})`;
+        ctx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+      }
+    }
+    const url = c.toDataURL();
+    blockIconCache.set(id, url);
+    return url;
+  }
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -2564,6 +2709,9 @@
             }
             const isWater = bId === 9;
             const isGlass = bId === 10;
+            // Water's surface sits a little low, but only at the top of a
+            // column, so stacked water has no seams.
+            const waterDrop = isWater && y + 1 < MAX_Y && blocks[lIdx(lx + pad, y + 1, lz + pad)] !== 9 ? -0.12 : 0;
             const selfEmit = STATEFUL_EMIT[bId] ? this.getEmitAt(wx, y, wz, bId) : STATIC_EMIT[bId];
 
             for (let f = 0; f < 6; f++) {
@@ -2575,10 +2723,15 @@
               const nb = (ny0 < MIN_Y) ? 11
                        : (ny0 >= MAX_Y) ? 0
                        : blocks[lIdx(lx + pad + dir.dx, ny0, lz + pad + dir.dz)];
+              // Exactly one face is drawn where two blocks meet, or the two
+              // would sit on the same plane and flicker through each other.
+              // Water hides its own side against anything solid (the solid
+              // block's face shows through the water instead); glass hides
+              // against glass and water.
               if (!SEE_THROUGH[nb]) {
-                if (isWater && nb === 9) continue;
+                if (isWater && nb !== 10) continue;
+                if (isGlass && (nb === 10 || nb === 9)) continue;
                 if (!isWater && !isGlass && nb !== 9 && nb !== 10) continue;
-                if (isGlass && nb === 10) continue;
               }
 
               const ny = y + dir.dy;
@@ -2613,7 +2766,7 @@
               for (let q = 0; q < 6; q++) {
                 const qi = QUAD_ORDER[q];
                 const v = dir.verts[qi];
-                const yOff = (isWater && v[1] === 1) ? -0.12 : 0;
+                const yOff = v[1] === 1 ? waterDrop : 0;
                 out[n++] = wx + v[0];
                 out[n++] = y + v[1] + yOff;
                 out[n++] = wz + v[2];
@@ -2724,6 +2877,8 @@
     minedCount: 0,
     killedCount: 0,
     openFurnace: null,
+    knownRecipes: new Set(), // names of recipes this player has discovered
+    bowCharge: -1, // seconds the bow has been drawn; -1 when not drawing
     // In-progress dig: which cell is being chewed on and how far along it is.
     mining: { key: null, x: 0, y: 0, z: 0, blockId: 0, progress: 0, total: 0, soundTimer: 0 },
     visitedLandmarks: new Set(),
@@ -2865,7 +3020,8 @@
       minedCount: game.minedCount,
       killedCount: game.killedCount,
       visitedLandmarks: Array.from(game.visitedLandmarks),
-      claimedQuests: Array.from(game.claimedQuests)
+      claimedQuests: Array.from(game.claimedQuests),
+      recipes: Array.from(game.knownRecipes)
     };
   }
 
@@ -2904,6 +3060,7 @@
       killedCount: game.killedCount,
       visitedLandmarks: Array.from(game.visitedLandmarks),
       claimedQuests: Array.from(game.claimedQuests),
+      recipes: Array.from(game.knownRecipes),
       furnaces: serializeFurnaces(),
       modifications: modObj
     };
@@ -2931,6 +3088,7 @@
     game.killedCount = 0;
     game.visitedLandmarks = new Set();
     game.claimedQuests = new Set();
+    game.knownRecipes = new Set();
     player.flying = (mode === 'creative');
     player.crouching = false;
     player.sprinting = false;
@@ -2978,6 +3136,7 @@
     game.killedCount = data.killedCount || 0;
     game.visitedLandmarks = new Set(data.visitedLandmarks || []);
     game.claimedQuests = new Set(data.claimedQuests || []);
+    game.knownRecipes = new Set(data.recipes || []);
 
     world = new VoxelWorld(data.seed || 42109);
     world.applySavedModifications(data.modifications || {});
@@ -3003,6 +3162,8 @@
     } else {
       setDefaultStarterInventory();
     }
+    // Saves from before recipe discovery: unlock what they already carry, quietly.
+    checkRecipeDiscovery(true);
 
     spawnMobs();
     drops.length = 0;
@@ -3090,6 +3251,9 @@
   // The world is too big to populate everywhere, so mobs live in a ring
   // around the player and are moved back into it when left far behind.
   const { MOB_SPAWN_MIN, MOB_SPAWN_MAX, MOB_LEASH } = VoxelShared;
+  const { ARROW_ID, BOW_ID, ARROW_LIFETIME } = VoxelShared;
+  const arrows = []; // arrows in flight (and briefly stuck), drawn every frame
+  const DROP_LIFETIME = 300;
 
   function randomSpotNearPlayer(minR, maxR) {
     const a = Math.random() * Math.PI * 2;
@@ -3417,6 +3581,11 @@
       net.send({ t: 'hitMob', id: targetMob.id, dmg });
       return;
     }
+    hurtMobLocal(targetMob, dmg, player.x, player.z);
+  }
+
+  // Single-player: apply `dmg` to a mob, knocking it away from (fromX, fromZ).
+  function hurtMobLocal(targetMob, dmg, fromX, fromZ) {
     targetMob.hp -= dmg;
     targetMob.hurtTimer = 0.3;
     targetMob.vy = 4.6;
@@ -3426,8 +3595,8 @@
       targetMob.alertTimer = 0.9;
     }
 
-    const dx = targetMob.x - player.x;
-    const dz = targetMob.z - player.z;
+    const dx = targetMob.x - fromX;
+    const dz = targetMob.z - fromZ;
     const len = Math.hypot(dx, dz) || 1;
     targetMob.vx = (dx / len) * 6.8;
     targetMob.vz = (dz / len) * 6.8;
@@ -3436,9 +3605,8 @@
     if (targetMob.hp <= 0) {
       sfx.kill();
       game.killedCount++;
-      spawnDrop(targetMob.x - 0.5, targetMob.y, targetMob.z - 0.5, MOB_DROPS[targetMob.type] || 34, 1 + Math.floor(Math.random() * 2));
-      if (targetMob.type === 'skeleton' && Math.random() > 0.35) {
-        spawnDrop(targetMob.x - 0.5, targetMob.y, targetMob.z - 0.5, 37, 1);
+      for (const [id, n] of VoxelShared.rollMobDrops(targetMob.type)) {
+        spawnDrop(targetMob.x - 0.5, targetMob.y, targetMob.z - 0.5, id, n);
       }
       spawnBreakParticles(targetMob.x - 0.5, targetMob.y + 0.5, targetMob.z - 0.5, 15, 16);
       const idx = mobs.indexOf(targetMob);
@@ -3483,6 +3651,100 @@
     showToast('BOOM! TNT Detonated!');
   }
 
+  // ---- Bow -------------------------------------------------------------------
+  function hasArrows() {
+    return game.mode === 'creative' || game.inventory.some(s => s && s.id === ARROW_ID);
+  }
+
+  // Right-click with a bow starts drawing it; letting go fires.
+  function startDrawingBow() {
+    if (!hasArrows()) {
+      showToast('You need Arrows to shoot! (Craft: 1 Stick + 1 Cobblestone)');
+      return;
+    }
+    game.bowCharge = 0;
+  }
+
+  function releaseBow() {
+    if (game.bowCharge < 0) return;
+    const power = Math.min(1, game.bowCharge / 0.9);
+    game.bowCharge = -1;
+    const held = game.inventory[game.selectedSlot];
+    if (power < 0.15 || !held || held.id !== BOW_ID || !hasArrows()) return;
+    if (game.mode !== 'creative') {
+      const idx = game.inventory.findIndex(s => s && s.id === ARROW_ID);
+      game.inventory[idx].count--;
+      if (game.inventory[idx].count <= 0) game.inventory[idx] = null;
+      renderHotbar();
+    }
+    const dir = getLookDir();
+    const speed = 12 + 30 * power;
+    const eyeY = player.y + (player.crouching ? 1.32 : 1.62);
+    const a = {
+      x: player.x + dir.x * 0.6, y: eyeY - 0.1 + dir.y * 0.6, z: player.z + dir.z * 0.6,
+      vx: dir.x * speed, vy: dir.y * speed, vz: dir.z * speed
+    };
+    sfx.swing();
+    player.swinging = true;
+    player.swingAnim = 0;
+    if (net.online) {
+      net.send({ t: 'shoot', ...a, power });
+    } else {
+      arrows.push({ ...a, age: 0, local: true, fromPlayer: true, dmg: Math.round(4 + 11 * power) });
+    }
+  }
+
+  function cancelBow() {
+    game.bowCharge = -1;
+  }
+
+  // Arrows in flight. Single-player arrows hit things here; on a server the
+  // server decides hits and these are only drawn (see net handlers).
+  function updateArrows(dt) {
+    for (let i = arrows.length - 1; i >= 0; i--) {
+      const a = arrows[i];
+      a.age += dt;
+      if (a.stuck) {
+        if (a.age > 3) arrows.splice(i, 1);
+        continue;
+      }
+      if (a.age > ARROW_LIFETIME) {
+        arrows.splice(i, 1);
+        continue;
+      }
+      const hit = a.local ? (x, y, z) => {
+        for (const m of mobs) {
+          if (m === a.ownerMob) continue;
+          if (VoxelShared.insideBody(x, y, z, m.x, m.y, m.z, !!HOSTILE_TYPES[m.type])) return { mob: m };
+        }
+        if (!a.fromPlayer && !game.dead && VoxelShared.insideBody(x, y, z, player.x, player.y, player.z, true)) return { player: true };
+        return null;
+      } : null;
+      const r = VoxelShared.stepArrow(a, dt, isSolidAt, hit);
+      if (!r) continue;
+      if (r === 'block') {
+        if (a.local && a.fromPlayer) {
+          arrows.splice(i, 1);
+          spawnDrop(a.x - 0.5, a.y - 0.4, a.z - 0.5, ARROW_ID, 1); // pick it up again
+        } else {
+          a.stuck = true;
+          a.age = 0;
+        }
+      } else if (r.mob) {
+        arrows.splice(i, 1);
+        hurtMobLocal(r.mob, a.dmg, a.x - a.vx, a.z - a.vz);
+      } else if (r.player) {
+        arrows.splice(i, 1);
+        if (game.hurtCooldown <= 0) {
+          damagePlayer(a.dmg, 'skeleton');
+          const len = Math.hypot(a.vx, a.vz) || 1;
+          player.knockX = a.vx / len * 4;
+          player.knockZ = a.vz / len * 4;
+        }
+      }
+    }
+  }
+
   // Secondary Use / Place Action (RMB)
   function performSecondaryPlaceOrUse() {
     player.swinging = true;
@@ -3521,6 +3783,11 @@
           return;
         }
       }
+    }
+
+    if (held && held.id === BOW_ID) {
+      startDrawingBow();
+      return;
     }
 
     if (held && ITEMS[held.id]?.food && game.mode === 'survival' && (game.hunger < 20 || game.health < 20)) {
@@ -3703,6 +3970,18 @@
       cancelMining();
     }
 
+    game.recipeCheckTimer = (game.recipeCheckTimer || 0) - dt;
+    if (game.recipeCheckTimer <= 0) {
+      game.recipeCheckTimer = 0.5;
+      checkRecipeDiscovery(false);
+    }
+
+    if (game.bowCharge >= 0) {
+      const held = game.inventory[game.selectedSlot];
+      if (!held || held.id !== BOW_ID) cancelBow();
+      else game.bowCharge += dt;
+    }
+
     if (player.swinging) {
       player.swingAnim += dt * 16;
       if (player.swingAnim >= Math.PI) {
@@ -3872,6 +4151,7 @@
 
     // Update Mobs (on a server they move in net.tick instead)
     if (!net.online) updateMobs(dt);
+    updateArrows(dt);
     updateDrops(dt);
     updateParticlesAndChunks(dt);
   }
@@ -3911,50 +4191,34 @@
       }
 
       let moveSpd = 1.35;
+      let plan = null;
       if (m.aggro) {
         // Turn smoothly to face the player every frame.
         const want = Math.atan2(-(player.x - m.x), -(player.z - m.z));
         let diff = want - m.yaw;
         diff = Math.atan2(Math.sin(diff), Math.cos(diff));
         m.yaw += diff * Math.min(1, dt * 8);
-        moveSpd = distToPlayer < 0.9 ? 0 : HOSTILE_STATS[m.type].chaseSpeed;
-      } else if (m.aiTimer <= 0) {
+        plan = VoxelShared.hostilePlan(m, dt, distToPlayer, () => mobCanSee(m));
+        moveSpd = plan.moveSpd;
+      } else if (m.aiTimer <= 0 || m.blocked) {
         m.aiTimer = 1.4 + Math.random() * 2.2;
-        m.yaw = Math.random() * Math.PI * 2;
+        m.yaw = m.blocked ? m.yaw + Math.PI * (0.5 + Math.random()) : Math.random() * Math.PI * 2;
       }
 
       m.vx = m.vx * 0.85 + (-Math.sin(m.yaw) * moveSpd) * 0.15;
       m.vz = m.vz * 0.85 + (-Math.cos(m.yaw) * moveSpd) * 0.15;
-      m.vy -= 22.0 * dt;
       m.walkPhase += dt * 7;
+      VoxelShared.moveMob(m, dt, isSolidAt);
 
-      const nx = m.x + m.vx * dt;
-      const nz = m.z + m.vz * dt;
-      if (nx > WORLD_MIN_BOUND + 2 && nx < WORLD_MAX_BOUND - 2) {
-        if (!isSolidAt(Math.floor(nx), Math.floor(m.y + 0.5), Math.floor(m.z))) {
-          m.x = nx;
-        } else if (m.vy === 0) {
-          m.vy = 6.2; // Hop up 1-block step
-        }
-      }
-      if (nz > WORLD_MIN_BOUND + 2 && nz < WORLD_MAX_BOUND - 2) {
-        if (!isSolidAt(Math.floor(m.x), Math.floor(m.y + 0.5), Math.floor(nz))) {
-          m.z = nz;
-        } else if (m.vy === 0) {
-          m.vy = 6.2;
-        }
+      if (plan && plan.shoot) {
+        const v = VoxelShared.aimArrow(m.x, m.y + 1.5, m.z, player.x, player.y + 1.2, player.z,
+          VoxelShared.SKELETON_ARROW_SPEED, VoxelShared.SKELETON_AIM_ERROR);
+        arrows.push({ x: m.x, y: m.y + 1.5, z: m.z, ...v, age: 0, local: true, ownerMob: m, dmg: VoxelShared.SKELETON_ARROW_DAMAGE });
       }
 
-      const ny = m.y + m.vy * dt;
-      if (!isSolidAt(Math.floor(m.x), Math.floor(ny), Math.floor(m.z)) && ny > MIN_Y + 2) {
-        m.y = ny;
-      } else {
-        m.vy = 0;
-      }
-
-      // Melee: an aggroed hostile in reach strikes on its own cooldown and
+      // Melee: an aggroed zombie in reach strikes on its own cooldown and
       // knocks the player back.
-      if (m.aggro && distToPlayer < 1.45 && dyToPlayer < 1.8 && !(m.attackCd > 0) && game.hurtCooldown <= 0) {
+      if (plan && plan.melee && distToPlayer < 1.45 && dyToPlayer < 1.8 && !(m.attackCd > 0) && game.hurtCooldown <= 0) {
         const st = HOSTILE_STATS[m.type];
         m.attackCd = st.attackEvery;
         damagePlayer(st.damage, m.type);
@@ -3973,6 +4237,12 @@
     for (let i = drops.length - 1; i >= 0; i--) {
       const d = drops[i];
       d.age += dt;
+      // Items left lying around vanish after 5 minutes (the server does this
+      // for everyone online).
+      if (!net.online && d.age > DROP_LIFETIME) {
+        drops.splice(i, 1);
+        continue;
+      }
       d.vy -= 18 * dt;
       const ny = d.y + d.vy * dt;
       if (!isSolidAt(Math.floor(d.x), Math.floor(ny - 0.15), Math.floor(d.z)) && ny > MIN_Y + 2) {
@@ -4104,6 +4374,11 @@
   function respawnPlayer() {
     game.dead = false;
     net.lastHitBy = null;
+    // On a server you lost everything where you died; start again with a stick.
+    if (net.online && game.mode === 'survival' && !game.inventory.some(Boolean)) {
+      game.inventory[0] = { id: 30, count: 1 };
+      renderHotbar();
+    }
     game.health = 20;
     game.hunger = 20;
     game.hurtCooldown = 1.5; // brief grace so a mob at spawn can't chain-kill
@@ -4309,6 +4584,10 @@
     }
     switch (id) {
       case 30: return [[[0, 0, 0], [0.04, 0.4, 0.04], WOOD]];  // Stick
+      case 52: return [[[0, 0, 0], [0.05, 0.14, 0.05], dark],    // Bow: grip,
+                       [[0, 0.15, -0.035], [0.035, 0.16, 0.035], mat], [[0, -0.15, -0.035], [0.035, 0.16, 0.035], mat],
+                       [[0, 0.28, -0.09], [0.03, 0.12, 0.03], mat], [[0, -0.28, -0.09], [0.03, 0.12, 0.03], mat],
+                       [[0, 0, -0.12], [0.01, 0.62, 0.01], hexRgb('#f5f5f4')]]; // limbs and string
       case 37: return [[[0, 0, 0], [0.022, 0.42, 0.022], WOOD],  // Arrow
                        [[0, 0.22, 0], [0.05, 0.06, 0.02], hexRgb('#9ca3af')],
                        [[0, -0.19, 0], [0.06, 0.07, 0.012], hexRgb('#f3f4f6')]];
@@ -4515,7 +4794,8 @@
     );
     gl.clearColor(skyR * camSky, skyG * camSky, skyB * camSky, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const fovDeg = player.sprinting ? 78 : 72;
+    const draw = game.bowCharge >= 0 ? Math.min(1, game.bowCharge / 0.9) : 0;
+    const fovDeg = (player.sprinting ? 78 : 72) - draw * 9;
     const proj = mat4Perspective(fovDeg * Math.PI / 180, canvas.width / Math.max(1, canvas.height), 0.1, 180);
     const view = mat4View(player.x, eyeY, player.z, player.yaw, player.pitch);
 
@@ -4562,6 +4842,8 @@
     // 2. Dynamic Textured Entities (Drops, Held Block Viewmodel)
     const dynTextured = [];
     for (const d of drops) {
+      // Blink during the last 10 seconds before it vanishes.
+      if (d.age > DROP_LIFETIME - 10 && Math.floor(d.age * 6) % 2 === 0) continue;
       const bob = Math.sin(d.age * 4) * 0.08;
       const tex = ITEMS[d.itemId]?.tex ?? 3;
       const dl = world.getEntityLight(d.x, d.y, d.z);
@@ -4673,6 +4955,20 @@
       appendColoredBox(dynColored, p.x, p.y, p.z, 0.12, 0.12, 0.12, p.r, p.g, p.b, 1, 0);
     }
 
+    // Arrows: a shaft pointing along the flight path, grey head, white feathers
+    for (const a of arrows) {
+      const sp = Math.hypot(a.vx, a.vy, a.vz) || 1;
+      const B = [a.vx / sp, a.vy / sp, a.vz / sp];
+      let A = [B[2], 0, -B[0]];
+      const al = Math.hypot(A[0], A[2]) || 1;
+      A = [A[0] / al, 0, A[2] / al];
+      const C = [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]];
+      setDynLight(a.x, a.y, a.z);
+      appendOrientedBox(dynColored, [a.x, a.y, a.z], A, B, C, [0, -0.25, 0], [0.035, 0.5, 0.035], WOOD, dynSkyLight, dynBlockLight);
+      appendOrientedBox(dynColored, [a.x, a.y, a.z], A, B, C, [0, 0.02, 0], [0.07, 0.08, 0.03], [0.62, 0.64, 0.68], dynSkyLight, dynBlockLight);
+      appendOrientedBox(dynColored, [a.x, a.y, a.z], A, B, C, [0, -0.46, 0], [0.09, 0.1, 0.012], [0.95, 0.95, 0.93], dynSkyLight, dynBlockLight);
+    }
+
     // First-person held block / tool / arm viewmodel
     const heldItem = game.inventory[game.selectedSlot];
     const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
@@ -4750,6 +5046,54 @@
   // 10. INVENTORY, CRAFTING & SAVE SLOT UI RENDERERS
   // =========================================================================
   let toastTimeout = null;
+  // ---- Recipe discovery -------------------------------------------------------
+  // A recipe unlocks the first time you hold every ingredient it needs (any
+  // amount), and pops up as an achievement.
+  const achievementQueue = [];
+  let achievementBusy = false;
+
+  function itemArtHTML(id) {
+    const def = ITEMS[id];
+    if (def.isBlock && !def.swatchClass) return `<div class="block-swatch iso" style="background-image:url(${blockIconURL(id)})"></div>`;
+    if (def.isBlock) return `<div class="block-swatch ${def.swatchClass}"></div>`;
+    return `<span>${def.icon || '✦'}</span>`;
+  }
+
+  function checkRecipeDiscovery(silent) {
+    if (!game.knownRecipes) game.knownRecipes = new Set();
+    const owned = new Set();
+    for (const st of game.inventory) if (st) owned.add(st.id);
+    for (const st of game.craftSlots || []) if (st) owned.add(st.id);
+    let found = false;
+    for (const r of RECIPES) {
+      if (game.knownRecipes.has(r.name)) continue;
+      if (!r.ingredients.every(ing => owned.has(ing.id))) continue;
+      game.knownRecipes.add(r.name);
+      found = true;
+      if (!silent) achievementQueue.push(r);
+    }
+    if (found && game.invOpen) renderInventoryModal();
+    if (!achievementBusy) showNextAchievement();
+  }
+
+  function showNextAchievement() {
+    const r = achievementQueue.shift();
+    const el = document.getElementById('achievement');
+    if (!r) {
+      achievementBusy = false;
+      return;
+    }
+    achievementBusy = true;
+    el.querySelector('.ach-icon').innerHTML = itemArtHTML(r.output.id);
+    el.querySelector('.ach-name').textContent = r.name;
+    el.classList.add('show');
+    sfx.pickup && sfx.pickup();
+    setTimeout(() => {
+      el.classList.remove('show');
+      setTimeout(showNextAchievement, 450);
+    }, 3200);
+  }
+
   function showToast(msg) {
     const el = document.getElementById('toast');
     el.textContent = msg;
@@ -4806,8 +5150,8 @@
     el.title = `${def.name} (${stack.count})`;
     if (def.isBlock) {
       const sw = document.createElement('div');
-      sw.className = 'block-swatch' + (def.swatchClass ? ' ' + def.swatchClass : '');
-      if (!def.swatchClass) sw.style.backgroundColor = def.swatch;
+      sw.className = 'block-swatch' + (def.swatchClass ? ' ' + def.swatchClass : ' iso');
+      if (!def.swatchClass) sw.style.backgroundImage = `url(${blockIconURL(stack.id)})`;
       el.appendChild(sw);
     } else {
       const ic = document.createElement('span');
@@ -5022,11 +5366,22 @@
     // Recipe Book
     const rl = document.getElementById('recipe-list');
     rl.innerHTML = '';
+    const allKnown = game.mode === 'creative';
+    const have = new Map();
+    for (const st of game.inventory) if (st) have.set(st.id, (have.get(st.id) || 0) + st.count);
+    for (const st of game.craftSlots) if (st) have.set(st.id, (have.get(st.id) || 0) + st.count);
+    let shown = 0;
     for (const r of RECIPES) {
+      if (!allKnown && !game.knownRecipes.has(r.name)) continue;
+      shown++;
       const row = document.createElement('div');
-      row.className = 'recipe-row';
-      const ingText = r.ingredients.map(i => `${i.count}x ${ITEMS[i.id].name}`).join(' + ');
-      row.innerHTML = `<span><strong>${r.name}</strong><br><small>${ingText}</small></span><span>Fill ➔</span>`;
+      const canMake = allKnown || r.ingredients.every(i => (have.get(i.id) || 0) >= i.count);
+      row.className = 'recipe-row' + (canMake ? '' : ' missing');
+      row.title = r.ingredients.map(i => `${i.count}x ${ITEMS[i.id].name}`).join(' + ') + ` → ${r.output.count}x ${ITEMS[r.output.id].name}`;
+      const cell = (id, n, extra = '') => `<span class="r-item${extra}">${itemArtHTML(id)}${n > 1 ? `<b>${n}</b>` : ''}</span>`;
+      const art = r.ingredients.map(i => cell(i.id, i.count)).join('<span class="r-sym">+</span>')
+        + '<span class="r-sym">➜</span>' + cell(r.output.id, r.output.count, ' r-out');
+      row.innerHTML = `<span class="recipe-art">${art}</span><span class="recipe-name">${r.name}</span>`;
       row.addEventListener('click', () => {
         // Return existing craft items first
         returnCraftItemsToBackpack();
@@ -5066,6 +5421,17 @@
       });
       rl.appendChild(row);
     }
+    const left = RECIPES.length - shown;
+    document.getElementById('recipe-count').textContent = allKnown ? '' : `(${shown}/${RECIPES.length})`;
+    if (left > 0) {
+      const note = document.createElement('div');
+      note.className = 'recipe-locked';
+      note.textContent = shown === 0
+        ? '🔒 No recipes yet. Pick up materials (start by chopping a tree) to discover recipes!'
+        : `🔒 ${left} more recipe${left > 1 ? 's' : ''} to discover. Collect new materials!`;
+      rl.appendChild(note);
+    }
+
 
     // Backpack (slots 9..35)
     const bp = document.getElementById('backpack-grid');
@@ -5635,6 +6001,7 @@
 
   function openPauseMenu() {
     game.paused = true;
+    cancelBow();
     lmbHeld = false;
     keyMinePulse = 0;
     cancelMining();
@@ -5714,6 +6081,7 @@
   });
 
   window.addEventListener('mouseup', (e) => {
+    if (e.button === 2) releaseBow();
     if (e.button === 0) {
       lmbHeld = false;
       isDraggingLook = false;
@@ -5837,6 +6205,7 @@
 
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
+    if (e.code === 'KeyF') releaseBow();
     if (e.code === 'Enter') keyMinePulse = 0;
   });
 

@@ -12,11 +12,11 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 4;
+const PROTOCOL = 5;
 
 const { DAY_LENGTH_SECONDS } = require('../public/shared/voxel-shared.js');
 const SIM_HZ = 20;
-const AUTOSAVE_SECONDS = 30;
+const AUTOSAVE_SECONDS = 10;
 const SHIRT_COLORS = 8; // must match PLAYER_SHIRTS in the client
 const TIME_SYNC_SECONDS = 5;
 
@@ -309,6 +309,10 @@ const handlers = {
     sim.addDrop({ x: msg.x, y: msg.y, z: msg.z, vy: Number(msg.vy) || 0, age: Number(msg.age) || 0, itemId: msg.itemId, count: msg.count });
   },
 
+  shoot(ws, msg) {
+    if ([msg.x, msg.y, msg.z, msg.vx, msg.vy, msg.vz].every(Number.isFinite)) sim.onShoot(playerOf(ws), msg);
+  },
+
   take(ws, msg) {
     if (Number.isInteger(msg.id)) sim.onTake(playerOf(ws), msg.id);
   },
@@ -455,6 +459,13 @@ setInterval(() => {
 }, 250);
 
 setInterval(saveWorld, AUTOSAVE_SECONDS * 1000);
+
+// A bug in the server shouldn't cost anyone their world: log it, save, and
+// keep going.
+process.on('uncaughtException', (e) => {
+  log(`!! Unexpected error: ${e.stack || e}`);
+  try { saveWorld(); } catch (e2) {}
+});
 
 // ---------------------------------------------------------------------------
 // Shutdown: save before exiting, whether by Ctrl+C or closing the window.

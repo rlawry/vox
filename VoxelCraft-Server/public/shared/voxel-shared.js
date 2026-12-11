@@ -100,8 +100,133 @@
     zombie:   { chaseSpeed: 3.3, damage: 3, attackEvery: 1.1 },
     skeleton: { chaseSpeed: 3.7, damage: 2, attackEvery: 0.8 }
   };
-  // What each mob drops when killed: item id (1-2 of them).
-  const MOB_DROPS = { pig: 34, cow: 38, sheep: 21, wolf: 36, fox: 39, zombie: 31, skeleton: 36 };
+  // What each mob drops when killed: item id (1-2 of them; skeletons 1-3 arrows).
+  const MOB_DROPS = { pig: 34, cow: 38, sheep: 21, wolf: 36, fox: 39, zombie: 31, skeleton: 37 };
+  const ARROW_ID = 37;
+  const BOW_ID = 52;
+  const BONE_ID = 36;
+
+  // [[itemId, count], ...] for a mob that was just killed.
+  function rollMobDrops(type) {
+    const out = [];
+    if (type === 'skeleton') {
+      out.push([ARROW_ID, 1 + Math.floor(Math.random() * 3)]);
+      if (Math.random() < 0.5) out.push([BONE_ID, 1]);
+    } else {
+      out.push([MOB_DROPS[type] || 34, 1 + Math.floor(Math.random() * 2)]);
+    }
+    return out;
+  }
+
+  // ---- Mob movement -------------------------------------------------------
+  const MOB_GRAVITY = 22;
+  const MOB_JUMP = 7.6; // clears a full block (peak ~1.3)
+
+  // One physics step for a mob whose wanted velocity is already in vx/vz.
+  // Walks into open cells, hops up single-block steps, falls with gravity.
+  // Sets m.onGround, and m.blocked when a wall too high to hop is in the way.
+  function moveMob(m, dt, isSolid) {
+    m.vy -= MOB_GRAVITY * dt;
+    m.blocked = false;
+    const feetY = Math.floor(m.y + 0.05);
+    const open = (x, z, y) => !isSolid(x, y, z) && !isSolid(x, y + 1, z);
+    const tryAxis = (nx, nz) => {
+      if (nx <= WORLD_MIN_BOUND + 2 || nx >= WORLD_MAX_BOUND - 2 || nz <= WORLD_MIN_BOUND + 2 || nz >= WORLD_MAX_BOUND - 2) {
+        m.blocked = true;
+        return false;
+      }
+      const bx = Math.floor(nx), bz = Math.floor(nz);
+      if (!isSolid(bx, feetY, bz)) return true;
+      // A single block in the way: jump if there's room above it.
+      if (m.onGround && open(bx, bz, feetY + 1)) m.vy = MOB_JUMP;
+      else if (m.onGround) m.blocked = true;
+      return false;
+    };
+    const nx = m.x + m.vx * dt;
+    if (tryAxis(nx, m.z)) m.x = nx;
+    const nz = m.z + m.vz * dt;
+    if (tryAxis(m.x, nz)) m.z = nz;
+
+    const ny = m.y + m.vy * dt;
+    if (!isSolid(Math.floor(m.x), Math.floor(ny), Math.floor(m.z)) && ny > MIN_Y + 2) {
+      m.y = ny;
+      m.onGround = false;
+    } else {
+      if (m.vy < 0) {
+        m.onGround = true;
+        m.y = Math.floor(ny) + 1; // rest exactly on top of the block
+      }
+      m.vy = 0;
+    }
+  }
+
+  // ---- Arrows ---------------------------------------------------------------
+  const ARROW_GRAVITY = 20;
+  const ARROW_LIFETIME = 8;
+  const SKELETON_ARROW_SPEED = 24;
+  const SKELETON_ARROW_DAMAGE = 3;   // against a 20-health player
+  const SKELETON_AIM_ERROR = 0.07;   // radians of random wobble, so some miss
+  const SKELETON_RANGE = 18;
+  const SKELETON_KEEP_AWAY = 7;      // backs off if you get closer than this
+
+  // Velocity to hit (tx, ty, tz) from (x, y, z) at `speed`, allowing for the
+  // drop over the flight time, plus a random aim error of up to `wobble` rad.
+  function aimArrow(x, y, z, tx, ty, tz, speed, wobble) {
+    const dx = tx - x, dz = tz - z;
+    const flat = Math.hypot(dx, dz) || 0.001;
+    const t = flat / speed;
+    let yaw = Math.atan2(dx, dz) + (Math.random() * 2 - 1) * wobble;
+    let pitch = Math.atan2(ty - y + 0.5 * ARROW_GRAVITY * t * t, flat) + (Math.random() * 2 - 1) * wobble;
+    return {
+      vx: Math.sin(yaw) * Math.cos(pitch) * speed,
+      vy: Math.sin(pitch) * speed,
+      vz: Math.cos(yaw) * Math.cos(pitch) * speed
+    };
+  }
+
+  // Advance an arrow; calls hit(x, y, z) after each small sub-step so fast
+  // arrows can't skip through a mob. Returns 'block' if it stuck into the
+  // world, whatever hit() returned if that was truthy, or null.
+  function stepArrow(a, dt, isSolid, hit) {
+    const speed = Math.hypot(a.vx, a.vy, a.vz);
+    const n = Math.max(1, Math.ceil(speed * dt / 0.25));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      a.vy -= ARROW_GRAVITY * h;
+      const nx = a.x + a.vx * h, ny = a.y + a.vy * h, nz = a.z + a.vz * h;
+      if (isSolid(Math.floor(nx), Math.floor(ny), Math.floor(nz)) || ny < MIN_Y + 2) return 'block';
+      a.x = nx; a.y = ny; a.z = nz;
+      if (hit) {
+        const r = hit(a.x, a.y, a.z);
+        if (r) return r;
+      }
+    }
+    return null;
+  }
+
+  // Is point (x, y, z) inside the body of an entity standing at (ex, ey, ez)?
+  function insideBody(x, y, z, ex, ey, ez, tall) {
+    const hw = tall ? 0.42 : 0.55;
+    return Math.abs(x - ex) < hw && Math.abs(z - ez) < hw && y > ey - 0.05 && y < ey + (tall ? 1.95 : 1.15);
+  }
+
+  // How a hostile with a target moves this step and whether it attacks:
+  // zombies close in for melee; skeletons hang back and shoot.
+  function hostilePlan(m, dt, dist, canSeeTarget) {
+    if (m.type === 'skeleton') {
+      if (m.shootCd > 0) m.shootCd -= dt;
+      let moveSpd = 0;
+      if (dist > SKELETON_RANGE - 4) moveSpd = HOSTILE_STATS.skeleton.chaseSpeed;
+      else if (dist < SKELETON_KEEP_AWAY) moveSpd = -1.6;
+      let shoot = false;
+      if (dist < SKELETON_RANGE && !(m.shootCd > 0) && canSeeTarget()) {
+        shoot = true;
+        m.shootCd = 1.7 + Math.random() * 0.9;
+      }
+      return { moveSpd, shoot, melee: false };
+    }
+    return { moveSpd: dist < 0.9 ? 0 : HOSTILE_STATS[m.type].chaseSpeed, shoot: false, melee: true };
+  }
 
   function isNightTime(timeOfDay) {
     return timeOfDay > 0.54 && timeOfDay < 0.96;
@@ -410,6 +535,9 @@
     MOUNTAIN, STONE_LINE, SNOW_LINE, RIVER, WORLD_MIN_BOUND, WORLD_MAX_BOUND,
     TORCH_ID, WATER_ID, FURNACE_ID, DAY_LENGTH_SECONDS,
     SMELT_RECIPES, FUEL_VALUES, SMELT_SECONDS, furnaceCanOutput, tickFurnace,
+    ARROW_ID, BOW_ID, rollMobDrops, moveMob, MOB_JUMP,
+    ARROW_GRAVITY, ARROW_LIFETIME, SKELETON_ARROW_SPEED, SKELETON_ARROW_DAMAGE, SKELETON_AIM_ERROR,
+    aimArrow, stepArrow, insideBody, hostilePlan,
     PASSIVE_TYPES, HOSTILE_TYPES, MOB_TYPES, MOB_SPAWN_MIN, MOB_SPAWN_MAX, MOB_LEASH,
     NIGHT_HOSTILE_CAP, HOSTILE_SPAWN_INTERVAL, HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX,
     DAWN_POOF_SPREAD, AGGRO_RADIUS, AGGRO_RADIUS_SNEAK, AGGRO_LOSE, HOSTILE_STATS, MOB_DROPS,

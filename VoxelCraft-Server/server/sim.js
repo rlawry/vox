@@ -10,8 +10,10 @@ const {
   TORCH_ID, WATER_ID, FURNACE_ID,
   PASSIVE_TYPES, HOSTILE_TYPES, MOB_TYPES, MOB_SPAWN_MIN, MOB_SPAWN_MAX, MOB_LEASH,
   NIGHT_HOSTILE_CAP, HOSTILE_SPAWN_INTERVAL, HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX, DAWN_POOF_SPREAD,
-  AGGRO_RADIUS, AGGRO_RADIUS_SNEAK, AGGRO_LOSE, HOSTILE_STATS, MOB_DROPS
+  AGGRO_RADIUS, AGGRO_RADIUS_SNEAK, AGGRO_LOSE, HOSTILE_STATS,
+  ARROW_ID, ARROW_LIFETIME, SKELETON_ARROW_SPEED, SKELETON_ARROW_DAMAGE, SKELETON_AIM_ERROR
 } = V;
+const PVP_DAMAGE_SCALE = 0.28; // must match the client
 
 const PASSIVE_PER_PLAYER = 30;   // animals kept within MOB_SPAWN_MAX of each player
 const SNAPSHOT_RANGE = 150;      // mobs sent to a player within this many blocks
@@ -96,6 +98,7 @@ class Sim {
     this.world = new ServerWorld(state.seed, state.modifications);
     this.mobs = new Map();
     this.drops = new Map();
+    this.arrows = new Map();
     this.nextId = 1;
     this.snapshotTimer = 0;
     this.populationTimer = 0;
@@ -139,8 +142,8 @@ class Sim {
       vx: 0, vy: 0, vz: 0,
       yaw: rand() * Math.PI * 2,
       hp: HOSTILE_TYPES[type] ? 20 : 12,
-      hurtTimer: 0, aiTimer: rand() * 2, alertTimer: 0, attackCd: 0,
-      aggro: false, target: null
+      hurtTimer: 0, aiTimer: rand() * 2, alertTimer: 0, attackCd: 0, shootCd: 1 + rand(),
+      aggro: false, target: null, onGround: false
     };
     this.mobs.set(m.id, m);
     return m;
@@ -261,38 +264,32 @@ class Sim {
 
     const dist = target ? Math.hypot(target.s.x - m.x, target.s.z - m.z) : Infinity;
     let moveSpd = 1.35;
+    let plan = null;
     if (target) {
       const want = Math.atan2(-(target.s.x - m.x), -(target.s.z - m.z));
       const diff = Math.atan2(Math.sin(want - m.yaw), Math.cos(want - m.yaw));
       m.yaw += diff * Math.min(1, dt * 8);
-      moveSpd = dist < 0.9 ? 0 : HOSTILE_STATS[m.type].chaseSpeed;
-    } else if (m.aiTimer <= 0) {
+      plan = V.hostilePlan(m, dt, dist, () => this.mobCanSee(m, target));
+      moveSpd = plan.moveSpd;
+    } else if (m.aiTimer <= 0 || m.blocked) {
+      // Wander somewhere new now and then, or straight away when a wall too
+      // high to hop is in the way.
       m.aiTimer = 1.4 + rand() * 2.2;
-      m.yaw = rand() * Math.PI * 2;
+      m.yaw = m.blocked ? m.yaw + Math.PI * (0.5 + rand()) : rand() * Math.PI * 2;
     }
 
     m.vx = m.vx * 0.85 + (-Math.sin(m.yaw) * moveSpd) * 0.15;
     m.vz = m.vz * 0.85 + (-Math.cos(m.yaw) * moveSpd) * 0.15;
-    m.vy -= 22.0 * dt;
+    V.moveMob(m, dt, (x, y, z) => this.world.isSolidAt(x, y, z));
 
-    const w = this.world;
-    const nx = m.x + m.vx * dt;
-    const nz = m.z + m.vz * dt;
-    if (nx > WORLD_MIN_BOUND + 2 && nx < WORLD_MAX_BOUND - 2) {
-      if (!w.isSolidAt(Math.floor(nx), Math.floor(m.y + 0.5), Math.floor(m.z))) m.x = nx;
-      else if (m.vy === 0) m.vy = 6.2; // hop up a 1-block step
+    if (plan && plan.shoot) {
+      const v = V.aimArrow(m.x, m.y + 1.5, m.z, target.s.x, target.s.y + 1.2, target.s.z, SKELETON_ARROW_SPEED, SKELETON_AIM_ERROR);
+      this.addArrow({ x: m.x, y: m.y + 1.5, z: m.z, ...v, dmg: SKELETON_ARROW_DAMAGE, ownerMob: m.id, owner: null });
     }
-    if (nz > WORLD_MIN_BOUND + 2 && nz < WORLD_MAX_BOUND - 2) {
-      if (!w.isSolidAt(Math.floor(m.x), Math.floor(m.y + 0.5), Math.floor(nz))) m.z = nz;
-      else if (m.vy === 0) m.vy = 6.2;
-    }
-    const ny = m.y + m.vy * dt;
-    if (!w.isSolidAt(Math.floor(m.x), Math.floor(ny), Math.floor(m.z)) && ny > MIN_Y + 2) m.y = ny;
-    else m.vy = 0;
 
     // Melee: strike the target on the mob's own cooldown. The player's
     // browser applies the damage and knockback (and its own hurt cooldown).
-    if (target && dist < 1.45 && Math.abs(target.s.y - m.y) < 1.8 && !(m.attackCd > 0)) {
+    if (plan && plan.melee && dist < 1.45 && Math.abs(target.s.y - m.y) < 1.8 && !(m.attackCd > 0)) {
       const st = HOSTILE_STATS[m.type];
       m.attackCd = st.attackEvery;
       const len = dist || 1;
@@ -309,16 +306,15 @@ class Sim {
   }
 
   killMob(m, byName) {
-    const n = 1 + Math.floor(rand() * 2);
-    this.spawnDrop(m.x - 0.5, m.y, m.z - 0.5, MOB_DROPS[m.type] || 34, n);
-    if (m.type === 'skeleton' && rand() > 0.35) this.spawnDrop(m.x - 0.5, m.y, m.z - 0.5, 37, 1);
+    for (const [id, n] of V.rollMobDrops(m.type)) this.spawnDrop(m.x - 0.5, m.y, m.z - 0.5, id, n);
     this.removeMob(m, 'killed', byName);
   }
 
   // A player hit a mob with `dmg`.
-  onHitMob(p, id, dmg) {
+  onHitMob(p, id, dmg, from) {
     const m = this.mobs.get(id);
     if (!m || !p.s) return;
+    from = from || p.s;
     m.hp -= Math.max(0, Math.min(100, dmg | 0));
     m.hurtTimer = 0.3;
     m.vy = 4.6;
@@ -327,7 +323,7 @@ class Sim {
       m.aggro = true;
       m.target = p.name;
     }
-    const dx = m.x - p.s.x, dz = m.z - p.s.z;
+    const dx = m.x - from.x, dz = m.z - from.z;
     const len = Math.hypot(dx, dz) || 1;
     m.vx = (dx / len) * 6.8;
     m.vz = (dz / len) * 6.8;
@@ -388,6 +384,80 @@ class Sim {
     }
   }
 
+  // ---- arrows ---------------------------------------------------------------
+  // a: { x, y, z, vx, vy, vz, dmg, owner (player name) or ownerMob (mob id) }
+  addArrow(a) {
+    const arrow = { id: this.nextId++, age: 0, ...a };
+    this.arrows.set(arrow.id, arrow);
+    this.net.broadcast({ t: 'arrow', id: arrow.id, x: r2(arrow.x), y: r2(arrow.y), z: r2(arrow.z), vx: r2(arrow.vx), vy: r2(arrow.vy), vz: r2(arrow.vz) });
+  }
+
+  // A player let an arrow fly (their browser already used up the arrow).
+  onShoot(p, msg) {
+    if (!p.s) return;
+    const power = Math.max(0, Math.min(1, Number(msg.power) || 0));
+    const speed = Math.hypot(msg.vx, msg.vy, msg.vz) || 1;
+    const cap = 45 / speed; // no faster than a full draw
+    this.addArrow({
+      x: msg.x, y: msg.y, z: msg.z,
+      vx: msg.vx * Math.min(1, cap), vy: msg.vy * Math.min(1, cap), vz: msg.vz * Math.min(1, cap),
+      dmg: Math.round(4 + 11 * power), owner: p.name, ownerMob: null
+    });
+  }
+
+  endArrow(a, how) {
+    this.arrows.delete(a.id);
+    this.net.broadcast({ t: 'arrowEnd', id: a.id, how, x: r2(a.x), y: r2(a.y), z: r2(a.z) });
+  }
+
+  updateArrows(dt, players) {
+    for (const a of Array.from(this.arrows.values())) {
+      a.age += dt;
+      if (a.age > ARROW_LIFETIME) {
+        this.endArrow(a, 'gone');
+        continue;
+      }
+      const shooter = a.owner ? players.find(p => p.name === a.owner) : null;
+      const result = V.stepArrow(a, dt, (x, y, z) => this.world.isSolidAt(x, y, z), (x, y, z) => {
+        for (const m of this.mobs.values()) {
+          if (m.id === a.ownerMob) continue;
+          if (V.insideBody(x, y, z, m.x, m.y, m.z, !!HOSTILE_TYPES[m.type])) return { mob: m };
+        }
+        for (const p of players) {
+          if (p.name === a.owner || p.s.d || p.s.m) continue;
+          if (V.insideBody(x, y, z, p.s.x, p.s.y, p.s.z, true)) return { player: p };
+        }
+        return null;
+      });
+      if (!result) continue;
+
+      if (result === 'block') {
+        // A player's arrow that misses can be picked up again.
+        if (a.owner) this.addDrop({ x: a.x, y: a.y, z: a.z, vy: 0, age: 0, itemId: ARROW_ID, count: 1 });
+        this.endArrow(a, a.owner ? 'gone' : 'stuck');
+      } else if (result.mob) {
+        if (shooter) this.onHitMob(shooter, result.mob.id, a.dmg, { x: a.x - a.vx, z: a.z - a.vz });
+        else {
+          const m = result.mob;
+          m.hp -= a.dmg;
+          m.hurtTimer = 0.3;
+          if (m.hp <= 0) this.killMob(m, null);
+        }
+        this.endArrow(a, 'hit');
+      } else if (result.player) {
+        const p = result.player;
+        const len = Math.hypot(a.vx, a.vz) || 1;
+        const amount = a.owner ? Math.max(1, Math.round(a.dmg * PVP_DAMAGE_SCALE)) : a.dmg;
+        const skeleton = a.ownerMob ? 'skeleton' : 'arrow';
+        this.net.send(p.ws, {
+          t: 'hurt', amount, cause: skeleton, by: a.owner || undefined,
+          kx: r2(a.vx / len * 0.6), kz: r2(a.vz / len * 0.6)
+        });
+        this.endArrow(a, 'hit');
+      }
+    }
+  }
+
   // ---- furnaces -----------------------------------------------------------
   // A player changed what's in a furnace (only slot contents; the server
   // keeps the fire and cooking progress).
@@ -433,6 +503,7 @@ class Sim {
       this.populationTimer = 0.25;
     }
     for (const m of Array.from(this.mobs.values())) this.updateMob(m, dt, players);
+    this.updateArrows(dt, players);
     this.updateDrops(dt);
     this.updateFurnaces(dt);
 
