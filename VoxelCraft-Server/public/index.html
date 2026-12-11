@@ -932,6 +932,26 @@
   </div>
 </div>
 
+<!-- CHEST MODAL -->
+<div id="chest-modal" class="modal-backdrop hidden">
+  <div class="mc-panel" style="max-width:520px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <strong style="font-size:16px;">CHEST (Press E or Esc to Close)</strong>
+      <button class="mc-btn mc-btn-red" id="btn-close-chest" style="padding:4px 10px;">&#10005; Close</button>
+    </div>
+    <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">Chest</div>
+    <div class="inv-grid" id="chest-grid" style="margin-bottom:6px;"></div>
+    <div class="furnace-note" style="margin-bottom:10px;">
+      Click a stack to move it between the chest and your inventory, or drag it
+      (right-drag moves half). Breaking the chest spills what is inside.
+    </div>
+    <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">Backpack</div>
+    <div class="inv-grid" id="chest-backpack" style="margin-bottom:10px;"></div>
+    <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">Hotbar</div>
+    <div class="inv-grid" id="chest-hotbar"></div>
+  </div>
+</div>
+
 <script src="shared/voxel-shared.js"></script>
 <script>
 (() => {
@@ -963,6 +983,7 @@
     remotes: new Map(), // name -> other player's shown and target state
     colors: new Map(),  // name -> shirt colour index handed out by the server
     mobById: new Map(), // server mob id -> the entry in `mobs` shown for it
+    chestSnap: new Map(),   // chest key -> contents last agreed with the server
     furnSnap: new Map(),    // furnace key -> slot contents last agreed with the server
     furnLocalAt: new Map(), // furnace key -> when we last changed it ourselves
     lastHitBy: null,        // { name, at } of the last player to hit us
@@ -1344,6 +1365,30 @@
       this.send({ t: 'furnaceSet', key, input: f.input, fuel: f.fuel, output: f.output });
     },
 
+    // ---- chests: we send the whole chest whenever we change it ----
+    checkOpenChest() {
+      const key = game.openChest;
+      const slots = key && world.chests.get(key);
+      if (!slots) return;
+      const snap = JSON.stringify(slots);
+      if (this.chestSnap.get(key) === snap) return;
+      this.chestSnap.set(key, snap);
+      this.flush(); // the server must know the chest block is there first
+      this.send({ t: 'chestSet', key, slots });
+    },
+
+    applyChest(key, slots) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (world.getBlock(x, y, z) !== CHEST_ID) return;
+      const clean = Array.from({ length: CHEST_SLOTS }, (_, i) => slots[i] || null);
+      world.chests.set(key, clean);
+      this.chestSnap.set(key, JSON.stringify(clean));
+      if (game.openChest === key) {
+        endInvDrag();
+        renderChestModal();
+      }
+    },
+
     applyFurnace(key, data) {
       // Our own change may not have reached the server yet; don't let an
       // older update undo it.
@@ -1414,9 +1459,10 @@
       game.dead = false;
       game.invOpen = false;
       game.openFurnace = null;
+      game.openChest = null;
       cancelMining();
       exitLockSafe();
-      for (const id of ['death-screen', 'pause-modal', 'inv-modal', 'furnace-modal']) {
+      for (const id of ['death-screen', 'pause-modal', 'inv-modal', 'furnace-modal', 'chest-modal']) {
         document.getElementById(id).classList.add('hidden');
       }
       document.getElementById('start-modal').classList.remove('hidden');
@@ -1441,12 +1487,14 @@
           seed: msg.seed,
           modifications: msg.modifications,
           furnaces: msg.furnaces,
+          chests: msg.chests,
           timeOfDay: msg.timeOfDay,
           dayCount: msg.dayCount
         });
         game.activeSlot = 0;
         this.furnSnap.clear();
         this.furnLocalAt.clear();
+        this.chestSnap.clear();
         data.mode = 'survival'; // the server is always survival
         loadGameFromData(data);
         for (const d of msg.drops || []) drops.push(d);
@@ -1626,6 +1674,11 @@
       furn(msg) {
         if (!this.inWorld) return;
         for (const [key, data] of Object.entries(msg.list)) this.applyFurnace(key, data);
+      },
+
+      chest(msg) {
+        if (!this.inWorld || typeof msg.key !== 'string' || !Array.isArray(msg.slots)) return;
+        this.applyChest(msg.key, msg.slots);
       }
     }
   };
@@ -1733,7 +1786,7 @@
     18: { name: 'Gold Ore',       isBlock: true,  tex: 20, drop: 18, swatch: '#d9c243', hardness: 12.0, toolClass: 'pickaxe' },
     19: { name: 'Diamond Ore',    isBlock: true,  tex: 21, drop: 32, swatch: '#45d4de', hardness: 15.0, toolClass: 'pickaxe' },
     20: { name: 'Snow Block',     isBlock: true,  tex: 22, drop: 20, swatch: '#f2f7fa', hardness: 0.5,  toolClass: 'shovel' },
-    21: { name: 'White Wool',     isBlock: true,  tex: 23, drop: 21, swatch: '#ededed', hardness: 1.2 },
+    21: { name: 'White Wool',     isBlock: true,  tex: 23, drop: 21, swatch: '#e6e1d6', hardness: 1.2 },
     22: { name: 'Deepslate',      isBlock: true,  tex: 24, drop: 22, swatch: '#3d3f47', hardness: 9.0,  toolClass: 'pickaxe' },
     23: { name: 'World Barrier',  isBlock: true,  tex: 25, drop: 0,  swatch: '#4c1d95', unbreakable: true },
     24: { name: 'Glow Lantern',   isBlock: true,  tex: 26, drop: 24, swatch: '#fbbf24', lightLevel: 28, hardness: 0.6 },
@@ -1743,6 +1796,10 @@
     27: { name: 'Gravel',         isBlock: true,  tex: 30, drop: 27, swatch: '#8a817c', hardness: 1.0,  toolClass: 'shovel' },
     28: { name: 'Cactus',         isBlock: true,  tex: 31, drop: 28, swatch: '#3f8f3a', hardness: 0.6 },
     29: { name: 'Clay',           isBlock: true,  tex: 33, drop: 29, swatch: '#a3a8b8', hardness: 0.9,  toolClass: 'shovel' },
+    // Right-click to open: 27 slots of storage that stay put in the world.
+    71: { name: 'Chest',          isBlock: true,  tex: 37, drop: 71, swatch: '#a0652a', hardness: 2.5,  toolClass: 'axe' },
+    72: { name: 'Birch Log',      isBlock: true,  tex: 38, drop: 72, swatch: '#e8e4d8', hardness: 3.4,  toolClass: 'axe' },
+    73: { name: 'Birch Leaves',   isBlock: true,  tex: 40, drop: 73, swatch: '#79a843', hardness: 0.35 },
     // Sleep in it at night and you come back to it when you die.
     70: { name: 'Bed',            isBlock: true,  tex: 34, drop: 70, swatch: '#b91c1c', hardness: 0.8,  toolClass: 'axe' },
     25: { name: 'Glow Torch',     isBlock: true,  tex: 28, drop: 25, swatch: '#fcd34d', lightLevel: 24, hardness: 0.05,
@@ -1788,6 +1845,8 @@
   const IS_WATER = VoxelShared.IS_WATER;
   const BUCKET_ID = 53, WATER_BUCKET_ID = 54;
   const BED_ID = 70;
+  const CHEST_ID = VoxelShared.CHEST_ID, CHEST_SLOTS = VoxelShared.CHEST_SLOTS;
+  const BIRCH_LOG_ID = VoxelShared.BIRCH_LOG_ID, BIRCH_LEAVES_ID = VoxelShared.BIRCH_LEAVES_ID;
 
   const TORCH_ID = VoxelShared.TORCH_ID;
 
@@ -1795,9 +1854,11 @@
   // signature: pickaxe = 3 material + 2 sticks, axe = 3 + 1, sword = 2 + 1.
   const RECIPES = [
     { name: 'Oak Planks (x4)',    ingredients: [{ id: 5, count: 1 }], output: { id: 6, count: 4 } },
+    { name: 'Planks from Birch (x4)', ingredients: [{ id: 72, count: 1 }], output: { id: 6, count: 4 } },
     { name: 'Sticks (x4)',        ingredients: [{ id: 6, count: 2 }], output: { id: 30, count: 4 } },
     { name: 'Crafting Table',     ingredients: [{ id: 6, count: 4 }], output: { id: 12, count: 1 } },
     { name: 'Furnace',            ingredients: [{ id: 4, count: 8 }], output: { id: 13, count: 1 } },
+    { name: 'Chest',              ingredients: [{ id: 6, count: 8 }], output: { id: 71, count: 1 } },
     { name: 'Glow Lantern (x4)',  ingredients: [{ id: 31, count: 1 }, { id: 30, count: 1 }], output: { id: 24, count: 4 } },
     { name: 'Glow Torch (x4)',    ingredients: [{ id: 24, count: 1 }, { id: 30, count: 1 }], output: { id: 25, count: 4 } },
 
@@ -1925,25 +1986,46 @@
     ctx.fillRect(11 * 16 + 3, 3, 3, 1);
     // 12: Bedrock
     fillNoise(12, '#2b2b2b', 28, '#111111', 0.4);
-    // 13: Crafting Table Top
-    fillNoise(13, '#9e6b3b', 12);
-    ctx.fillStyle = '#472d16';
-    for (let i = 4; i <= 12; i += 4) {
-      ctx.fillRect(13 * 16 + i, 2, 1, 12);
-      ctx.fillRect(13 * 16 + 2, i, 12, 1);
+    // Pixel helpers for hand-drawn details on top of the noise.
+    const tileXY = (i) => [(i % ATLAS_COLS) * TILE_SIZE, Math.floor(i / ATLAS_COLS) * TILE_SIZE];
+    const rect = (i, x, y, w, h, col) => {
+      const [tx, ty] = tileXY(i);
+      ctx.fillStyle = col;
+      ctx.fillRect(tx + x, ty + y, w, h);
+    };
+    const frame = (i, col) => {
+      rect(i, 0, 0, 16, 1, col); rect(i, 0, 15, 16, 1, col);
+      rect(i, 0, 0, 1, 16, col); rect(i, 15, 0, 1, 16, col);
+    };
+    // 13: Crafting Table Top: a 3x3 work grid inside a dark wooden rim
+    fillNoise(13, '#a8743f', 10);
+    frame(13, '#5a3a1c');
+    rect(13, 3, 3, 10, 10, '#c99c64');
+    for (const v of [3, 6, 9, 12]) {
+      rect(13, v, 3, 1, 10, '#5a3a1c');
+      rect(13, 3, v, 10, 1, '#5a3a1c');
     }
-    // 14: Crafting Table Side
-    fillNoise(14, '#8f5e32', 14);
-    ctx.fillStyle = '#3b2410';
-    ctx.fillRect(14 * 16 + 3, 4, 4, 8);
-    ctx.fillRect(14 * 16 + 9, 4, 4, 8);
-    // 15: Furnace
-    fillNoise(15, '#6e6e6e', 18);
-    ctx.fillStyle = '#1f1f1f';
-    ctx.fillRect(15 * 16 + 4, 8, 8, 6);
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(15 * 16 + 5, 11, 6, 2);
-    // 16: Brick
+    // 14: Crafting Table Side (east/west): saw and hammer hung on planks
+    fillNoise(14, '#8f5e32', 12);
+    for (const y of [6, 11]) rect(14, 0, y, 16, 1, '#6e4524');
+    rect(14, 0, 0, 16, 3, '#5a3a1c');
+    rect(14, 2, 4, 4, 2, '#4a2e14');            // saw handle
+    rect(14, 3, 6, 2, 8, '#c4c8ce');            // saw blade
+    for (const y of [7, 9, 11, 13]) rect(14, 5, y, 1, 1, '#8a8f96'); // teeth
+    rect(14, 11, 6, 1, 8, '#6b4423');           // hammer handle
+    rect(14, 9, 4, 5, 2, '#4b4f56');            // hammer head
+    // 15: Furnace front (all four sides): stone bricks, grated fire mouth
+    fillNoise(15, '#808080', 12, '#6e6e6e', 0.2);
+    frame(15, '#555555');
+    for (const y of [4, 15]) rect(15, 0, y, 16, 1, '#5e5e5e');
+    rect(15, 7, 1, 1, 3, '#5e5e5e');
+    rect(15, 2, 6, 12, 9, '#4a4a4a');           // mouth surround
+    rect(15, 3, 7, 10, 7, '#141414');           // mouth
+    for (const x of [5, 8, 11]) rect(15, x, 7, 1, 3, '#3c3c3c'); // grate
+    rect(15, 4, 11, 8, 2, '#7c2d12');           // embers
+    for (const x of [5, 7, 10]) rect(15, x, 11, 1, 1, '#f97316');
+    rect(15, 8, 12, 1, 1, '#fbbf24');
+        // 16: Brick
     fillNoise(16, '#9c4a3b', 16);
     ctx.fillStyle = '#d6cfc7';
     for (let y = 0; y < 16; y += 4) ctx.fillRect(0, 2 * 16 + y, 16, 1);
@@ -1963,8 +2045,23 @@
     fillNoise(21, '#7f7f7f', 16, '#22d3ee', 0.22);
     // 22: Snow
     fillNoise(22, '#f2f7fa', 8, '#dce7ed', 0.2);
-    // 23: White Wool
-    fillNoise(23, '#ededed', 12, '#d4d4d8', 0.2);
+    // 23: White Wool: soft cream with rows of knitted V stitches, so it
+    // reads as cloth next to smooth bluish snow and yellow sand.
+    fillNoise(23, '#e6e1d6', 8, '#d8d2c4', 0.25);
+    {
+      const [tx, ty] = tileXY(23);
+      for (let y = 0; y < 16; y += 4) {
+        for (let x = 0; x < 16; x += 4) {
+          const ox = ((y / 4) % 2) * 2; // stagger alternate rows
+          const px = (dx, dy, col) => { ctx.fillStyle = col; ctx.fillRect(tx + ((x + dx + ox) % 16), ty + y + dy, 1, 1); };
+          px(0, 0, '#faf8f3'); px(3, 0, '#faf8f3');
+          px(1, 1, '#faf8f3'); px(2, 1, '#faf8f3');
+          px(0, 1, '#bdb5a5'); px(3, 1, '#bdb5a5');
+          px(1, 2, '#bdb5a5'); px(2, 2, '#bdb5a5');
+          px(0, 3, '#d2cbbd'); px(3, 3, '#d2cbbd');
+        }
+      }
+    }
     // 24: Deepslate
     fillNoise(24, '#3d3f47', 16, '#272930', 0.3);
     // 25: World Barrier
@@ -2013,6 +2110,48 @@
       ctx.fillStyle = '#6b4a2a';
       ctx.fillRect(sx, sy + 7, 2, 9); ctx.fillRect(sx + 14, sy + 7, 2, 9);
     }
+    // 36: Chest top/bottom: wooden lid with a dark rim
+    fillNoise(36, '#a0652a', 10);
+    frame(36, '#4a2c10');
+    for (const y of [5, 10]) rect(36, 1, y, 14, 1, '#7a4a1c');
+    // 37: Chest side: lid seam and an iron latch
+    fillNoise(37, '#9a5f27', 10);
+    frame(37, '#4a2c10');
+    rect(37, 1, 10, 14, 1, '#7a4a1c');
+    rect(37, 0, 5, 16, 1, '#2e1a08');
+    rect(37, 6, 3, 4, 5, '#4b4f56');
+    rect(37, 7, 4, 2, 3, '#d4d4d8');
+    rect(37, 7, 6, 2, 1, '#71717a');
+    // 38: Birch Log side: pale bark with black streaks
+    fillNoise(38, '#e6e2d6', 8, '#cfcabd', 0.2);
+    for (let k = 0; k < 9; k++) {
+      const x = Math.floor(rand() * 13), y = Math.floor(rand() * 16), w = 2 + Math.floor(rand() * 3);
+      rect(38, x, y, w, 1, k % 3 === 0 ? '#6b6b6b' : '#262626');
+    }
+    // 39: Birch Log top: pale rings inside white bark
+    fillNoise(39, '#d9c69c', 10);
+    frame(39, '#e6e2d6');
+    {
+      const [tx, ty] = tileXY(39);
+      ctx.strokeStyle = '#a88d5c';
+      ctx.strokeRect(tx + 3.5, ty + 3.5, 9, 9);
+      ctx.strokeRect(tx + 6.5, ty + 6.5, 3, 3);
+    }
+    // 40: Birch Leaves: lighter, yellower green than oak
+    fillNoise(40, '#79a843', 22, '#9cc75e', 0.3);
+    // 41: Furnace top: stone slab with a chimney hole
+    fillNoise(41, '#8a8a8a', 10);
+    frame(41, '#5a5a5a');
+    rect(41, 3, 3, 10, 10, '#767676');
+    rect(41, 6, 6, 4, 4, '#262626');
+    // 42: Crafting Table Side (north/south): legs and a tool shelf
+    fillNoise(42, '#8f5e32', 12);
+    rect(42, 0, 0, 16, 3, '#5a3a1c');
+    rect(42, 1, 3, 2, 13, '#5a3a1c'); rect(42, 13, 3, 2, 13, '#5a3a1c');
+    rect(42, 3, 9, 10, 1, '#5a3a1c');           // shelf
+    rect(42, 5, 5, 5, 1, '#9aa0a8');            // pickaxe head
+    rect(42, 7, 6, 1, 3, '#6b4423');            // pickaxe handle
+    rect(42, 10, 6, 2, 3, '#d4d4d8');           // shears
 
     return c;
   }
@@ -2021,7 +2160,10 @@
     // faceIdx: 0:+X, 1:-X, 2:+Y(Top), 3:-Y(Bottom), 4:+Z, 5:-Z
     if (blockId === 1) return faceIdx === 2 ? 0 : (faceIdx === 3 ? 2 : 1);
     if (blockId === 5) return (faceIdx === 2 || faceIdx === 3) ? 6 : 5;
-    if (blockId === 12) return faceIdx === 2 ? 13 : 14;
+    if (blockId === 12) return faceIdx === 2 ? 13 : faceIdx === 3 ? 7 : faceIdx < 2 ? 14 : 42;
+    if (blockId === 13) return faceIdx === 2 || faceIdx === 3 ? 41 : 15;
+    if (blockId === CHEST_ID) return faceIdx === 2 || faceIdx === 3 ? 36 : 37;
+    if (blockId === BIRCH_LOG_ID) return faceIdx === 2 || faceIdx === 3 ? 39 : 38;
     if (blockId === 28) return (faceIdx === 2 || faceIdx === 3) ? 32 : 31; // Cactus
     if (blockId === BED_ID) return faceIdx === 2 ? 34 : (faceIdx === 3 ? 7 : 35);
     return ITEMS[blockId] ? ITEMS[blockId].tex : 3;
@@ -2251,12 +2393,15 @@
   for (let id = 0; id < 256; id++) if (IS_WATER[id]) LIGHT_PASSABLE[id] = 1; // all water
   LIGHT_PASSABLE[10] = 1; // glass
   LIGHT_PASSABLE[7] = 1;  // leaves
+  LIGHT_PASSABLE[BIRCH_LEAVES_ID] = 1;
   LIGHT_PASSABLE[TORCH_ID] = 1;
+  LIGHT_PASSABLE[CHEST_ID] = 1; // a chest is a little smaller than its cell
 
   // Blocks that do not hide the faces of the blocks next to them.
   const SEE_THROUGH = new Uint8Array(256);
   SEE_THROUGH[0] = 1;
   SEE_THROUGH[TORCH_ID] = 1;
+  SEE_THROUGH[CHEST_ID] = 1;
 
   // Flat emission table for the hot lighting loop; id 13 (Furnace) is stateful
   // and handled separately via world.getEmitAt().
@@ -2335,6 +2480,7 @@
       this.dirtyChunks = new Set();
       this.modifications = new Map(); // "x,y,z" -> blockId (compact delta storage!)
       this.furnaces = new Map();      // "x,y,z" -> { input, fuel, output, burn, burnMax, cook }
+      this.chests = new Map();        // "x,y,z" -> array of CHEST_SLOTS stacks (or null)
     }
 
     // Sampled light at a world cell, used to shade mobs, drops and the viewmodel
@@ -2477,6 +2623,18 @@
           this.furnaces.delete(`${wx},${y},${wz}`);
           if (game.openFurnace === `${wx},${y},${wz}`) closeFurnaceModal();
         }
+      }
+      // A broken chest spills its contents the same way.
+      if (prevId === CHEST_ID && blockId !== CHEST_ID) {
+        const key = `${wx},${y},${wz}`;
+        const slots = this.chests.get(key);
+        if (slots) {
+          if (!net.applyingRemote) {
+            for (const st of slots) if (st && st.count > 0) spawnDrop(wx, y, wz, st.id, st.count);
+          }
+          this.chests.delete(key);
+        }
+        if (game.openChest === key) closeChestModal();
       }
     }
 
@@ -2780,6 +2938,33 @@
         meshOpaque.n = n;
       };
 
+      // Axis-aligned box with its own tile and shading per face (chests).
+      const emitShadedBox = (x0, y0, z0, x1, y1, z1, tileOf, blockNorm, skyNorm) => {
+        meshOpaque.reserve(36 * VERTEX_FLOATS);
+        const out = meshOpaque.a;
+        let n = meshOpaque.n;
+        for (let f = 0; f < 6; f++) {
+          const dir = FACE_DIRS[f];
+          const tile = tileOf(f);
+          const tc = tile % ATLAS_COLS, tr = Math.floor(tile / ATLAS_COLS);
+          const u0 = tc * uStep + eps, u1 = (tc + 1) * uStep - eps;
+          const v0 = tr * vStep + eps, v1 = (tr + 1) * vStep - eps;
+          for (let q = 0; q < 6; q++) {
+            const qi = QUAD_ORDER[q];
+            const v = dir.verts[qi];
+            out[n++] = v[0] ? x1 : x0;
+            out[n++] = v[1] ? y1 : y0;
+            out[n++] = v[2] ? z1 : z0;
+            out[n++] = (qi === 0 || qi === 3) ? u0 : u1;
+            out[n++] = (qi === 0 || qi === 1) ? v1 : v0;
+            out[n++] = dir.shade; out[n++] = dir.shade; out[n++] = dir.shade; out[n++] = 1;
+            out[n++] = blockNorm;
+            out[n++] = skyNorm;
+          }
+        }
+        meshOpaque.n = n;
+      };
+
       for (let y = MIN_Y; y < MAX_Y; y++) {
         for (let lz = 0; lz < CHUNK_SIZE; lz++) {
           for (let lx = 0; lx < CHUNK_SIZE; lx++) {
@@ -2801,6 +2986,13 @@
               const mx = wx + 0.5, mz = wz + 0.5;
               emitBox(mx - s, y, mz - s, mx + s, y + 0.6, mz + s, 27, Math.max(glow * 0.75, light[padIdx] / BLOCK_LIGHT_MAX), skyN);
               emitBox(mx - g, y + 0.58, mz - g, mx + g, y + 0.8, mz + g, 28, 1.0, skyN);
+              continue;
+            }
+            if (bId === CHEST_ID) {
+              // A box a little narrower and lower than a full block.
+              const c = 1 / 16;
+              emitShadedBox(wx + c, y, wz + c, wx + 1 - c, y + 14 / 16, wz + 1 - c,
+                (f) => getFaceTile(CHEST_ID, f), light[padIdx] / BLOCK_LIGHT_MAX, sky[padIdx] / MAX_LIGHT);
               continue;
             }
             const isWater = IS_WATER[bId] === 1;
@@ -3012,6 +3204,7 @@
     minedCount: 0,
     killedCount: 0,
     openFurnace: null,
+    openChest: null,     // "x,y,z" of the chest whose panel is open
     knownRecipes: new Set(), // names of recipes this player has discovered
     spawnPoint: null,        // bed {x, y, z} slept in at night; respawn there
     sleeping: null,          // { since } while lying in a bed
@@ -3136,6 +3329,7 @@
     game.inventory[7] = { id: 15, count: 8 };  // TNT
     game.inventory[8] = { id: 21, count: 32 }; // White Wool
     game.inventory[9] = { id: TORCH_ID, count: 32 }; // Glow Torch
+    game.inventory[10] = { id: CHEST_ID, count: 4 };   // Chest
   }
 
   // Everything about this player (not the shared world) that a save keeps.
@@ -3202,6 +3396,7 @@
       recipes: Array.from(game.knownRecipes),
       spawnPoint: game.spawnPoint,
       furnaces: serializeFurnaces(),
+      chests: serializeChests(),
       flow: waterFlow.pending(),
       modifications: modObj
     };
@@ -3289,6 +3484,7 @@
     for (const c of data.flow || []) waterFlow.schedule(c[0], c[1], c[2]);
     world.applySavedModifications(data.modifications || {});
     restoreFurnaces(data.furnaces);
+    restoreChests(data.chests);
 
     if (data.player) {
       player.x = data.player.x;
@@ -3327,7 +3523,9 @@
     document.getElementById('death-screen').classList.add('hidden');
     game.invOpen = false;
     game.openFurnace = null;
+    game.openChest = null;
     document.getElementById('furnace-modal').classList.add('hidden');
+    document.getElementById('chest-modal').classList.add('hidden');
     cancelMining();
     if (game.mode !== 'creative') player.flying = false;
     document.getElementById('start-modal').classList.add('hidden');
@@ -4042,7 +4240,7 @@
     const held = game.inventory[game.selectedSlot];
     const t = raycastBlock(PLAYER_REACH);
 
-    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || t.blockId === BED_ID);
+    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || t.blockId === BED_ID || t.blockId === CHEST_ID);
     if (held && (held.id === BUCKET_ID || held.id === WATER_BUCKET_ID) && !usable) {
       useBucket(held, t);
       return;
@@ -4055,6 +4253,10 @@
       }
       if (t.blockId === 13) {
         openFurnaceModal(`${t.x},${t.y},${t.z}`);
+        return;
+      }
+      if (t.blockId === CHEST_ID && !player.crouching) { // sneak to place blocks on a chest
+        openChestModal(`${t.x},${t.y},${t.z}`);
         return;
       }
       if (t.blockId === 15) {
@@ -4339,14 +4541,19 @@
     player.vz = moveZ * speed;
 
     const inWater = IS_WATER[world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.5), Math.floor(player.z))] === 1;
+    const feetInWater = inWater || IS_WATER[world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.05), Math.floor(player.z))] === 1;
 
     if (player.flying && game.mode === 'creative') {
       const flyY = (keys.has('Space') ? 1 : 0) - (shiftHeld ? 1 : 0);
       player.vy = flyY * 8.8;
-    } else if (inWater) {
+    } else if (inWater || (feetInWater && player.bumpedWall)) {
       player.vy -= 9.0 * dt;
       player.vy = Math.max(-3.5, player.vy);
-      if (keys.has('Space')) player.vy = 4.6;
+      if (keys.has('Space')) {
+        // Swimming into a wall with jump held climbs out onto a block at the
+        // water's level (but not one higher), like pulling yourself up a ledge.
+        player.vy = player.bumpedWall ? Math.max(player.vy, 5.2) : 4.6;
+      }
     } else {
       // Full Survival/Walking Gravity
       player.vy -= 24.0 * dt;
@@ -4364,7 +4571,10 @@
     if (Math.abs(player.knockX) < 0.05) player.knockX = 0;
     if (Math.abs(player.knockZ) < 0.05) player.knockZ = 0;
 
-    // Horizontal movement with Minecraft Shift crouch ledge-protection
+    // Horizontal movement with Minecraft Shift crouch ledge-protection.
+    // bumpedWall remembers whether we walked into something this frame (the
+    // swim code above reads last frame's value to climb out at a ledge).
+    player.bumpedWall = false;
     const dx = (player.vx + player.knockX) * dt;
     if (!collidesAt(player.x + dx, player.y, player.z)) {
       if (player.crouching && player.onGround && !hasGroundSupportAt(player.x + dx, player.y, player.z)) {
@@ -4373,6 +4583,7 @@
         player.x += dx;
       }
     } else {
+      if (Math.abs(player.vx) > 0.5) player.bumpedWall = true;
       player.vx = 0;
     }
 
@@ -4384,6 +4595,7 @@
         player.z += dz;
       }
     } else {
+      if (Math.abs(player.vz) > 0.5) player.bumpedWall = true;
       player.vz = 0;
     }
 
@@ -5885,6 +6097,7 @@
   function tickAllFurnaces(dt) {
     if (net.online) {
       net.checkOpenFurnace(); // the server runs the fires; we report slot changes
+      net.checkOpenChest();
     } else {
       for (const [key, f] of world.furnaces) {
         tickFurnace(key, f, dt);
@@ -6038,6 +6251,147 @@
     fillGrid('furnace-hotbar', 0, 9, true);
   }
 
+  // =========================================================================
+  // 11b2. CHESTS (27 slots each, kept on the world like furnaces)
+  // =========================================================================
+  function getOrCreateChest(key) {
+    let slots = world.chests.get(key);
+    if (!slots) {
+      slots = new Array(CHEST_SLOTS).fill(null);
+      world.chests.set(key, slots);
+    }
+    return slots;
+  }
+
+  function openChestModal(key) {
+    const slots = getOrCreateChest(key);
+    // What is in it now is what everyone already has; only later changes are sent.
+    if (!net.chestSnap.has(key)) net.chestSnap.set(key, JSON.stringify(slots));
+    game.openChest = key;
+    game.invOpen = true;
+    cancelMining();
+    exitLockSafe();
+    sfx.blockPlace();
+    renderChestModal();
+    document.getElementById('chest-modal').classList.remove('hidden');
+  }
+
+  function closeChestModal() {
+    if (net.online) net.checkOpenChest(); // send any last change
+    endInvDrag();
+    game.openChest = null;
+    game.invOpen = false;
+    document.getElementById('chest-modal').classList.add('hidden');
+    renderHotbar();
+    requestLockSafe();
+  }
+
+  // Move a whole stack between the chest and the player (click shortcut):
+  // tops up matching stacks first, then fills empty slots.
+  function moveStackInto(dest, stack) {
+    const max = maxStackFor(stack.id);
+    let left = stack.count;
+    if (max > 1) {
+      for (const d of dest) {
+        if (left <= 0) break;
+        if (d && d.id === stack.id && d.count < max) {
+          const mv = Math.min(max - d.count, left);
+          d.count += mv;
+          left -= mv;
+        }
+      }
+    }
+    for (let i = 0; i < dest.length && left > 0; i++) {
+      if (dest[i]) continue;
+      const mv = Math.min(max, left);
+      dest[i] = { id: stack.id, count: mv };
+      left -= mv;
+    }
+    return left;
+  }
+
+  function clickChestSlot(i) {
+    const slots = world.chests.get(game.openChest);
+    if (!slots || !slots[i]) return;
+    const st = slots[i];
+    // Fill backpack (slots 9..35) before the hotbar.
+    const order = [];
+    for (let k = 9; k < 36; k++) order.push(k);
+    for (let k = 0; k < 9; k++) order.push(k);
+    const view = order.map(k => game.inventory[k]);
+    const left = moveStackInto(view, { id: st.id, count: st.count });
+    order.forEach((k, n) => { game.inventory[k] = view[n]; });
+    if (left === st.count) {
+      showToast('Inventory is full!');
+      return;
+    }
+    if (left > 0) st.count = left;
+    else slots[i] = null;
+    sfx.pickup();
+    refreshInvViews();
+  }
+
+  function clickInventoryForChest(i) {
+    const slots = world.chests.get(game.openChest);
+    const st = game.inventory[i];
+    if (!slots || !st) return;
+    const left = moveStackInto(slots, { id: st.id, count: st.count });
+    if (left === st.count) {
+      showToast('The chest is full!');
+      return;
+    }
+    if (left > 0) st.count = left;
+    else game.inventory[i] = null;
+    sfx.pickup();
+    refreshInvViews();
+  }
+
+  function renderChestModal() {
+    const slots = world.chests.get(game.openChest);
+    if (!slots) return;
+    const cg = document.getElementById('chest-grid');
+    cg.innerHTML = '';
+    for (let i = 0; i < CHEST_SLOTS; i++) {
+      const div = document.createElement('div');
+      div.className = 'slot';
+      renderSlotVisual(div, slots[i]);
+      bindDragSlot(div, `chest:${i}`);
+      div.addEventListener('click', () => clickChestSlot(i));
+      cg.appendChild(div);
+    }
+    const fillGrid = (elId, from, to, showNum) => {
+      const grid = document.getElementById(elId);
+      grid.innerHTML = '';
+      for (let i = from; i < to; i++) {
+        const div = document.createElement('div');
+        div.className = 'slot' + (showNum && i === game.selectedSlot ? ' selected' : '');
+        renderSlotVisual(div, game.inventory[i], showNum ? i + 1 : null);
+        bindDragSlot(div, `inv:${i}`);
+        div.addEventListener('click', () => clickInventoryForChest(i));
+        grid.appendChild(div);
+      }
+    };
+    fillGrid('chest-backpack', 9, 36, false);
+    fillGrid('chest-hotbar', 0, 9, true);
+  }
+
+  function serializeChests() {
+    const out = {};
+    for (const [key, slots] of world.chests) {
+      if (slots.some(Boolean)) out[key] = { slots };
+    }
+    return out;
+  }
+
+  function restoreChests(obj) {
+    world.chests.clear();
+    if (!obj) return;
+    for (const [key, c] of Object.entries(obj)) {
+      if (!c || !Array.isArray(c.slots)) continue;
+      world.chests.set(key, Array.from({ length: CHEST_SLOTS }, (_, i) => c.slots[i] || null));
+    }
+  }
+
   function serializeFurnaces() {
     const out = {};
     for (const [key, f] of world.furnaces) {
@@ -6121,8 +6475,12 @@
         const f = world.furnaces.get(game.openFurnace);
         return f ? f[ref.arg] || null : null;
       }
+      case 'chest': {
+        const slots = world.chests.get(game.openChest);
+        return slots ? slots[ref.arg] || null : null;
+      }
       case 'craftOut': {
-        if (game.openFurnace) return null;
+        if (game.openFurnace || game.openChest) return null;
         const m = evaluateCraftMatch();
         return m ? m.output : null;
       }
@@ -6136,13 +6494,16 @@
     else if (ref.kind === 'furnace') {
       const f = world.furnaces.get(game.openFurnace);
       if (f) f[ref.arg] = stack;
+    } else if (ref.kind === 'chest') {
+      const slots = world.chests.get(game.openChest);
+      if (slots) slots[ref.arg] = stack;
     }
   }
 
   // Whether a slot will take an item. The furnace result and the craft output
   // are take-only; Smelt and Fuel only take what the furnace can use there.
   function refAccepts(ref, id) {
-    if (ref.kind === 'inv' || ref.kind === 'craft') return true;
+    if (ref.kind === 'inv' || ref.kind === 'craft' || ref.kind === 'chest') return true;
     if (ref.kind === 'furnace') {
       if (ref.arg === 'input') return !!SMELT_RECIPES[id];
       if (ref.arg === 'fuel') return !!FUEL_VALUES[id];
@@ -6234,7 +6595,9 @@
   }
 
   function refreshInvViews() {
-    if (game.openFurnace) {
+    if (game.openChest) {
+      renderChestModal();
+    } else if (game.openFurnace) {
       furnaceUiTimer = 0.2;
       renderFurnaceModal();
     } else {
@@ -6348,6 +6711,10 @@
     // E and Esc share one close path, so route to whichever panel is up.
     if (game.openFurnace) {
       closeFurnaceModal();
+      return;
+    }
+    if (game.openChest) {
+      closeChestModal();
       return;
     }
     endInvDrag();
@@ -6616,6 +6983,7 @@
   });
 
   document.getElementById('btn-close-furnace').addEventListener('click', closeFurnaceModal);
+  document.getElementById('btn-close-chest').addEventListener('click', closeChestModal);
   document.getElementById('btn-close-inv').addEventListener('click', closeInventoryModal);
   document.getElementById('btn-clear-craft').addEventListener('click', () => {
     returnCraftItemsToBackpack();
@@ -6655,7 +7023,7 @@
   if (net.online) net.initUI();
   // Testing aid: open the page with ?debug to reach the game state from the console.
   if (/[?&]debug\b/.test(location.search)) {
-    window.__vc = { game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, detonateTNT };
+    window.__vc = { game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, keys, updateSimulation };
   }
   findSafeSpawn();
   setDefaultStarterInventory();

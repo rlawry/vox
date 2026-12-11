@@ -146,6 +146,9 @@ class Sim {
     if (id !== FURNACE_ID && this.state.furnaces[key]) {
       delete this.state.furnaces[key]; // the breaker's client spilled the contents
     }
+    if (id !== V.CHEST_ID && this.state.chests && this.state.chests[key]) {
+      delete this.state.chests[key];
+    }
   }
 
   // ---- mobs -----------------------------------------------------------------
@@ -495,6 +498,23 @@ class Sim {
     f.fuel = clean(msg.fuel);
     f.output = clean(msg.output);
     this.dirtyFurnaces.add(key);
+  }
+
+  // ---- chests ----------------------------------------------------------------
+  // Returns the cleaned slot list to pass on, or null if the message was bad.
+  onChestSet(key, slots) {
+    if (typeof key !== 'string' || !/^-?\d+,-?\d+,-?\d+$/.test(key) || !Array.isArray(slots)) return null;
+    const [x, y, z] = key.split(',').map(Number);
+    if (this.world.getBlock(x, y, z) !== V.CHEST_ID) return null;
+    const clean = [];
+    for (let i = 0; i < V.CHEST_SLOTS; i++) {
+      const st = slots[i];
+      clean.push((st && Number.isInteger(st.id) && st.id > 0 && Number.isInteger(st.count) && st.count > 0 && st.count <= 64)
+        ? { id: st.id, count: st.count } : null);
+    }
+    if (!this.state.chests) this.state.chests = {};
+    this.state.chests[key] = { slots: clean };
+    return clean;
   }
 
   updateFurnaces(dt) {

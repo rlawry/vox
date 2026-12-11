@@ -34,7 +34,7 @@
     29: { out: 14, count: 1 }    // Clay          -> Brick Block
   };
   // Burn seconds granted per single fuel item consumed.
-  const FUEL_VALUES = { 31: 80, 5: 15, 6: 15, 12: 15, 30: 5 };
+  const FUEL_VALUES = { 31: 80, 5: 15, 72: 15, 6: 15, 12: 15, 71: 15, 30: 5 };
   const SMELT_SECONDS = 9.0;
 
   function furnaceCanOutput(f, outId) {
@@ -499,7 +499,12 @@
   const GRAVEL_ID = 27;
   const CACTUS_ID = 28;
   const CLAY_ID = 29;
-  const CURRENT_GEN = 2;
+  // Added with generation 3.
+  const CHEST_ID = 71;
+  const BIRCH_LOG_ID = 72;
+  const BIRCH_LEAVES_ID = 73;
+  const CHEST_SLOTS = 27;
+  const CURRENT_GEN = 3;
 
   // Layer depths (with a few blocks of dither so the bands aren't flat).
   const DEEPSLATE_Y = -20;
@@ -822,17 +827,21 @@
       return data;
     }
 
-    // Trees, pines and cacti.
+    // Trees, pines and cacti. Trees grow in groves: a slow "grove" noise
+    // decides where woods are thick and where the land is open, and a second
+    // slow noise decides whether a grove is oak or birch, so the two kinds
+    // form their own patches of forest (mixing a little where they meet).
     growPlants(data, cx, cz, colAt) {
       const S = CHUNK_SIZE;
       const idx = (lx, y, lz) => ((y - MIN_Y) * S + lz) * S + lx;
+      const trunks = []; // [lx, lz] of trees already grown in this chunk
       for (let lx = 2; lx < S - 2; lx++) {
         for (let lz = 2; lz < S - 2; lz++) {
           const wx = cx * S + lx, wz = cz * S + lz;
           if (wx <= WORLD_MIN_BOUND + 3 || wx >= WORLD_MAX_BOUND - 3 || wz <= WORLD_MIN_BOUND + 3 || wz >= WORLD_MAX_BOUND - 3) continue;
           const col = colAt(lx, lz);
           const top = col.height;
-          if (top <= SEA_LEVEL || top + 9 >= MAX_Y || top >= STONE_LINE - 2) continue; // no trees above the tree line
+          if (top <= SEA_LEVEL || top + 10 >= MAX_Y || top >= STONE_LINE - 2) continue; // no trees above the tree line
           const ground = data[idx(lx, top, lz)];
           const roll = this.hash2(wx * 1.9, wz * 2.3);
 
@@ -845,13 +854,24 @@
           }
           if (ground !== 1 && ground !== 20) continue;
           if (data[idx(lx, top + 1, lz)] !== 0) continue;
-          const chance = col.biome === 'Forest' ? 0.06 : col.biome === 'Snow Taiga' ? 0.03 : col.biome === 'Mountains' ? 0.008 : 0.012;
+
+          const grove = this.noise2D(wx * 0.03 + 13.7, wz * 0.03 - 29.1) * 0.8 +
+                        this.noise2D(wx * 0.11 - 5.3, wz * 0.11 + 8.9) * 0.2;
+          let chance;
+          if (col.biome === 'Forest') chance = 0.006 + 0.15 * smooth(0.42, 0.66, grove);
+          else if (col.biome === 'Snow Taiga') chance = 0.006 + 0.09 * smooth(0.48, 0.7, grove);
+          else if (col.biome === 'Mountains') chance = 0.006;
+          else chance = 0.002 + 0.12 * smooth(0.6, 0.78, grove); // plains: small woods
           if (roll >= chance) continue;
+          // Keep trunks at least one block apart.
+          if (trunks.some(([tx, tz]) => Math.abs(tx - lx) <= 1 && Math.abs(tz - lz) <= 1)) continue;
+          trunks.push([lx, lz]);
 
           const put = (dx, dy, dz, id) => {
             const y = top + dy;
             if (y < MAX_Y && data[idx(lx + dx, y, lz + dz)] === 0) data[idx(lx + dx, y, lz + dz)] = id;
           };
+          const trim = (dx, dy, dz) => this.hash3(wx + dx, top + dy, wz + dz, 31) < 0.5; // ragged leaf corners
           if (col.biome === 'Snow Taiga') {
             // Pine: tall trunk, narrow layered cone.
             const trunkH = 6 + Math.floor(this.hash2(wx, wz) * 3);
@@ -865,14 +885,35 @@
                 }
               }
             }
+            continue;
+          }
+
+          const kind = this.noise2D(wx * 0.018 - 71.3, wz * 0.018 + 44.6);
+          const birch = (kind > 0.5) !== (this.hash2(wx * 3.1, wz * 0.7) < 0.1);
+          if (birch) {
+            // Birch: tall, slim, pale trunk with a narrow crown.
+            const trunkH = 5 + Math.floor(this.hash2(wx, wz) * 3);
+            for (let ty = 1; ty <= trunkH; ty++) data[idx(lx, top + ty, lz)] = BIRCH_LOG_ID;
+            for (let dy = trunkH - 2; dy <= trunkH + 1; dy++) {
+              const rad = dy >= trunkH ? 1 : 2;
+              for (let dx = -rad; dx <= rad; dx++) {
+                for (let dz = -rad; dz <= rad; dz++) {
+                  const corner = Math.abs(dx) === rad && Math.abs(dz) === rad;
+                  if (corner && (dy === trunkH + 1 || trim(dx, dy, dz))) continue;
+                  put(dx, dy, dz, BIRCH_LEAVES_ID);
+                }
+              }
+            }
           } else {
+            // Oak: short, thick, wide round crown.
             const trunkH = 4 + Math.floor(this.hash2(wx, wz) * 2);
             for (let ty = 1; ty <= trunkH; ty++) data[idx(lx, top + ty, lz)] = 5;
-            for (let dy = trunkH - 1; dy <= trunkH + 1; dy++) {
+            for (let dy = trunkH - 2; dy <= trunkH + 1; dy++) {
               const rad = dy === trunkH + 1 ? 1 : 2;
               for (let dx = -rad; dx <= rad; dx++) {
                 for (let dz = -rad; dz <= rad; dz++) {
-                  if (Math.abs(dx) === rad && Math.abs(dz) === rad && dy === trunkH + 1) continue;
+                  const corner = Math.abs(dx) === rad && Math.abs(dz) === rad;
+                  if (corner && (dy === trunkH + 1 || dy === trunkH - 2 || trim(dx, dy, dz))) continue;
                   put(dx, dy, dz, 7);
                 }
               }
@@ -885,6 +926,7 @@
 
   const api = {
     SCORCHED_STONE_ID, GRAVEL_ID, CACTUS_ID, CLAY_ID, CURRENT_GEN,
+    CHEST_ID, BIRCH_LOG_ID, BIRCH_LEAVES_ID, CHEST_SLOTS,
     CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
     STONE_LINE, SNOW_LINE, WORLD_MIN_BOUND, WORLD_MAX_BOUND,
     TORCH_ID, WATER_ID, FURNACE_ID, DAY_LENGTH_SECONDS,

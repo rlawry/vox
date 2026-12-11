@@ -81,7 +81,8 @@ function createWorld() {
     timeOfDay: 0.22,
     dayCount: 1,
     modifications: {},
-    furnaces: {}
+    furnaces: {},
+    chests: {}
   };
 }
 
@@ -90,6 +91,7 @@ const isNewWorld = !world;
 if (!world) world = createWorld();
 world.modifications = world.modifications || {};
 world.furnaces = world.furnaces || {};
+world.chests = world.chests || {};
 let worldDirty = isNewWorld;
 
 function saveWorld() {
@@ -295,6 +297,7 @@ const handlers = {
       dayCount: world.dayCount,
       modifications: world.modifications,
       furnaces: world.furnaces,
+      chests: world.chests,
       profile,
       players: onlineNames(),
       others,
@@ -445,6 +448,14 @@ const handlers = {
       sim.onFurnaceSet(msg.key, msg);
       worldDirty = true;
     }
+  },
+
+  // A player changed what's in a chest; everyone else gets the new contents.
+  chestSet(ws, msg) {
+    const slots = sim.onChestSet(msg.key, msg.slots);
+    if (!slots) return;
+    worldDirty = true;
+    broadcast({ t: 'chest', key: msg.key, slots }, ws);
   }
 };
 
