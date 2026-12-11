@@ -441,6 +441,9 @@
     grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
     gap: 12px;
     margin-bottom: 14px;
+    max-height: 52vh;   /* 8 slots: scroll rather than push the menu off screen */
+    overflow-y: auto;
+    padding-right: 4px;
   }
   .save-card {
     background: #a8a8a8;
@@ -794,7 +797,6 @@
 
     <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:8px;">
       <button class="mc-btn mc-btn-green" id="btn-resume">▶ Resume Game</button>
-      <button class="mc-btn mc-btn-blue" id="btn-toggle-mode">⇄ Toggle Survival / Creative (M)</button>
       <button class="mc-btn mc-btn-amber hidden-online" id="btn-toggle-autosave">💾 Auto-Save: ON</button>
       <button class="mc-btn" id="btn-back-title">⌂ Title &amp; Slot Select</button>
     </div>
@@ -810,7 +812,6 @@
       <b>Q</b><span>Drop held item</span>
       <b>E</b><span>Inventory &amp; crafting (drag items between slots)</span>
       <b>J</b><span>Show / hide quests</span>
-      <b>M</b><span>Switch Survival / Creative</span>
       <b>F5</b><span>Quick-save</span>
       <b>Esc / P</b><span>Open / close this menu</span>
     </div>
@@ -1426,6 +1427,7 @@
         game.activeSlot = 0;
         this.furnSnap.clear();
         this.furnLocalAt.clear();
+        data.mode = 'survival'; // the server is always survival
         loadGameFromData(data);
         for (const d of msg.drops || []) drops.push(d);
         if (!msg.profile) {
@@ -2845,12 +2847,26 @@
   }
 
   // =========================================================================
-  // 5. PERSISTENT LOCALSTORAGE SAVE / LOAD ENGINE (2 SLOTS)
+  // 5. PERSISTENT LOCALSTORAGE SAVE / LOAD ENGINE (single-player slots)
   // =========================================================================
-  const SAVE_KEYS = {
-    1: 'mc_web_edition_save_slot_1_v1',
-    2: 'mc_web_edition_save_slot_2_v1'
-  };
+  const SAVE_SLOT_COUNT = 8;
+  const SAVE_KEYS = {};
+  for (let n = 1; n <= SAVE_SLOT_COUNT; n++) SAVE_KEYS[n] = `mc_web_edition_save_slot_${n}_v1`;
+
+  // Survival <-> Creative is chosen from the main menu only, never in-game.
+  function convertSlotMode(slotNum) {
+    const saved = safeReadSlot(slotNum);
+    if (!saved) return;
+    saved.mode = saved.mode === 'creative' ? 'survival' : 'creative';
+    if (saved.mode === 'survival' && saved.player) saved.player.flying = false;
+    try {
+      localStorage.setItem(SAVE_KEYS[slotNum], JSON.stringify(saved));
+      showToast(`Slot ${slotNum} is now a ${saved.mode.toUpperCase()} world.`);
+    } catch (e) {
+      showToast('Could not change that save.');
+    }
+    renderSlotCards();
+  }
 
   function safeReadSlot(slotNum) {
     try {
@@ -5337,7 +5353,7 @@
       if (!container) return;
       container.innerHTML = '';
 
-      for (const slotNum of [1, 2]) {
+      for (let slotNum = 1; slotNum <= SAVE_SLOT_COUNT; slotNum++) {
         const saved = safeReadSlot(slotNum);
         const card = document.createElement('div');
         card.className = 'save-card';
@@ -5396,6 +5412,14 @@
         newCreaBtn.textContent = saved ? 'New Creative' : '▶ Start Creative';
         newCreaBtn.addEventListener('click', () => startNewWorldInSlot(slotNum, 'creative'));
         actions.appendChild(newCreaBtn);
+
+        if (saved && !isPauseMenu) {
+          const convBtn = document.createElement('button');
+          convBtn.className = 'mc-btn';
+          convBtn.textContent = saved.mode === 'creative' ? '⇄ Convert to Survival' : '⇄ Convert to Creative';
+          convBtn.addEventListener('click', () => convertSlotMode(slotNum));
+          actions.appendChild(convBtn);
+        }
 
         if (saved) {
           const delBtn = document.createElement('button');
@@ -6296,19 +6320,6 @@
       dropSelectedItem();
     }
 
-    // M: Toggle Survival / Creative Mode
-    if (e.code === 'KeyM' && !e.repeat) {
-      game.mode = game.mode === 'survival' ? 'creative' : 'survival';
-      if (game.mode === 'survival') {
-        player.flying = false; // Gravity strictly on in Survival
-      } else {
-        player.flying = true;
-      }
-      updatePauseInfo();
-      renderStatusBars();
-      showToast(`Switched to ${game.mode.toUpperCase()} Mode!`);
-    }
-
     // J: Collapse/Expand Quests
     if (e.code === 'KeyJ' && !e.repeat) {
       game.questsCollapsed = !game.questsCollapsed;
@@ -6336,14 +6347,6 @@
     game.paused = false;
     document.getElementById('pause-modal').classList.add('hidden');
     requestLockSafe();
-  });
-
-  document.getElementById('btn-toggle-mode').addEventListener('click', () => {
-    game.mode = game.mode === 'survival' ? 'creative' : 'survival';
-    player.flying = (game.mode === 'creative');
-    updatePauseInfo();
-    renderStatusBars();
-    showToast(`Mode: ${game.mode.toUpperCase()}`);
   });
 
   document.getElementById('btn-toggle-autosave').addEventListener('click', (e) => {

@@ -186,8 +186,8 @@ function cleanState(m) {
     yaw: num(m.yaw, 1e3), pitch: num(m.pitch, 10),
     c: !!m.c,            // crouching
     s: !!m.s,            // swinging (mining / attacking)
-    f: !!m.f,            // flying
-    m: !!m.m,            // creative mode (mobs ignore them)
+    f: false,            // flying: the server is always survival
+    m: false,            // creative mode: never on the server
     d: !!m.d,            // dead
     hu: !!m.hu,          // just got hurt (red flash)
     h: Number.isInteger(m.h) && m.h >= 0 && m.h < 256 ? m.h : 0 // held item id
@@ -290,6 +290,8 @@ const handlers = {
     const c = clients.get(ws);
     if (!c || !msg.profile || typeof msg.profile !== 'object') return;
     msg.profile.name = c.name;
+    msg.profile.mode = 'survival'; // the server is always survival
+    if (msg.profile.player) msg.profile.player.flying = false;
     msg.profile.color = c.color;
     msg.profile.savedAt = new Date().toISOString();
     try {
