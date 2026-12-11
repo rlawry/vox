@@ -9,7 +9,7 @@ HOSTING (the PC that runs the world)
   3. The window shows the address to join, for example:
          http://192.168.1.42:8080
   4. Leave the window open while you play. To stop, press Ctrl+C or close the
-     window. The world is saved when the server stops, and every 30 seconds.
+     window. The world is saved when the server stops, and every 10 seconds.
 
 JOINING (any PC on the same Wi-Fi / network, including the host)
   1. Open Chrome or Edge and type the address the server window shows.

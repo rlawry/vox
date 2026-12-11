@@ -1,0 +1,173 @@
+=====================================================================
+                    VOXELCRAFT - READ THIS FIRST
+=====================================================================
+
+WHAT THIS IS
+------------
+VoxelCraft is a block-building survival game that runs in a web
+browser (Chrome or Edge). This folder lets ONE computer in the house
+run a shared world, and then everyone else in the house can play in
+that SAME world at the same time, from their own computers.
+
+Nothing needs to be installed. You don't need the internet either:
+it all works over your home Wi-Fi.
+
+
+WHAT YOU CAN DO TOGETHER
+------------------------
+  * Play in one big shared world: 2 to 4 players at once.
+  * See each other walking around, with your names over your heads.
+  * Build, dig, mine and craft. Everything anyone builds or breaks
+    shows up for everyone, and it's all saved for next time.
+  * Explore mountains, rivers, deserts, snowy forests and deep caves.
+    Coal is near the surface, iron is deeper, gold is anywhere, and
+    diamonds are WAY down at the bottom.
+  * Fight animals and monsters together. Zombies and skeletons come
+    out at night. Skeletons shoot arrows!
+  * Fight EACH OTHER. You can hurt each other. When you die, you drop
+    everything you were carrying, so someone can grab it.
+  * Chat with each other.
+  * Make beds. Sleep in one at night and you come back there when you
+    die. If EVERYONE gets in bed at night, the night is skipped and
+    it's morning.
+  * Make swords, pickaxes, bows and arrows, buckets for water,
+    furnaces and more. New recipes unlock as you pick up new
+    materials.
+
+
+=====================================================================
+PART 1: START THE SERVER (only ONE computer does this)
+=====================================================================
+
+Pick one computer to be the "host". It holds the world. It has to stay
+on while everyone plays.
+
+  1. Open this folder (VoxelCraft-Server) on the host computer.
+
+  2. Double-click the file called:   Start Server
+     (it may show as "Start Server.bat")
+
+     If a blue box says "Windows protected your PC", click
+     "More info" and then "Run anyway".
+
+  3. A black window opens. THE VERY FIRST TIME, Windows may pop up a
+     box asking to allow "node.exe" through the firewall:
+       - Put a tick next to "Private networks"
+       - Click "Allow"
+     (If you skip this, nobody else will be able to join. See
+      "PROBLEMS" at the bottom to fix it.)
+
+  4. The black window shows the address to join. It looks something
+     like this:
+
+         Players join by typing this into Chrome or Edge:
+
+             http://192.168.1.42:8080
+
+     Your numbers will be different. Write it down or keep the window
+     where you can see it. The number can change from day to day, so
+     look at the window each time.
+
+  5. LEAVE THE BLACK WINDOW OPEN the whole time you're playing.
+     You can minimise it, but don't close it.
+
+
+=====================================================================
+PART 2: JOIN THE GAME (everyone, including the host)
+=====================================================================
+
+  1. Make sure your computer is on the SAME Wi-Fi as the host.
+
+  2. Open Chrome or Edge.
+
+  3. Click in the address bar at the top (where you'd normally type a
+     website), type the address from the black window EXACTLY,
+     for example:
+
+         http://192.168.1.42:8080
+
+     and press Enter.
+
+     The host computer can also just type:   localhost:8080
+
+  4. Type your name and click Join.
+     ALWAYS USE THE SAME NAME. Your stuff (inventory, where you are) is
+     saved under your name. A different name means starting over.
+
+  5. Click on the game to start playing.
+
+
+=====================================================================
+CONTROLS
+=====================================================================
+  W A S D ............ walk
+  Mouse .............. look around
+  Space .............. jump
+  Ctrl ............... sprint
+  Shift .............. sneak (you won't walk off edges)
+  Left mouse (hold) .. dig blocks / hit things
+  Right mouse ........ place blocks, use things, eat, sleep in a bed,
+                       shoot a bow (hold, then let go)
+  1 to 9 / scroll .... pick what you're holding
+  E .................. inventory and crafting
+  Q .................. drop what you're holding
+  T .................. chat (Enter to send)
+  Tab (hold) ......... see who's playing
+  Esc ................ menu
+
+  Getting started: punch a tree to get wood, open your inventory (E),
+  make planks, then sticks, then a wooden pickaxe.
+
+
+=====================================================================
+STOPPING
+=====================================================================
+  When you're done, close the black window on the host computer (or
+  click on it and press Ctrl + C). The world saves itself every few
+  seconds and again when it closes, so nothing is lost.
+
+  Next time, just do Part 1 and Part 2 again. Everything will be where
+  you left it.
+
+
+=====================================================================
+PROBLEMS
+=====================================================================
+
+  "This site can't be reached" on the other computers,
+  but it works on the host computer:
+      Windows Firewall is blocking it. On the HOST computer:
+        1. Click Start, type  firewall  and open
+           "Allow an app through Windows Firewall".
+        2. Click "Change settings".
+        3. Find "node.exe" in the list and tick the "Private" box.
+           (Not there? Click "Allow another app", then "Browse", and
+            pick node.exe inside this folder's "runtime" folder.)
+        4. Click OK.
+      Also check that Windows thinks your Wi-Fi is a "Private"
+      network: Settings > Network & internet > Wi-Fi > (your Wi-Fi)
+      > choose "Private network".
+
+  "This site can't be reached" everywhere, even on the host:
+      The black window isn't open. Do Part 1 again.
+
+  It says "The game page is out of date":
+      Press Ctrl + F5 in the browser.
+
+  The black window says "Port 8080 is already in use":
+      The server is already running in another black window. Use that
+      one, or close it and start again.
+
+  Did you type the address right?
+      It must start with  http://  and end with  :8080
+      (a colon, then 8080).
+
+  Everyone is on the same Wi-Fi but it still won't work:
+      Some Wi-Fi routers have a "guest network" that blocks computers
+      from seeing each other. Make sure nobody is on the guest Wi-Fi.
+
+
+=====================================================================
+  (For the curious: README.txt in this folder has more technical
+   details. You don't need it to play.)
+=====================================================================
