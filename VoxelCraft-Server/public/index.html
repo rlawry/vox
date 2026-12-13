@@ -3967,8 +3967,8 @@
 
   // Mobs
   // Land mobs only: returns null if (x, z) is water (or has no dry footing).
-  function createMobOfType(type, x, z) {
-    const y = VoxelShared.landSpawnY((gx, gy, gz) => world.getBlock(gx, gy, gz), x, z,
+  function createMobOfType(type, x, z, atY = null) {
+    const y = atY !== null ? atY : VoxelShared.landSpawnY((gx, gy, gz) => world.getBlock(gx, gy, gz), x, z,
       world.getSurfaceHeight(Math.floor(x), Math.floor(z)) + 1);
     if (y === null) return null;
     return {
@@ -4008,7 +4008,7 @@
   }
 
   // Passive animals are placed up front and stay around. Hostile mobs are
-  // never placed here: they only exist at night (see updateHostilePopulation).
+  // never placed here: they spawn in the dark (see updateHostilePopulation).
   function spawnMobs(count = 34) {
     if (net.online) { net.clearMobs(); return; } // the server spawns them
     mobs.length = 0;
@@ -4021,7 +4021,7 @@
     }
   }
 
-  // ---- Hostile mobs: night only, with aggro ------------------------------
+  // ---- Hostile mobs: spawn in darkness, with aggro --------------------------
   const {
     HOSTILE_TYPES, NIGHT_HOSTILE_CAP, HOSTILE_SPAWN_INTERVAL, HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX,
     DAWN_POOF_SPREAD, AGGRO_RADIUS, AGGRO_RADIUS_SNEAK, AGGRO_LOSE, HOSTILE_STATS, MOB_DROPS
@@ -4050,26 +4050,34 @@
     }
   }
 
+  // Hostiles spawn wherever the light level is 0: the surface at night,
+  // unlit caves at any hour. Torch light stops them spawning but doesn't
+  // remove them; daylight poofs only the ones out under the open sky.
+  const getBlockFn = (x, y, z) => world.getBlock(x, y, z);
+  const emitFn = (x, y, z, id) => world.getEmitAt(x, y, z, id);
   function updateHostilePopulation(dt) {
-    if (isNightTime()) {
-      let count = 0;
-      for (const m of mobs) if (HOSTILE_TYPES[m.type]) count++;
-      if (count >= NIGHT_HOSTILE_CAP) return;
+    const night = isNightTime();
+    let count = 0;
+    for (const m of mobs) if (HOSTILE_TYPES[m.type]) count++;
+    if (count < NIGHT_HOSTILE_CAP) {
       hostileSpawnTimer -= dt;
-      if (hostileSpawnTimer > 0) return;
-      hostileSpawnTimer = HOSTILE_SPAWN_INTERVAL;
-      // A few tries to find dry land; skip this beat if none is found.
-      for (let tries = 0; tries < 4; tries++) {
-        const [mx, mz] = randomSpotNearPlayer(HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX);
-        const m = createMobOfType(Math.random() < 0.6 ? 'zombie' : 'skeleton', mx, mz);
-        if (m) { mobs.push(m); break; }
+      if (hostileSpawnTimer <= 0) {
+        hostileSpawnTimer = HOSTILE_SPAWN_INTERVAL;
+        // A few tries to find a dark spot; skip this beat if none is found.
+        for (let tries = 0; tries < 4; tries++) {
+          const [mx, mz] = randomSpotNearPlayer(HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX);
+          const surf = world.getSurfaceHeight(Math.floor(mx), Math.floor(mz));
+          const y = VoxelShared.hostileSpawnY(getBlockFn, emitFn, mx, mz, player.y, 24, night, surf);
+          if (y === null) continue;
+          const m = createMobOfType(Math.random() < 0.6 ? 'zombie' : 'skeleton', mx, mz, y);
+          if (m) { mobs.push(m); break; }
+        }
       }
-      return;
     }
-    // Daytime: every hostile poofs out, one by one over a few seconds.
     for (let i = mobs.length - 1; i >= 0; i--) {
       const m = mobs[i];
       if (!HOSTILE_TYPES[m.type]) continue;
+      if (night || !VoxelShared.exposedToSky(getBlockFn, m.x, m.y, m.z)) { m.poofIn = undefined; continue; }
       if (m.poofIn === undefined) m.poofIn = Math.random() * DAWN_POOF_SPREAD;
       m.poofIn -= dt;
       if (m.poofIn <= 0) {

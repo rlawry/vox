@@ -153,9 +153,9 @@ class Sim {
 
   // ---- mobs -----------------------------------------------------------------
   // Land mobs only: returns null (and adds nothing) if (x, z) is water.
-  createMob(type, x, z) {
+  createMob(type, x, z, atY = null) {
     const bx = Math.floor(x), bz = Math.floor(z);
-    const y = V.landSpawnY((gx, gy, gz) => this.world.getBlock(gx, gy, gz), x, z,
+    const y = atY !== null ? atY : V.landSpawnY((gx, gy, gz) => this.world.getBlock(gx, gy, gz), x, z,
       this.world.terrain.getSurfaceHeight(bx, bz) + 1);
     if (y === null) return null;
     const m = {
@@ -205,7 +205,9 @@ class Sim {
         if (this.createMob(PASSIVE_TYPES[(this.nextId) % PASSIVE_TYPES.length], x, z)) passive++;
       }
 
-      if (night && hostile < NIGHT_HOSTILE_CAP) {
+      // Hostiles spawn wherever the light level is 0: the surface at night,
+      // unlit caves at any hour.
+      if (hostile < NIGHT_HOSTILE_CAP) {
         const t = (this.hostileTimers.get(p.name) || 0) - dt;
         if (t > 0) {
           this.hostileTimers.set(p.name, t);
@@ -214,21 +216,44 @@ class Sim {
           for (let tries = 0; tries < 4; tries++) {
             const [x, z] = this.randomSpotNear(p, HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX);
             if (this.nearestPlayerDist(x, z, players) < HOSTILE_SPAWN_MIN) continue;
-            if (this.createMob(rand() < 0.6 ? 'zombie' : 'skeleton', x, z)) break;
+            const y = this.darkSpawnY(x, z, p.s.y, night);
+            if (y !== null && this.createMob(rand() < 0.6 ? 'zombie' : 'skeleton', x, z, y)) break;
           }
         }
       }
     }
 
-    if (!night) {
-      // Daytime: every hostile poofs out, one by one over a few seconds.
-      for (const m of Array.from(this.mobs.values())) {
-        if (!HOSTILE_TYPES[m.type]) continue;
-        if (m.poofIn === undefined) m.poofIn = rand() * DAWN_POOF_SPREAD;
-        m.poofIn -= dt;
-        if (m.poofIn <= 0) this.removeMob(m, 'poof', null);
-      }
+    // Daytime: hostiles out under the open sky poof, one by one over a few
+    // seconds. Underground (or under a roof) they stay until killed.
+    for (const m of Array.from(this.mobs.values())) {
+      if (!HOSTILE_TYPES[m.type]) continue;
+      if (night || !V.exposedToSky(this.getBlockFn, m.x, m.y, m.z)) { m.poofIn = undefined; continue; }
+      if (m.poofIn === undefined) m.poofIn = rand() * DAWN_POOF_SPREAD;
+      m.poofIn -= dt;
+      if (m.poofIn <= 0) this.removeMob(m, 'poof', null);
     }
+  }
+
+  get getBlockFn() {
+    return this._getBlock || (this._getBlock = (x, y, z) => this.world.getBlock(x, y, z));
+  }
+
+  // Light from torches, lanterns and burning furnaces.
+  get emitFn() {
+    return this._emit || (this._emit = (x, y, z, id) => {
+      if (id === FURNACE_ID) {
+        const f = this.state.furnaces[`${x},${y},${z}`];
+        return f && f.burn > 0 ? V.FURNACE_LIGHT : 0;
+      }
+      return V.EMIT[id];
+    });
+  }
+
+  // Feet height for a hostile in column (x, z) near a player at height py,
+  // or null if nowhere there is dark.
+  darkSpawnY(x, z, py, night) {
+    const surf = this.world.terrain.getSurfaceHeight(Math.floor(x), Math.floor(z));
+    return V.hostileSpawnY(this.getBlockFn, this.emitFn, x, z, py, 24, night, surf);
   }
 
   // A skipped night: every hostile poofs within about a second.

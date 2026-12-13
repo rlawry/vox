@@ -23,7 +23,10 @@ WHAT YOU CAN DO TOGETHER
     Coal is near the surface, iron is deeper, gold is anywhere, and
     diamonds are WAY down at the bottom.
   * Fight animals and monsters together. Zombies and skeletons come
-    out at night. Skeletons shoot arrows!
+    out wherever it's pitch dark: outside at night, or in unlit caves
+    any time. Daylight makes the ones out in the open vanish, but in a
+    cave you have to fight them. Torches stop new ones appearing.
+    Skeletons shoot arrows!
   * Fight EACH OTHER. You can hurt each other. When you die, you drop
     everything you were carrying, so someone can grab it.
   * Chat with each other.

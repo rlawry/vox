@@ -107,7 +107,7 @@
   const MOB_SPAWN_MAX = 96;
   const MOB_LEASH = 128;
   const MOB_REST_CHANCE = 0.4; // share of wander turns spent standing still
-  const NIGHT_HOSTILE_CAP = 16;
+  const NIGHT_HOSTILE_CAP = 16;       // hostiles per player, night or (in caves) day
   const HOSTILE_SPAWN_INTERVAL = 1.2; // seconds between night spawns
   const HOSTILE_SPAWN_MIN = 24, HOSTILE_SPAWN_MAX = 72;
   const DAWN_POOF_SPREAD = 4;         // dawn despawns are staggered over this many seconds
@@ -247,6 +247,109 @@
     if (below === 7 || below === BIRCH_LEAVES_ID) return null; // not on treetops
     if (getBlock(bx, y + 1, bz) !== 0) return null;
     return y;
+  }
+
+  // ---- Darkness, for hostile spawning ----------------------------------------
+  // Hostiles spawn only where the light level is 0: no torch, lantern or lit
+  // furnace light reaching the spot, and no daylight. Daylight is a straight
+  // look up the column: a mob with nothing but air, water, glass, leaves or
+  // torches above it is out under the sky. Torch light only stops spawning; it
+  // never removes a mob that is already there.
+  const BLOCK_LIGHT_MAX = 28;   // same scale as the client's lighting
+  const FURNACE_LIGHT = 22;     // a burning furnace
+  const EMIT = new Uint8Array(256);
+  EMIT[24] = 28;                // glow lantern
+  for (let id = 0; id < 256; id++) if (IS_TORCH[id]) EMIT[id] = 24;
+  const LIGHT_THRU = new Uint8Array(256); // light spreads through these
+  const SUN_THRU = new Uint8Array(256);   // and the sun shines down through these
+  // Filled on first use: the water table is defined further down.
+  let thruReady = false;
+  function fillThru() {
+    for (let id = 0; id < 256; id++) {
+      if (id === 0 || IS_WATER[id] || IS_TORCH[id] || id === 10 || id === 7 || id === 73 || id === 74 || id === 75) {
+        LIGHT_THRU[id] = 1;
+        SUN_THRU[id] = 1;
+      }
+    }
+    LIGHT_THRU[71] = 1; // a chest is smaller than its cell
+    thruReady = true;
+  }
+
+  // Is a mob standing at (x, y, z) under open sky?
+  function exposedToSky(getBlock, x, y, z) {
+    if (!thruReady) fillThru();
+    const bx = Math.floor(x), bz = Math.floor(z);
+    for (let yy = Math.floor(y) + 1; yy < MAX_Y; yy++) {
+      if (!SUN_THRU[getBlock(bx, yy, bz)]) return false;
+    }
+    return true;
+  }
+
+  // Does any block light reach cell (x, y, z)? Spreads out from the cell
+  // through open cells (one level lost per block, as the client's lighting
+  // does) looking for something bright enough to reach back. emitAt(x, y, z,
+  // id) gives a block's light (so a furnace can be lit or not).
+  const LR = BLOCK_LIGHT_MAX - 1, LSPAN = LR * 2 + 1;
+  const lightSeen = new Uint32Array(LSPAN * LSPAN * LSPAN);
+  const lightQueue = new Int32Array(LSPAN * LSPAN * LSPAN * 4);
+  let lightStamp = 0;
+  function blockLit(getBlock, emitAt, x, y, z) {
+    if (!thruReady) fillThru();
+    if (++lightStamp >= 0xffffffff) { lightSeen.fill(0); lightStamp = 1; }
+    const idx = (dx, dy, dz) => ((dy + LR) * LSPAN + (dz + LR)) * LSPAN + (dx + LR);
+    let head = 0, tail = 0;
+    lightSeen[idx(0, 0, 0)] = lightStamp;
+    lightQueue[tail++] = 0; lightQueue[tail++] = 0; lightQueue[tail++] = 0; lightQueue[tail++] = 0;
+    while (head < tail) {
+      const dx = lightQueue[head++], dy = lightQueue[head++], dz = lightQueue[head++], d = lightQueue[head++];
+      const id = getBlock(x + dx, y + dy, z + dz);
+      if (id && emitAt(x + dx, y + dy, z + dz, id) > d) return true;
+      if (d > 0 && !LIGHT_THRU[id]) continue; // a solid emitter is checked, not passed through
+      if (d + 1 >= BLOCK_LIGHT_MAX) continue;
+      for (let k = 0; k < 6; k++) {
+        const nx = dx + (k === 0 ? 1 : k === 1 ? -1 : 0);
+        const ny = dy + (k === 2 ? 1 : k === 3 ? -1 : 0);
+        const nz = dz + (k === 4 ? 1 : k === 5 ? -1 : 0);
+        if (y + ny < MIN_Y || y + ny >= MAX_Y) continue;
+        const i = idx(nx, ny, nz);
+        if (lightSeen[i] === lightStamp) continue;
+        lightSeen[i] = lightStamp;
+        lightQueue[tail++] = nx; lightQueue[tail++] = ny; lightQueue[tail++] = nz; lightQueue[tail++] = d + 1;
+      }
+    }
+    return false;
+  }
+
+  // Is the light level 0 where a mob would stand at (x, y, z)? By day the sun
+  // lights everything under open sky and everything near the surface; deep
+  // enough underground it is dark whatever the time.
+  function isDarkSpot(getBlock, emitAt, x, y, z, night, surfaceY) {
+    if (!night && (y >= surfaceY - 2 || exposedToSky(getBlock, x, y, z))) return false;
+    return !blockLit(getBlock, emitAt, x, y, z) && !blockLit(getBlock, emitAt, x, y + 1, z);
+  }
+
+  // A hostile's feet height in column (x, z), within `range` blocks of
+  // height nearY: any cell, surface or cave, with solid dry ground below,
+  // room for a body and a light level of 0. Null if there is none.
+  function hostileSpawnY(getBlock, emitAt, x, z, nearY, range, night, surfaceY) {
+    const bx = Math.floor(x), bz = Math.floor(z);
+    const lo = Math.max(MIN_Y + 1, Math.floor(nearY) - range);
+    const hi = Math.min(MAX_Y - 3, Math.floor(nearY) + range);
+    const spots = [];
+    for (let y = lo; y <= hi; y++) {
+      if (getBlock(bx, y, bz) !== 0 || getBlock(bx, y + 1, bz) !== 0) continue;
+      const below = getBlock(bx, y - 1, bz);
+      if (below === 0 || IS_WATER[below] || PASSABLE[below] || below === 7 || below === BIRCH_LEAVES_ID) continue;
+      spots.push(y);
+    }
+    // Try a few at random; each check spreads light, so don't test them all.
+    for (let n = 0; n < 3 && spots.length; n++) {
+      const i = Math.floor(Math.random() * spots.length);
+      const y = spots[i];
+      spots.splice(i, 1);
+      if (isDarkSpot(getBlock, emitAt, bx, y, bz, night, surfaceY)) return y;
+    }
+    return null;
   }
 
   // ---- Flowing water ----------------------------------------------------------
@@ -1022,6 +1125,7 @@
     TORCH_ID, WATER_ID, FURNACE_ID, DAY_LENGTH_SECONDS,
     WALL_TORCH_BASE, WALL_TORCH_DIRS, IS_TORCH,
     STRING_ID, LADDER_ID, ROPE_ID, PASSABLE, CLIMBABLE, leadsIntoWater, shoreYaw, landSpawnY,
+    EMIT, FURNACE_LIGHT, exposedToSky, blockLit, isDarkSpot, hostileSpawnY,
     SMELT_RECIPES, FUEL_VALUES, SMELT_SECONDS, furnaceCanOutput, tickFurnace,
     FLOW_BASE, FLOW_MAX, FALLING_WATER_ID, FLOW_STEP_SECONDS, IS_WATER, isFlowingWater, waterHeight, WaterFlow,
     ARROW_ID, BOW_ID, rollMobDrops, moveMob, MOB_JUMP,
