@@ -300,13 +300,17 @@ class Sim {
       // high to hop is in the way.
       m.aiTimer = 1.4 + rand() * 2.2;
       m.yaw = m.blocked ? m.yaw + Math.PI * (0.5 + rand()) : rand() * Math.PI * 2;
+      // Now and then stand still for a while (look around, graze).
+      m.resting = !m.blocked && rand() < V.MOB_REST_CHANCE;
       // In the water: swim for the nearest bank instead.
       m.toShore = !!m.inWater;
       if (m.inWater) {
+        m.resting = false;
         const yaw = V.shoreYaw(m, (x, y, z) => this.world.isSolidAt(x, y, z), (x, y, z) => V.IS_WATER[this.world.getBlock(x, y, z)] === 1);
         if (yaw !== null) { m.yaw = yaw; m.aiTimer = 2.5; }
       }
     }
+    if (!target && m.resting) moveSpd = 0;
 
     m.vx = m.vx * 0.85 + (-Math.sin(m.yaw) * moveSpd) * 0.15;
     m.vz = m.vz * 0.85 + (-Math.cos(m.yaw) * moveSpd) * 0.15;

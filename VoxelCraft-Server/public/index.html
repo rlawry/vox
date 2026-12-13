@@ -1334,7 +1334,6 @@
         if (dx * dx + dz * dz > 36) { m.x = m.tx; m.y = m.ty; m.z = m.tz; }
         else { m.x += dx * km; m.y += (m.ty - m.y) * km; m.z += dz * km; }
         m.yaw += Math.atan2(Math.sin(m.tyaw - m.yaw), Math.cos(m.tyaw - m.yaw)) * km;
-        m.walkPhase += dt * 7;
         if (m.hurtTimer > 0) m.hurtTimer -= dt;
         if (m.alertTimer > 0) m.alertTimer -= dt;
       }
@@ -5186,17 +5185,20 @@
       } else if (m.aiTimer <= 0 || m.blocked || (m.inWater && !m.toShore)) {
         m.aiTimer = 1.4 + Math.random() * 2.2;
         m.yaw = m.blocked ? m.yaw + Math.PI * (0.5 + Math.random()) : Math.random() * Math.PI * 2;
+        // Now and then stand still for a while (look around, graze).
+        m.resting = !m.blocked && Math.random() < VoxelShared.MOB_REST_CHANCE;
         // In the water: swim for the nearest bank instead.
         m.toShore = !!m.inWater;
         if (m.inWater) {
+          m.resting = false;
           const yaw = VoxelShared.shoreYaw(m, isSolidAt, (x, y, z) => IS_WATER[world.getBlock(x, y, z)] === 1);
           if (yaw !== null) { m.yaw = yaw; m.aiTimer = 2.5; }
         }
       }
 
+      if (!m.aggro && m.resting) moveSpd = 0;
       m.vx = m.vx * 0.85 + (-Math.sin(m.yaw) * moveSpd) * 0.15;
       m.vz = m.vz * 0.85 + (-Math.cos(m.yaw) * moveSpd) * 0.15;
-      m.walkPhase += dt * 7;
       VoxelShared.moveMob(m, dt, isSolidAt, (x, y, z) => IS_WATER[world.getBlock(x, y, z)] === 1);
       if (!m.inWater) m.toShore = false;
 
@@ -5479,6 +5481,244 @@
 
   // A blocky person at r.x/y/z (feet) facing r.yaw, head tilted by r.pitch.
   // Limbs are boxes hung from a pivot and rotated about the body's right axis.
+  // ---- Mob models -------------------------------------------------------------
+  // Walking is driven by how far a mob actually moved since the last frame
+  // (works the same for single-player mobs and the server's), so legs stop
+  // when it stands still. Idle mobs look around now and then; grazers dip
+  // their heads.
+  function animateMob(m) {
+    const now = performance.now() / 1000;
+    if (m._at === undefined) {
+      m._at = now; m._px = m.x; m._pz = m.z; m._walk = 0;
+      m._seed = Math.random() * 100;
+      if (!Number.isFinite(m.walkPhase)) m.walkPhase = 0;
+    }
+    const dt = Math.min(0.1, Math.max(0.001, now - m._at));
+    const speed = Math.hypot(m.x - m._px, m.z - m._pz) / dt;
+    m._at = now; m._px = m.x; m._pz = m.z;
+    const target = Math.min(1, speed / 2.2);
+    m._walk += (target - m._walk) * Math.min(1, dt * 8);
+    m.walkPhase += dt * (3 + Math.min(speed, 5) * 2.6) * (m._walk > 0.05 ? 1 : 0);
+    const t = now + m._seed;
+    // Idle: a slow look around, and every so often a head-down graze.
+    const idle = 1 - m._walk;
+    const lookYaw = (Math.sin(t * 0.45) * 0.5 + Math.sin(t * 0.17) * 0.3) * idle;
+    const graze = Math.max(0, Math.sin(t * 0.21) - 0.55) / 0.45; // 0..1, ~1/4 of the time
+    return { walk: m._walk, phase: m.walkPhase, t, lookYaw, graze: graze * idle, idle };
+  }
+
+  // Parts are boxes hung from a pivot in the mob's own frame (r = right,
+  // u = up from its feet, f = forward), turned by `yaw` about up and then
+  // `pitch` about right. A positive pitch swings what hangs below forward.
+  // `c` is the box centre and `s` its size in the turned frame.
+  function mobRig(arr, m, hurt) {
+    const cyw = Math.cos(m.yaw), syw = Math.sin(m.yaw);
+    const R = [cyw, 0, -syw], U = [0, 1, 0], F = [-syw, 0, -cyw];
+    const sky = dynSkyLight, blk = dynBlockLight;
+    const tint = (c) => hurt ? [Math.min(1, c[0] * 0.45 + 0.6), c[1] * 0.35, c[2] * 0.35] : c;
+    return (piv, pitch, yaw, c, sz, col, glow = false) => {
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const R1 = [R[0] * cy + F[0] * sy, 0, R[2] * cy + F[2] * sy];
+      const F1 = [F[0] * cy - R[0] * sy, 0, F[2] * cy - R[2] * sy];
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const B = [U[0] * cp - F1[0] * sp, U[1] * cp - F1[1] * sp, U[2] * cp - F1[2] * sp];
+      const C = [F1[0] * cp + U[0] * sp, F1[1] * cp + U[1] * sp, F1[2] * cp + U[2] * sp];
+      const o = [m.x + R[0] * piv[0] + F[0] * piv[2], m.y + piv[1], m.z + R[2] * piv[0] + F[2] * piv[2]];
+      appendOrientedBox(arr, o, R1, B, C, c, sz, glow ? col : tint(col), sky, glow ? 1.0 : blk);
+    };
+  }
+
+  // Zombies and skeletons.
+  function appendBipedMob(arr, m, an) {
+    const hurt = m.hurtTimer > 0;
+    const part = mobRig(arr, m, hurt);
+    const skel = m.type === 'skeleton';
+    const stride = Math.sin(an.phase) * 0.62 * an.walk;
+    const bob = Math.abs(Math.sin(an.phase)) * 0.045 * an.walk;
+    const hip = 0.72 + bob;
+    const neck = 1.4 + bob;
+    const eyes = m.aggro ? [1.0, 0.15, 0.08] : (skel ? [0.08, 0.08, 0.09] : [0.1, 0.13, 0.08]);
+    const headYaw = m.aggro ? 0 : an.lookYaw;
+    const headPitch = m.aggro ? 0 : Math.sin(an.t * 0.6) * 0.08;
+    const head = (c, s, col, glow) => part([0, neck, 0], headPitch, headYaw, c, s, col, glow);
+
+    if (!skel) {
+      const SKIN = [0.36, 0.62, 0.32], SKIN_D = [0.27, 0.5, 0.24];
+      const SHIRT = [0.16, 0.55, 0.62], SHIRT_D = [0.11, 0.42, 0.48];
+      const PANTS = [0.24, 0.26, 0.6], SHOE = [0.2, 0.2, 0.22];
+      // Legs swing from the hip, shuffling a little stiffly.
+      for (const side of [-1, 1]) {
+        const a = stride * side * 0.85;
+        part([0.125 * side, hip, 0], a, 0, [0, -0.33, 0], [0.23, 0.66, 0.24], PANTS);
+        part([0.125 * side, hip, 0], a, 0, [0, -0.66, 0.02], [0.24, 0.1, 0.27], SHOE);
+      }
+      // Torso: torn shirt with skin showing through.
+      part([0, hip, 0], 0, 0, [0, 0.34, 0], [0.5, 0.68, 0.27], SHIRT);
+      part([0, hip, 0], 0, 0, [0, 0.03, 0], [0.51, 0.08, 0.28], SHIRT_D);
+      part([0, hip, 0], 0, 0, [-0.12, 0.46, 0.137], [0.1, 0.12, 0.02], SKIN);
+      part([0, hip, 0], 0, 0, [0.1, 0.18, 0.137], [0.14, 0.08, 0.02], SKIN);
+      // Arms held out in front, swaying; reaching higher when hunting.
+      const reach = m.aggro ? 1.52 : 1.3;
+      for (const side of [-1, 1]) {
+        const a = reach + Math.sin(an.t * 2.2 + side) * 0.06 + stride * side * 0.15;
+        part([0.33 * side, neck - 0.06, 0], a, 0, [0, -0.15, 0], [0.2, 0.32, 0.2], SHIRT);
+        part([0.33 * side, neck - 0.06, 0], a, 0, [0, -0.47, 0], [0.18, 0.34, 0.18], SKIN);
+      }
+      // Head: green skin, dark brows and sunken eyes, a slack mouth.
+      head([0, 0.24, 0], [0.48, 0.48, 0.48], SKIN);
+      head([0, 0.47, 0], [0.49, 0.06, 0.49], SKIN_D);
+      head([0, 0.33, 0.243], [0.36, 0.04, 0.02], SKIN_D);
+      for (const side of [-1, 1]) head([0.11 * side, 0.26, 0.245], [0.1, 0.08, 0.02], eyes, m.aggro);
+      head([0, 0.12, 0.245], [0.2, 0.05, 0.02], [0.18, 0.26, 0.15]);
+    } else {
+      const BONE = [0.86, 0.86, 0.82], BONE_D = [0.7, 0.7, 0.66], HOLE = [0.1, 0.1, 0.11];
+      // Thin leg bones and a pelvis.
+      for (const side of [-1, 1]) {
+        const a = stride * side;
+        part([0.1 * side, hip, 0], a, 0, [0, -0.34, 0], [0.11, 0.68, 0.11], BONE);
+        part([0.1 * side, hip, 0], a, 0, [0, -0.35, 0], [0.13, 0.05, 0.13], BONE_D); // knee
+      }
+      part([0, hip, 0], 0, 0, [0, 0.03, 0], [0.32, 0.08, 0.15], BONE);
+      // Spine and ribs, so you can see through the chest.
+      part([0, hip, 0], 0, 0, [0, 0.34, -0.06], [0.09, 0.66, 0.09], BONE_D);
+      for (const ry of [0.24, 0.38, 0.52]) part([0, hip, 0], 0, 0, [0, ry, 0], [0.42, 0.06, 0.22], BONE);
+      part([0, hip, 0], 0, 0, [0, 0.64, 0], [0.5, 0.07, 0.16], BONE);
+      // Arms: hanging and swinging; both up and aiming while hunting.
+      for (const side of [-1, 1]) {
+        const a = m.aggro ? (side > 0 ? 1.5 : 1.42) : -stride * side * 0.8;
+        const yawIn = m.aggro ? -0.25 * side : 0;
+        part([0.29 * side, neck - 0.06, 0], a, yawIn, [0, -0.33, 0], [0.1, 0.66, 0.1], BONE);
+      }
+      if (m.aggro) {
+        // A bow held upright in the left hand.
+        const WOODC = [0.45, 0.3, 0.16], STRING = [0.9, 0.9, 0.88];
+        const bowPart = (c, s, col) => part([-0.29, neck - 0.06, 0], 1.42, 0.25, c, s, col);
+        for (let i = -2; i <= 2; i++) {
+          const z = i * 0.13, bulge = 0.09 * (1 - (i / 2.2) ** 2);
+          bowPart([0, -0.68 - bulge, z], [0.05, 0.05, 0.15], WOODC);
+        }
+        bowPart([0, -0.6, 0], [0.015, 0.015, 0.6], STRING);
+      }
+      // Skull: dark eye sockets (glowing red when hunting), nose hole, teeth.
+      head([0, 0.24, 0], [0.46, 0.44, 0.46], BONE);
+      head([0, 0.05, 0.02], [0.36, 0.06, 0.4], BONE_D);
+      for (const side of [-1, 1]) head([0.11 * side, 0.27, 0.235], [0.12, 0.1, 0.02], m.aggro ? eyes : HOLE, m.aggro);
+      head([0, 0.17, 0.235], [0.06, 0.06, 0.02], HOLE);
+      head([0, 0.08, 0.235], [0.26, 0.03, 0.02], HOLE);
+    }
+
+    // "!" over the head for a moment when it first spots the player.
+    if (m.alertTimer > 0) {
+      const jump = Math.sin(m.alertTimer * 18) * 0.03;
+      part([0, 0, 0], 0, 0, [0, 2.28 + jump, 0], [0.1, 0.3, 0.1], [1.0, 0.2, 0.15], true);
+      part([0, 0, 0], 0, 0, [0, 2.03 + jump, 0], [0.1, 0.1, 0.1], [1.0, 0.2, 0.15], true);
+    }
+  }
+
+  // Cows, pigs, wolves and foxes: legs swing in diagonal pairs from the hips,
+  // the body bobs, heads turn and graze, tails swish.
+  function appendQuadrupedMob(arr, m, an) {
+    const hurt = m.hurtTimer > 0;
+    const part = mobRig(arr, m, hurt);
+    const gait = Math.sin(an.phase) * 0.55 * an.walk;
+    const bob = Math.abs(Math.cos(an.phase)) * 0.035 * an.walk;
+    const legs = (hipY, front, back, half, w, len, col, hoof, hoofCol) => {
+      for (const [f, r, ph] of [[front, -half, 1], [front, half, -1], [back, -half, -1], [back, half, 1]]) {
+        part([r, hipY, f], gait * ph, 0, [0, -len / 2, 0], [w, len, w], col);
+        if (hoof) part([r, hipY, f], gait * ph, 0, [0, -len + hoof / 2, 0], [w + 0.01, hoof, w + 0.01], hoofCol);
+      }
+    };
+    const EYE_W = [0.95, 0.95, 0.95], EYE_B = [0.07, 0.07, 0.08];
+
+    if (m.type === 'cow') {
+      const HIDE = [0.38, 0.25, 0.16], SPOT = [0.93, 0.91, 0.86], HOOF = [0.16, 0.12, 0.1];
+      legs(0.52, 0.36, -0.36, 0.22, 0.17, 0.52, HIDE, 0.08, HOOF);
+      const by = 0.86 + bob;
+      part([0, by, 0], 0, 0, [0, 0, 0], [0.74, 0.66, 1.18], HIDE);
+      // White patches on the sides and back.
+      part([0, by, 0], 0, 0, [0.372, 0.06, 0.18], [0.02, 0.34, 0.4], SPOT);
+      part([0, by, 0], 0, 0, [-0.372, -0.04, -0.2], [0.02, 0.3, 0.36], SPOT);
+      part([0, by, 0], 0, 0, [0.1, 0.332, -0.3], [0.36, 0.02, 0.3], SPOT);
+      part([0, by, 0], 0, 0, [0, -0.34, -0.3], [0.26, 0.08, 0.22], [0.93, 0.66, 0.68]); // udder
+      // Tail swishing from the rump.
+      const swish = Math.sin(an.t * 2.1) * 0.35;
+      part([0, by + 0.25, -0.6], -0.2, swish, [0, -0.28, 0], [0.06, 0.56, 0.06], HIDE);
+      part([0, by + 0.25, -0.6], -0.2, swish, [0, -0.56, 0], [0.1, 0.12, 0.1], [0.2, 0.14, 0.1]);
+      // Head: dips to graze, turns to look around.
+      const hp = an.graze * 0.95 + Math.sin(an.phase * 2) * 0.05 * an.walk;
+      const head = (c, s, col) => part([0, by + 0.12, 0.56], hp, an.lookYaw * 0.8, c, s, col);
+      head([0, 0.04, 0.2], [0.44, 0.44, 0.34], HIDE);
+      head([0, -0.08, 0.39], [0.34, 0.2, 0.06], [0.88, 0.7, 0.66]);              // muzzle
+      for (const side of [-1, 1]) {
+        head([0.08 * side, -0.06, 0.425], [0.05, 0.05, 0.02], [0.35, 0.2, 0.2]); // nostrils
+        head([0.13 * side, 0.12, 0.372], [0.07, 0.07, 0.02], EYE_B);
+        head([0.26 * side, 0.2, 0.2], [0.1, 0.1, 0.06], [0.88, 0.85, 0.74]);    // horns
+        head([0.3 * side, 0.3, 0.2], [0.06, 0.14, 0.06], [0.88, 0.85, 0.74]);
+        head([0.27 * side, 0.08, 0.12], [0.14, 0.06, 0.1], HIDE);                // ears
+      }
+      head([0, 0.24, 0.24], [0.2, 0.04, 0.14], SPOT);
+    } else if (m.type === 'pig') {
+      const PINK = [0.95, 0.63, 0.68], PINK_D = [0.86, 0.5, 0.56], SNOUT = [0.97, 0.72, 0.76];
+      legs(0.3, 0.28, -0.28, 0.18, 0.17, 0.3, PINK, 0.05, PINK_D);
+      const by = 0.56 + bob;
+      part([0, by, 0], 0, 0, [0, 0, 0], [0.62, 0.52, 0.92], PINK);
+      part([0, by, 0], 0, 0, [0, 0.262, 0.05], [0.4, 0.02, 0.5], PINK_D);
+      // Curly tail.
+      const wag = Math.sin(an.t * 5) * 0.4;
+      part([0, by + 0.12, -0.46], -2.0, wag, [0, -0.07, 0], [0.06, 0.14, 0.06], PINK_D);
+      part([0, by + 0.12, -0.46], -2.0, wag, [0, -0.14, 0.05], [0.06, 0.06, 0.1], PINK_D);
+      const hp = an.graze * 0.7;
+      const head = (c, s, col) => part([0, by + 0.04, 0.44], hp, an.lookYaw, c, s, col);
+      head([0, 0.06, 0.2], [0.46, 0.44, 0.42], PINK);
+      head([0, -0.02, 0.43], [0.24, 0.18, 0.06], SNOUT);
+      for (const side of [-1, 1]) {
+        head([0.05 * side, -0.02, 0.465], [0.05, 0.07, 0.02], [0.55, 0.3, 0.33]); // nostrils
+        head([0.13 * side, 0.15, 0.413], [0.08, 0.08, 0.02], EYE_W);
+        head([0.15 * side, 0.15, 0.42], [0.04, 0.08, 0.02], EYE_B);
+        head([0.17 * side, 0.3, 0.26], [0.14, 0.06, 0.12], PINK_D);              // ears
+      }
+    } else if (m.type === 'wolf') {
+      const FUR = [0.78, 0.79, 0.82], FUR_D = [0.6, 0.61, 0.65], FUR_L = [0.9, 0.9, 0.91];
+      legs(0.46, 0.26, -0.26, 0.13, 0.13, 0.46, FUR_L, 0, null);
+      const by = 0.62 + bob;
+      part([0, by, -0.1], 0, 0, [0, 0, 0], [0.38, 0.36, 0.62], FUR);
+      part([0, by, 0.22], 0, 0, [0, 0.03, 0], [0.5, 0.46, 0.36], FUR_L);           // ruff
+      part([0, by, -0.1], 0, 0, [0, 0.182, -0.05], [0.26, 0.02, 0.44], FUR_D);       // saddle
+      // Tail held up and back, wagging.
+      part([0, by + 0.1, -0.42], -2.25, Math.sin(an.t * (m._walk > 0.3 ? 9 : 3)) * 0.35, [0, -0.22, 0], [0.11, 0.44, 0.11], FUR_D);
+      const hp = Math.sin(an.phase * 2) * 0.06 * an.walk;
+      const head = (c, s, col) => part([0, by + 0.12, 0.4], hp, an.lookYaw, c, s, col);
+      head([0, 0.02, 0.14], [0.36, 0.34, 0.28], FUR);
+      head([0, -0.06, 0.34], [0.18, 0.14, 0.16], FUR_L);                           // muzzle
+      head([0, -0.01, 0.425], [0.08, 0.06, 0.02], [0.1, 0.1, 0.1]);                // nose
+      for (const side of [-1, 1]) {
+        head([0.09 * side, 0.07, 0.285], [0.06, 0.05, 0.02], EYE_B);
+        head([0.11 * side, 0.24, 0.1], [0.1, 0.14, 0.06], FUR_D);                   // ears
+      }
+    } else { // fox
+      const ORANGE = [0.9, 0.44, 0.15], WHITE = [0.97, 0.94, 0.9], BLACK = [0.13, 0.11, 0.1];
+      legs(0.3, 0.22, -0.22, 0.1, 0.1, 0.3, BLACK, 0, null);
+      const by = 0.45 + bob;
+      part([0, by, 0], 0, 0, [0, 0, 0], [0.34, 0.3, 0.66], ORANGE);
+      part([0, by, 0], 0, 0, [0, -0.15, 0.08], [0.26, 0.02, 0.42], WHITE);          // belly
+      // Big bushy tail, low and swaying, with a white tip.
+      const sway = Math.sin(an.t * 2.4) * 0.3;
+      part([0, by + 0.05, -0.33], -1.95, sway, [0, -0.26, 0], [0.2, 0.42, 0.2], ORANGE);
+      part([0, by + 0.05, -0.33], -1.95, sway, [0, -0.52, 0], [0.18, 0.12, 0.18], WHITE);
+      const hp = an.graze * 0.5;
+      const head = (c, s, col) => part([0, by + 0.1, 0.32], hp, an.lookYaw, c, s, col);
+      head([0, 0.02, 0.12], [0.34, 0.28, 0.26], ORANGE);
+      head([0, -0.07, 0.3], [0.18, 0.1, 0.14], WHITE);                             // muzzle
+      head([0, -0.04, 0.375], [0.07, 0.05, 0.02], BLACK);                           // nose
+      for (const side of [-1, 1]) {
+        head([0.13 * side, -0.06, 0.2], [0.1, 0.1, 0.16], WHITE);                    // cheeks
+        head([0.08 * side, 0.06, 0.252], [0.06, 0.05, 0.02], BLACK);
+        head([0.1 * side, 0.21, 0.08], [0.1, 0.14, 0.05], ORANGE);                   // ears
+        head([0.1 * side, 0.3, 0.08], [0.1, 0.05, 0.05], BLACK);
+      }
+    }
+  }
+
   function appendPlayerModel(arr, r) {
     setDynLight(r.x, r.y + 1, r.z);
     const sky = dynSkyLight, blk = dynBlockLight;
@@ -5896,46 +6136,15 @@
     // Animated Multi-Part Voxel Mobs
     for (const m of mobs) {
       const hurt = m.hurtTimer > 0;
-      const swing = Math.sin(m.walkPhase) * 0.35;
+      const anim = animateMob(m);
+      const swing = Math.sin(m.walkPhase) * 0.35 * anim.walk;
       setDynLight(m.x, m.y + 1, m.z);
       // appendColoredBox turns a box the opposite way to the facing used to
       // place a mob's parts (forward = -sin/-cos of yaw); this angle lines the
       // boxes up with it, so bodies, arms and legs point where the mob faces.
       const boxYaw = Math.PI - m.yaw;
       if (m.type === 'zombie' || m.type === 'skeleton') {
-        const isSkel = m.type === 'skeleton';
-        const headCol = hurt ? [1, 0.2, 0.2] : (isSkel ? [0.88, 0.88, 0.85] : [0.32, 0.65, 0.32]);
-        const bodyCol = hurt ? [1, 0.2, 0.2] : (isSkel ? [0.78, 0.78, 0.75] : [0.18, 0.58, 0.68]);
-        const legCol  = hurt ? [1, 0.2, 0.2] : (isSkel ? [0.75, 0.75, 0.72] : [0.24, 0.24, 0.62]);
-
-        appendColoredBox(dynColored, m.x, m.y + 1.55, m.z, 0.48, 0.48, 0.48, ...headCol, 1, boxYaw);
-        // Eyes on the face (mobs face -sin/-cos of their yaw). They glow red
-        // while the mob is hunting the player.
-        {
-          const fx = -Math.sin(m.yaw), fz = -Math.cos(m.yaw);
-          const rx = Math.cos(m.yaw), rz = -Math.sin(m.yaw);
-          const ec = m.aggro ? [1.0, 0.12, 0.08] : [0.08, 0.08, 0.1];
-          const glow = m.aggro ? 1.0 : dynBlockLight;
-          for (const side of [-1, 1]) {
-            appendColoredBox(dynColored, m.x + fx * 0.245 + rx * 0.11 * side, m.y + 1.6, m.z + fz * 0.245 + rz * 0.11 * side,
-                             0.1, 0.07, 0.02, ...ec, 1, boxYaw, dynSkyLight, glow);
-          }
-        }
-        // "!" over the head for a moment when it first spots the player.
-        if (m.alertTimer > 0) {
-          const bob = Math.sin(m.alertTimer * 18) * 0.03;
-          appendColoredBox(dynColored, m.x, m.y + 2.28 + bob, m.z, 0.1, 0.3, 0.1, 1.0, 0.2, 0.15, 1, boxYaw, 1.0, 1.0);
-          appendColoredBox(dynColored, m.x, m.y + 2.03 + bob, m.z, 0.1, 0.1, 0.1, 1.0, 0.2, 0.15, 1, boxYaw, 1.0, 1.0);
-        }
-        appendColoredBox(dynColored, m.x, m.y + 0.98, m.z, 0.48, 0.66, 0.26, ...bodyCol, 1, boxYaw);
-        // Outstretched arms
-        const ax = -Math.sin(m.yaw) * 0.34;
-        const az = -Math.cos(m.yaw) * 0.34;
-        appendColoredBox(dynColored, m.x + ax - 0.32 * Math.cos(m.yaw), m.y + 1.18, m.z + az + 0.32 * Math.sin(m.yaw), 0.18, 0.18, 0.56, ...headCol, 1, boxYaw);
-        appendColoredBox(dynColored, m.x + ax + 0.32 * Math.cos(m.yaw), m.y + 1.18, m.z + az - 0.32 * Math.sin(m.yaw), 0.18, 0.18, 0.56, ...headCol, 1, boxYaw);
-        // Legs
-        appendColoredBox(dynColored, m.x - 0.13, m.y + 0.33, m.z + swing * 0.25, 0.2, 0.66, 0.2, ...legCol, 1, boxYaw);
-        appendColoredBox(dynColored, m.x + 0.13, m.y + 0.33, m.z - swing * 0.25, 0.2, 0.66, 0.2, ...legCol, 1, boxYaw);
+        appendBipedMob(dynColored, m, anim);
       } else if (m.type === 'sheep') {
         // A fluffy wool body with tufts, a dark face and legs, a wool cap
         // between floppy ears.
@@ -5969,33 +6178,7 @@
         box(0.78, 0.08, 0.88, 0.03, 0.05, 0.05, [0.95, 0.95, 0.95]);
         box(0.785, 0, 0.76, 0.02, 0.05, 0.12, hurt ? red : [0.85, 0.6, 0.6]); // nose
       } else {
-        const cols = {
-          pig:   hurt ? [1, 0.2, 0.2] : [0.95, 0.62, 0.68],
-          cow:   hurt ? [1, 0.2, 0.2] : [0.42, 0.28, 0.18],
-          sheep: hurt ? [1, 0.2, 0.2] : [0.95, 0.95, 0.95],
-          wolf:  hurt ? [1, 0.2, 0.2] : [0.76, 0.78, 0.82],
-          fox:   hurt ? [1, 0.2, 0.2] : [0.92, 0.42, 0.14]
-        };
-        const c = cols[m.type] || [0.95, 0.62, 0.68];
-        const bodyLen = m.type === 'cow' ? 1.1 : (m.type === 'wolf' || m.type === 'fox' ? 0.82 : 0.95);
-        const bodyH   = m.type === 'cow' ? 0.65 : (m.type === 'wolf' || m.type === 'fox' ? 0.45 : 0.55);
-        const bodyW   = m.type === 'cow' ? 0.75 : (m.type === 'wolf' || m.type === 'fox' ? 0.44 : 0.65);
-
-        appendColoredBox(dynColored, m.x, m.y + 0.55, m.z, bodyW, bodyH, bodyLen, ...c, 1, boxYaw);
-        const hx = m.x - Math.sin(m.yaw) * (bodyLen * 0.55);
-        const hz = m.z - Math.cos(m.yaw) * (bodyLen * 0.55);
-        appendColoredBox(dynColored, hx, m.y + 0.78, hz, 0.42, 0.42, 0.42, ...c, 1, boxYaw);
-        if (m.type === 'fox') {
-          const tx = m.x + Math.sin(m.yaw) * 0.55;
-          const tz = m.z + Math.cos(m.yaw) * 0.55;
-          appendColoredBox(dynColored, tx, m.y + 0.66, tz, 0.24, 0.22, 0.42, 1.0, 0.95, 0.9, 1, boxYaw);
-        }
-        // Legs, placed relative to the way the animal faces.
-        const fx = -Math.sin(m.yaw), fz = -Math.cos(m.yaw), rx = Math.cos(m.yaw), rz = -Math.sin(m.yaw);
-        for (const [f, r, ph] of [[0.28, -0.2, 1], [0.28, 0.2, -1], [-0.28, -0.2, -1], [-0.28, 0.2, 1]]) {
-          const ff = f + swing * 0.2 * ph;
-          appendColoredBox(dynColored, m.x + fx * ff + rx * r, m.y + 0.18, m.z + fz * ff + rz * r, 0.18, 0.36, 0.18, ...c, 1, boxYaw);
-        }
+        appendQuadrupedMob(dynColored, m, anim);
       }
     }
 
