@@ -112,7 +112,8 @@ CONTROLS
 =====================================================================
   W A S D ............ walk
   Mouse .............. look around
-  Space .............. jump
+  Space .............. jump (walking into a 1-block step hops up
+                       by itself; turn Auto-Jump off in the menu)
   Ctrl ............... sprint
   Shift .............. sneak (you won't walk off edges)
   Left mouse (hold) .. dig blocks / hit things

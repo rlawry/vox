@@ -1005,6 +1005,7 @@
     <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:8px;">
       <button class="mc-btn mc-btn-green" id="btn-resume">▶ Resume Game</button>
       <button class="mc-btn mc-btn-amber hidden-online" id="btn-toggle-autosave">💾 Auto-Save: ON</button>
+      <button class="mc-btn mc-btn-amber" id="btn-toggle-autojump">⤴ Auto-Jump: ON</button>
       <button class="mc-btn" id="btn-back-title">⌂ Title &amp; Slot Select</button>
     </div>
     <div id="pause-achievements"></div>
@@ -4979,6 +4980,20 @@
   const EXHAUST_IDLE = 0.04;    // per second, always
   const EXHAUST_SPRINT = 0.16;  // extra per second while sprinting
   const EXHAUST_JUMP = 0.08;    // per jump
+
+  // Auto-jump: walking into a block one higher than you hops up onto it.
+  // On by default; a per-browser choice (menu button), so it applies in
+  // single-player and on any server.
+  const AUTO_JUMP_KEY = 'voxelcraft-autojump';
+  let autoJump = true;
+  try { autoJump = localStorage.getItem(AUTO_JUMP_KEY) !== 'off'; } catch (e) {}
+
+  // Blocked at (nx, nz) while walking: is it a single-block step we can hop?
+  // The cell one up must be free to step into, and there must be headroom
+  // above where we stand now.
+  function autoJumpStepAt(nx, nz) {
+    return !collidesAt(nx, player.y + 1.02, nz) && !collidesAt(player.x, player.y + 1.02, player.z);
+  }
   const EXHAUST_HEAL = 2.0;     // per half-heart healed
   const REGEN_FAST_HUNGER = 18, REGEN_FAST_SECONDS = 2.5;
   const REGEN_SLOW_HUNGER = 10, REGEN_SLOW_SECONDS = 6;
@@ -5174,6 +5189,8 @@
     // bumpedWall remembers whether we walked into something this frame (the
     // swim code above reads last frame's value to climb out at a ledge).
     player.bumpedWall = false;
+    const mayAutoJump = autoJump && player.onGround && !player.crouching && !player.flying && !climbing && !inWater;
+    let autoJumpNow = false;
     const dx = (player.vx + player.knockX) * dt;
     if (!collidesAt(player.x + dx, player.y, player.z)) {
       if (player.crouching && player.onGround && !hasGroundSupportAt(player.x + dx, player.y, player.z)) {
@@ -5182,7 +5199,10 @@
         player.x += dx;
       }
     } else {
-      if (Math.abs(player.vx) > 0.5) player.bumpedWall = true;
+      if (Math.abs(player.vx) > 0.5) {
+        player.bumpedWall = true;
+        if (mayAutoJump && autoJumpStepAt(player.x + dx, player.z)) autoJumpNow = true;
+      }
       player.vx = 0;
     }
 
@@ -5194,8 +5214,16 @@
         player.z += dz;
       }
     } else {
-      if (Math.abs(player.vz) > 0.5) player.bumpedWall = true;
+      if (Math.abs(player.vz) > 0.5) {
+        player.bumpedWall = true;
+        if (mayAutoJump && autoJumpStepAt(player.x, player.z + dz)) autoJumpNow = true;
+      }
       player.vz = 0;
+    }
+    if (autoJumpNow) {
+      addExhaustion(EXHAUST_JUMP);
+      player.vy = 8.4; // same as a jump; clears one block
+      player.onGround = false;
     }
 
     if (player.onGround && !player.flying && Math.hypot(player.vx, player.vz) > 1.2) {
@@ -8145,6 +8173,15 @@
     game.autoSave = !game.autoSave;
     e.target.textContent = `💾 Auto-Save: ${game.autoSave ? 'ON' : 'OFF'}`;
     showToast(`Auto-Save ${game.autoSave ? 'Enabled' : 'Disabled'}`);
+  });
+
+  const autoJumpBtn = document.getElementById('btn-toggle-autojump');
+  autoJumpBtn.textContent = `⤴ Auto-Jump: ${autoJump ? 'ON' : 'OFF'}`;
+  autoJumpBtn.addEventListener('click', () => {
+    autoJump = !autoJump;
+    try { localStorage.setItem(AUTO_JUMP_KEY, autoJump ? 'on' : 'off'); } catch (e) {}
+    autoJumpBtn.textContent = `⤴ Auto-Jump: ${autoJump ? 'ON' : 'OFF'}`;
+    showToast(`Auto-Jump ${autoJump ? 'Enabled' : 'Disabled'}`);
   });
 
   document.getElementById('btn-back-title').addEventListener('click', () => {
