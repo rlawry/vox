@@ -224,10 +224,11 @@ class Sim {
           this.hostileTimers.set(p.name, t);
         } else {
           this.hostileTimers.set(p.name, HOSTILE_SPAWN_INTERVAL);
-          for (let tries = 0; tries < 4; tries++) {
-            const [x, z] = this.randomSpotNear(p, HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX);
-            if (this.nearestPlayerDist(x, z, players) < HOSTILE_SPAWN_MIN) continue;
-            const y = this.darkSpawnY(x, z, p.s.y, night);
+          const ring = V.hostileSpawnRing(this.getBlockFn, p.s.x, p.s.y, p.s.z);
+          for (let tries = 0; tries < V.HOSTILE_SPAWN_TRIES; tries++) {
+            const [x, z] = this.randomSpotNear(p, ring.min, ring.max);
+            if (this.nearestPlayerDist(x, z, players) < ring.min) continue;
+            const y = this.darkSpawnY(x, z, p.s.y, night, ring.range);
             if (y !== null && this.createMob(rand() < 0.6 ? 'zombie' : 'skeleton', x, z, y)) break;
           }
         }
@@ -262,9 +263,9 @@ class Sim {
 
   // Feet height for a hostile in column (x, z) near a player at height py,
   // or null if nowhere there is dark.
-  darkSpawnY(x, z, py, night) {
+  darkSpawnY(x, z, py, night, range = 24) {
     const surf = this.world.terrain.getSurfaceHeight(Math.floor(x), Math.floor(z));
-    return V.hostileSpawnY(this.getBlockFn, this.emitFn, x, z, py, 24, night, surf);
+    return V.hostileSpawnY(this.getBlockFn, this.emitFn, x, z, py, range, night, surf);
   }
 
   // A skipped night: every hostile poofs within about a second.
@@ -403,10 +404,21 @@ class Sim {
     else this.net.send(p.ws, { t: 'mobHit', id, hp: m.hp, type: m.type });
   }
 
-  // TNT went off: it takes out every mob in the blast.
+  // TNT went off: mobs take damage that falls off with distance and are
+  // thrown away from it; the ones it kills drop their loot.
   onBoom(p, x, y, z) {
+    const cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
     for (const m of Array.from(this.mobs.values())) {
-      if (Math.hypot(m.x - x, m.y - y, m.z - z) < 5.5) this.removeMob(m, 'boom', p.name);
+      const dmg = V.tntDamage(Math.hypot(m.x - cx, m.y + 0.8 - cy, m.z - cz));
+      if (dmg <= 0) continue;
+      m.hp -= dmg;
+      m.hurtTimer = 0.3;
+      m.vy = 4.6;
+      const dx = m.x - cx, dz = m.z - cz;
+      const len = Math.hypot(dx, dz) || 1;
+      m.vx = (dx / len) * 6.8;
+      m.vz = (dz / len) * 6.8;
+      if (m.hp <= 0) this.killMob(m, p.name);
     }
   }
 

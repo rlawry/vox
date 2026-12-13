@@ -1644,6 +1644,7 @@
       this.clearRemotes();
       this.clearMobs();
       drops.length = 0;
+      primedTNT.length = 0;
       arrows.length = 0;
       if (this.chatOpen) this.closeChat(false);
       this.showPlayerList(false);
@@ -1816,6 +1817,19 @@
         }
       },
 
+      // Someone else lit TNT: show the charge blinking where it sits.
+      prime(msg) {
+        primeTNT(msg.x | 0, msg.y | 0, msg.z | 0, Number(msg.fuse) || VoxelShared.TNT_FUSE, true);
+      },
+
+      // Someone else's TNT went off: the blocks arrive as edits; here we hear
+      // it, see it and, if close, get hurt.
+      boom(msg) {
+        const i = primedTNT.findIndex(p => p.x === msg.x && p.y === msg.y && p.z === msg.z);
+        if (i !== -1) primedTNT.splice(i, 1);
+        tntBlastEffects(msg.x, msg.y, msg.z, msg.by);
+      },
+
       mobHit(msg) {
         sfx.hurt();
         showToast(`Hit ${msg.type.charAt(0).toUpperCase() + msg.type.slice(1)} (${msg.hp} HP left)`);
@@ -1944,6 +1958,7 @@
     pickup()     { this.tone(520, 880, 0.09, 'sine', 0.12); }
     eat()        { this.noise(0.12, 950, 0.14); }
     explode()    { this.noise(0.55, 160, 0.35); this.tone(110, 28, 0.5, 'sawtooth', 0.28); }
+    fuse()       { this.noise(0.5, 2600, 0.08); this.tone(900, 1400, 0.25, 'square', 0.04); }
     step()       { this.noise(0.045, 520, 0.055); }
     save()       { this.tone(440, 660, 0.12, 'triangle', 0.14); }
     quest()      {
@@ -3831,6 +3846,7 @@
     warmUpChunks();
     spawnMobs();
     drops.length = 0;
+    primedTNT.length = 0;
     particles.length = 0;
 
     saveCurrentGameToSlot(slotNum, true);
@@ -3900,6 +3916,7 @@
 
     spawnMobs();
     drops.length = 0;
+    primedTNT.length = 0;
     particles.length = 0;
 
     enterGameplay();
@@ -4082,11 +4099,12 @@
       hostileSpawnTimer -= dt;
       if (hostileSpawnTimer <= 0) {
         hostileSpawnTimer = HOSTILE_SPAWN_INTERVAL;
-        // A few tries to find a dark spot; skip this beat if none is found.
-        for (let tries = 0; tries < 4; tries++) {
-          const [mx, mz] = randomSpotNearPlayer(HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX);
+        // Several tries to find a dark spot; skip this beat if none is found.
+        const ring = VoxelShared.hostileSpawnRing(getBlockFn, player.x, player.y, player.z);
+        for (let tries = 0; tries < VoxelShared.HOSTILE_SPAWN_TRIES; tries++) {
+          const [mx, mz] = randomSpotNearPlayer(ring.min, ring.max);
           const surf = world.getSurfaceHeight(Math.floor(mx), Math.floor(mz));
-          const y = VoxelShared.hostileSpawnY(getBlockFn, emitFn, mx, mz, player.y, 24, night, surf);
+          const y = VoxelShared.hostileSpawnY(getBlockFn, emitFn, mx, mz, player.y, ring.range, night, surf);
           if (y === null) continue;
           const m = createMobOfType(Math.random() < 0.6 ? 'zombie' : 'skeleton', mx, mz, y);
           if (m) { mobs.push(m); break; }
@@ -4385,7 +4403,7 @@
   }
 
   // Single-player: apply `dmg` to a mob, knocking it away from (fromX, fromZ).
-  function hurtMobLocal(targetMob, dmg, fromX, fromZ) {
+  function hurtMobLocal(targetMob, dmg, fromX, fromZ, quiet = false) {
     targetMob.hp -= dmg;
     targetMob.hurtTimer = 0.3;
     targetMob.vy = 4.6;
@@ -4403,7 +4421,7 @@
 
     const label = targetMob.type.charAt(0).toUpperCase() + targetMob.type.slice(1);
     if (targetMob.hp <= 0) {
-      sfx.kill();
+      if (!quiet) sfx.kill();
       game.killedCount++;
       for (const [id, n] of VoxelShared.rollMobDrops(targetMob.type)) {
         spawnDrop(targetMob.x - 0.5, targetMob.y, targetMob.z - 0.5, id, n);
@@ -4411,44 +4429,123 @@
       spawnBreakParticles(targetMob.x - 0.5, targetMob.y + 0.5, targetMob.z - 0.5, 15, 16);
       const idx = mobs.indexOf(targetMob);
       if (idx !== -1) mobs.splice(idx, 1);
-      showToast(`Defeated ${label}!`);
+      if (!quiet) showToast(`Defeated ${label}!`);
       updateQuests();
-    } else {
+    } else if (!quiet) {
       sfx.hurt();
       showToast(`Hit ${label} (${targetMob.hp} HP left)`);
     }
   }
 
-  function detonateTNT(tx, ty, tz) {
-    sfx.explode();
-    world.setBlock(tx, ty, tz, 0);
+  // ---- TNT -------------------------------------------------------------------
+  // Using TNT lights it: the block turns into a lit charge that blinks, then
+  // blows TNT_FUSE seconds later. Whoever lit it runs the blast (online the
+  // others are told so they see the charge, hear the bang and take damage).
+  const primedTNT = []; // { x, y, z, t, fuse, mine }
+  function primeTNT(x, y, z, fuse = VoxelShared.TNT_FUSE, remote = false) {
+    if (primedTNT.some(p => p.x === x && p.y === y && p.z === z)) return;
+    if (!remote) {
+      if (world.getBlock(x, y, z) !== VoxelShared.TNT_ID) return;
+      world.setBlock(x, y, z, 0);
+      if (net.online) net.send({ t: 'prime', x, y, z, fuse });
+    }
+    primedTNT.push({ x, y, z, t: 0, fuse, mine: !remote });
+    if (Math.hypot(x + 0.5 - player.x, z + 0.5 - player.z) < 40) sfx.fuse();
+  }
+  // Kept for the debug handle and old callers: light it with the full fuse.
+  function detonateTNT(tx, ty, tz) { primeTNT(tx, ty, tz); }
+
+  function updatePrimedTNT(dt) {
+    for (let i = primedTNT.length - 1; i >= 0; i--) {
+      const p = primedTNT[i];
+      p.t += dt;
+      if (p.mine && p.t >= p.fuse) {
+        primedTNT.splice(i, 1);
+        explodeTNT(p.x, p.y, p.z);
+      } else if (!p.mine && p.t >= p.fuse + 3) {
+        primedTNT.splice(i, 1); // its owner left before it blew
+      }
+    }
+  }
+
+  // Blast effects everyone sees and feels: sound, smoke, and damage to the
+  // local player that falls off with distance.
+  function tntBlastEffects(tx, ty, tz, by) {
+    const cx = tx + 0.5, cy = ty + 0.5, cz = tz + 0.5;
+    const near = Math.hypot(cx - player.x, cz - player.z);
+    if (near < 80) sfx.explode();
+    if (near < 64) {
+      for (let i = 0; i < 24; i++) {
+        particles.push({
+          x: cx + (Math.random() - 0.5) * 3, y: cy + (Math.random() - 0.5) * 3, z: cz + (Math.random() - 0.5) * 3,
+          vx: (Math.random() - 0.5) * 7, vy: Math.random() * 6, vz: (Math.random() - 0.5) * 7,
+          life: 0.6 + Math.random() * 0.6, r: 0.55, g: 0.55, b: 0.55
+        });
+      }
+      if (near < 24) restartAnim(canvas, 'hurt-shake');
+    }
+    if (game.mode === 'creative' || game.dead || !game.started) return;
+    const dx = player.x - cx, dy = (player.y + 0.9) - cy, dz = player.z - cz;
+    const d = Math.hypot(dx, dy, dz);
+    const dmg = VoxelShared.tntDamage(d);
+    if (dmg <= 0) return;
+    const len = Math.hypot(dx, dz) || 1;
+    const push = 12 * (1 - d / VoxelShared.TNT_DAMAGE_RADIUS);
+    player.knockX = (dx / len) * push;
+    player.knockZ = (dz / len) * push;
+    player.vy = Math.max(player.vy, 4 * (1 - d / VoxelShared.TNT_DAMAGE_RADIUS));
+    if (by && net.online && by !== net.name) net.lastHitBy = { name: by, at: performance.now() };
+    damagePlayer(dmg, by && net.online && by !== net.name ? `tnt:${by}` : 'tnt');
+  }
+
+  function explodeTNT(tx, ty, tz) {
+    const survival = game.mode === 'survival';
+    const loot = new Map(); // itemId -> { n, spots: [[x, y, z], ...] }
     for (let dx = -3; dx <= 3; dx++) {
       for (let dy = -3; dy <= 3; dy++) {
         for (let dz = -3; dz <= 3; dz++) {
-          if (dx * dx + dy * dy + dz * dz <= 10) {
-            const bx = tx + dx, by = ty + dy, bz = tz + dz;
-            const bId = world.getBlock(bx, by, bz);
-            if (bId !== 0 && !ITEMS[bId]?.unbreakable) {
-              spawnBreakParticles(bx, by, bz, bId, 4);
-              world.setBlock(bx, by, bz, 0);
-            }
+          if (dx * dx + dy * dy + dz * dz > VoxelShared.TNT_BLAST_R2) continue;
+          const bx = tx + dx, by = ty + dy, bz = tz + dz;
+          const bId = world.getBlock(bx, by, bz);
+          if (bId === 0 || IS_WATER[bId] || ITEMS[bId]?.unbreakable) continue;
+          if (bId === VoxelShared.TNT_ID) {
+            const [lo, hi] = VoxelShared.TNT_CHAIN_FUSE;
+            primeTNT(bx, by, bz, lo + Math.random() * (hi - lo));
+            continue;
           }
+          if (Math.random() < 0.35) spawnBreakParticles(bx, by, bz, bId, 2);
+          const drop = ITEMS[bId]?.drop;
+          if (survival && drop) {
+            let e = loot.get(drop);
+            if (!e) loot.set(drop, e = { n: 0, spots: [] });
+            e.n++;
+            e.spots.push([bx, by, bz]);
+          }
+          world.setBlock(bx, by, bz, 0); // chests and furnaces spill as usual
         }
+      }
+    }
+    // Everything blown out lands as items, merged into a few stacks per kind
+    // so a big hole doesn't become a hundred separate drops.
+    for (const [itemId, e] of loot) {
+      const stacks = Math.min(e.n, 4);
+      for (let k = 0; k < stacks; k++) {
+        const n = Math.floor(e.n / stacks) + (k < e.n % stacks ? 1 : 0);
+        const [x, y, z] = e.spots[Math.floor((k + 0.5) * e.spots.length / stacks)];
+        spawnDrop(x, y, z, itemId, n);
       }
     }
     if (net.online) {
-      net.send({ t: 'boom', x: tx, y: ty, z: tz }); // the server clears the mobs
+      net.send({ t: 'boom', x: tx, y: ty, z: tz }); // the server hurts the mobs and tells the others
     } else {
-      for (let i = mobs.length - 1; i >= 0; i--) {
-        const m = mobs[i];
-        if (Math.hypot(m.x - tx, m.y - ty, m.z - tz) < 5.5) {
-          mobs.splice(i, 1);
-          game.killedCount++;
-        }
+      const cx = tx + 0.5, cy = ty + 0.5, cz = tz + 0.5;
+      for (const m of mobs.slice()) {
+        const dmg = VoxelShared.tntDamage(Math.hypot(m.x - cx, m.y + 0.8 - cy, m.z - cz));
+        if (dmg > 0) hurtMobLocal(m, dmg, cx, cz, true);
       }
     }
+    tntBlastEffects(tx, ty, tz, null);
     updateQuests();
-    showToast('BOOM! TNT Detonated!');
   }
 
   // ---- Bow -------------------------------------------------------------------
@@ -4707,7 +4804,7 @@
         return;
       }
       if (t.blockId === 15) {
-        detonateTNT(t.x, t.y, t.z);
+        primeTNT(t.x, t.y, t.z);
         return;
       }
       if (t.blockId === BED_ID && !player.crouching) { // sneak to place blocks against a bed
@@ -5160,6 +5257,7 @@
     updateArrows(dt);
     if (!net.online) waterFlow.step(dt);
     updateDrops(dt);
+    updatePrimedTNT(dt);
     updateParticlesAndChunks(dt);
   }
 
@@ -5387,6 +5485,8 @@
       : cause && cause.startsWith?.('fall:') ? `${killer} knocked you off a ledge.`
       : cause === 'fall' ? 'You fell from too high.'
       : cause === 'starve' ? 'You starved.'
+      : cause === 'tnt' ? 'You were blown up.'
+      : cause && cause.startsWith?.('tnt:') ? `You were blown up by ${killer}'s TNT.`
       : MOB_NAMES[cause] ? `You were slain by ${MOB_NAMES[cause]}.`
       : 'Your health ran out.';
     // Buttons unlock after a beat so a held mouse click can't skip the screen.
@@ -5983,82 +6083,6 @@
     gl.vertexAttribPointer(aSkyLightLoc, 1, gl.FLOAT, false, stride, 10 * 4);
   }
 
-  // Clouds are a seeded noise field on a coarse grid that drifts east, so
-  // every world has its own sky and banks keep sliding in overhead. Each
-  // cell gets a top and bottom face, and side walls only where the bank
-  // ends: translucent boxes per cell would show their shared inner walls
-  // as stripes.
-  const CLOUD_CELL = 8;
-  const CLOUD_RADIUS = 136;
-  const CLOUD_SPEED = 1.1;     // blocks per second
-  const CLOUD_Y = 42;          // underside
-  const CLOUD_THICK = 2.5;
-  const CLOUD_ALPHA = 0.8;
-  function cloudAt(i, j) {
-    const n = world.noise2D(i * 0.09 + 911, j * 0.09 - 377) * 0.65 +
-              world.noise2D(i * 0.23 - 53, j * 0.23 + 129) * 0.25 +
-              world.noise2D(i * 0.6 + 17, j * 0.6 - 41) * 0.10;
-    return n > 0.58;
-  }
-  // The cloud layer is built once into a static GPU buffer in "cloud space"
-  // (no drift) and only rebuilt when the player crosses into a new cloud
-  // cell. Drift is applied at draw time by shifting the camera instead, so a
-  // normal frame costs one draw call and no noise sampling at all.
-  const cloudBuf = gl.createBuffer();
-  const cloudMesh = { key: '', count: 0 };
-  function cloudDrift() {
-    return performance.now() * 0.001 * CLOUD_SPEED;
-  }
-  function updateCloudMesh(drift) {
-    const baseI = Math.floor((player.x - drift) / CLOUD_CELL);
-    const baseJ = Math.floor(player.z / CLOUD_CELL);
-    const key = `${baseI},${baseJ}`;
-    if (key === cloudMesh.key) return;
-    cloudMesh.key = key;
-    const arr = [];
-    // Built around the cell centre so the bank stays centred while drifting.
-    appendClouds(arr, baseI, baseJ, (baseI + 0.5) * CLOUD_CELL, (baseJ + 0.5) * CLOUD_CELL);
-    gl.bindBuffer(gl.ARRAY_BUFFER, cloudBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
-    cloudMesh.count = arr.length / VERTEX_FLOATS;
-  }
-  function appendClouds(arr, baseI, baseJ, centerX, centerZ) {
-    const cells = Math.ceil(CLOUD_RADIUS / CLOUD_CELL);
-    const size = cells * 2 + 3;          // one-cell margin for edge tests
-    const grid = new Uint8Array(size * size);
-    for (let gj = 0; gj < size; gj++) {
-      for (let gi = 0; gi < size; gi++) {
-        grid[gj * size + gi] = cloudAt(baseI - cells - 1 + gi, baseJ - cells - 1 + gj) ? 1 : 0;
-      }
-    }
-    const at = (gi, gj) => (gi < 0 || gj < 0 || gi >= size || gj >= size) ? 0 : grid[gj * size + gi];
-    const r2 = CLOUD_RADIUS * CLOUD_RADIUS;
-    const y0 = CLOUD_Y, y1 = CLOUD_Y + CLOUD_THICK;
-    const sky = 1.0, blk = 0.0;
-    const quad = (p, shade) => {
-      const c = shade;
-      for (const qi of QUAD_ORDER) {
-        const v = p[qi];
-        arr.push(v[0], v[1], v[2], 0, 0, c, c, c, CLOUD_ALPHA, blk, sky);
-      }
-    };
-    for (let gj = 1; gj < size - 1; gj++) {
-      for (let gi = 1; gi < size - 1; gi++) {
-        if (!grid[gj * size + gi]) continue;
-        const x0 = (baseI - cells - 1 + gi) * CLOUD_CELL, x1 = x0 + CLOUD_CELL;
-        const z0 = (baseJ - cells - 1 + gj) * CLOUD_CELL, z1 = z0 + CLOUD_CELL;
-        const dx = (x0 + x1) / 2 - centerX, dz = (z0 + z1) / 2 - centerZ;
-        if (dx * dx + dz * dz > r2) continue;
-        quad([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], 1.0);   // top
-        quad([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], 0.78);  // bottom
-        if (!at(gi + 1, gj)) quad([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], 0.9);
-        if (!at(gi - 1, gj)) quad([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], 0.9);
-        if (!at(gi, gj + 1)) quad([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], 0.94);
-        if (!at(gi, gj - 1)) quad([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], 0.86);
-      }
-    }
-  }
-
   function renderScene() {
     if (canvas.width !== window.innerWidth || canvas.height !== window.innerHeight) {
       canvas.width = window.innerWidth;
@@ -6074,13 +6098,8 @@
     const skyB = 0.98 * dayFactor;
 
     const eyeY = player.y + (player.crouching ? 1.32 : 1.62);
-    // How much of the open sky the camera itself can see. Underground this pulls
-    // the background down to near black so gaps do not glare bright blue.
-    const camSky = Math.max(
-      world.getLightAt(Math.floor(player.x), Math.floor(eyeY), Math.floor(player.z)).sky,
-      CAVE_AMBIENT
-    );
-    gl.clearColor(skyR * camSky, skyG * camSky, skyB * camSky, 1.0);
+    // The sky is always the sky: it does not dim when the camera is in a cave.
+    gl.clearColor(skyR, skyG, skyB, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const draw = game.bowCharge >= 0 ? Math.min(1, game.bowCharge / 0.9) : 0;
     const fovDeg = (player.sprinting ? 78 : 72) - draw * 9;
@@ -6139,7 +6158,7 @@
       appendTexturedCube(dynTextured, d.x, d.y + bob, d.z, 0.28, tex, d.age * 2.2, emitNorm, dl.sky);
     }
 
-    // 3. Dynamic Colored Entities (Mobs, Particles, Clouds, Target Wireframe, Hand/Tool Viewmodel)
+    // 3. Dynamic Colored Entities (Mobs, Particles, Target Wireframe, Hand/Tool Viewmodel)
     const dynColored = [];
 
 
@@ -6163,6 +6182,21 @@
         const prog = Math.min(1, mn.progress / mn.total);
         appendColoredBox(dynColored, bx, by, bz, 1.016, 1.016, 1.016,
                          0.03, 0.03, 0.03, 0.14 + prog * 0.62, 0, 1.0, 1.0);
+      }
+    }
+
+    // Lit TNT: the block blinks white, faster in the last second, and swells
+    // just before it goes.
+    for (const p of primedTNT) {
+      const left = p.fuse - p.t;
+      const flash = Math.floor(p.t * (left < 1 ? 10 : 3)) % 2 === 0;
+      const size = 1.0 + (left < 0.4 ? (0.4 - Math.max(0, left)) * 0.35 : 0);
+      const cx = p.x + 0.5, cy = p.y + 0.5, cz = p.z + 0.5;
+      const tl = world.getEntityLight(cx, p.y, cz);
+      appendTexturedCube(dynTextured, cx, cy, cz, size, ITEMS[VoxelShared.TNT_ID].tex, 0, tl.block, tl.sky);
+      if (flash) {
+        const s2 = size + 0.02;
+        appendColoredBox(dynColored, cx, cy, cz, s2, s2, s2, 1, 1, 1, 0.6, 0, 1.0, 1.0);
       }
     }
 
@@ -6275,18 +6309,6 @@
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(dynColored), gl.DYNAMIC_DRAW);
       bindVertexLayout(dynColorBuf);
       gl.drawArrays(gl.TRIANGLES, 0, dynColored.length / VERTEX_FLOATS);
-    }
-
-    // Drifting clouds: cached mesh, drift applied by shifting the camera the
-    // other way for this one draw.
-    const drift = cloudDrift();
-    updateCloudMesh(drift);
-    if (cloudMesh.count > 0) {
-      gl.uniform1f(uUseTexLoc, 0.0);
-      gl.uniformMatrix4fv(uViewLoc, false, mat4View(player.x - drift, eyeY, player.z, player.yaw, player.pitch));
-      bindVertexLayout(cloudBuf);
-      gl.drawArrays(gl.TRIANGLES, 0, cloudMesh.count);
-      gl.uniformMatrix4fv(uViewLoc, false, view);
     }
 
     // 4. Translucent Water Pass. Water faces aren't sorted, so drawing them
@@ -7817,6 +7839,7 @@
     jumpHeld: false,
     sneakOn: false,
     sprintOn: false,
+    sprintUsed: false, // sprinted since it was switched on
     owned: new Set(), // keys this layer put into `keys`
     playing: false,
     lastJumpTap: 0
@@ -7991,11 +8014,36 @@
     performSecondaryPlaceOrUse();
   }, () => releaseTouchUse(true));
 
+  // A thumb held on ATTACK or USE can slide to look around, so you can keep
+  // mining or drawing the bow while re-aiming. The button keeps the pointer
+  // (captured on press), so the drag works past the button's edge too.
+  function dragLookButton(id) {
+    const el = document.getElementById(id);
+    let drag = null; // { id, x, y }
+    el.addEventListener('pointerdown', (e) => { drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      drag.x = e.clientX; drag.y = e.clientY;
+      if (!touchPlayingNow()) return;
+      player.yaw -= dx * TOUCH_LOOK_SENS;
+      player.pitch = Math.max(-1.48, Math.min(1.48, player.pitch - dy * TOUCH_LOOK_SENS));
+    });
+    const end = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+  }
+  dragLookButton('tbtn-attack');
+  dragLookButton('tbtn-use');
+
   // SPRINT: on/off, like SNEAK. While on, walking forward sprints.
-  touchButton('tbtn-sprint', () => {
-    touchUI.sprintOn = !touchUI.sprintOn;
-    document.getElementById('tbtn-sprint').classList.toggle('on', touchUI.sprintOn);
-  });
+  // It switches itself off once you have sprinted and then stop walking.
+  function setTouchSprint(on) {
+    touchUI.sprintOn = on;
+    touchUI.sprintUsed = false;
+    document.getElementById('tbtn-sprint').classList.toggle('on', on);
+  }
+  touchButton('tbtn-sprint', () => setTouchSprint(!touchUI.sprintOn));
 
   touchButton('tbtn-sneak', () => {
     touchUI.sneakOn = !touchUI.sneakOn; // a toggle: holding it with a thumb is awkward
@@ -8049,7 +8097,12 @@
       if (game.sleeping && want.size) wakeUp(true);
     }
     // SPRINT button: while it's on, walking forward sprints.
-    if (playing && touchUI.sprintOn && want.has('KeyW') && !touchUI.sneakOn) player.sprinting = true;
+    if (playing && touchUI.sprintOn && want.has('KeyW') && !touchUI.sneakOn) {
+      player.sprinting = true;
+      touchUI.sprintUsed = true;
+    } else if (touchUI.sprintOn && touchUI.sprintUsed && !want.has('KeyW')) {
+      setTouchSprint(false);
+    }
     if (playing && touchUI.jumpHeld) want.add('Space');
     if (playing && touchUI.sneakOn) want.add('KeyC');
 
@@ -8143,7 +8196,7 @@
   if (net.online) net.initUI();
   // Testing aid: open the page with ?debug to reach the game state from the console.
   if (/[?&]debug\b/.test(location.search)) {
-    window.__vc = { game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS };
+    window.__vc = { game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, primeTNT, primedTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS };
   }
   findSafeSpawn();
   setDefaultStarterInventory();

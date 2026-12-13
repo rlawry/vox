@@ -15,6 +15,7 @@ const { Sim } = require('./sim');
 const PROTOCOL = 8;
 
 const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');
+const V = require('../public/shared/voxel-shared.js');
 const SIM_HZ = 20;
 const AUTOSAVE_SECONDS = 10;
 const SHIRT_COLORS = 8; // must match PLAYER_SHIRTS in the client
@@ -385,8 +386,19 @@ const handlers = {
     if (Number.isInteger(msg.id)) sim.onHitMob(playerOf(ws), msg.id, Number(msg.dmg) || 0);
   },
 
+  // A player lit TNT; everyone else sees it blink.
+  prime(ws, msg) {
+    if (![msg.x, msg.y, msg.z].every(isInt)) return;
+    const fuse = Math.max(0.2, Math.min(10, Number(msg.fuse) || V.TNT_FUSE));
+    broadcast({ t: 'prime', x: msg.x, y: msg.y, z: msg.z, fuse }, ws);
+  },
+
+  // The TNT went off (its blocks come as edits): mobs are hurt here, and the
+  // other players hear it and take their own damage.
   boom(ws, msg) {
-    if ([msg.x, msg.y, msg.z].every(Number.isFinite)) sim.onBoom(playerOf(ws), msg.x, msg.y, msg.z);
+    if (![msg.x, msg.y, msg.z].every(isInt)) return;
+    sim.onBoom(playerOf(ws), msg.x, msg.y, msg.z);
+    broadcast({ t: 'boom', x: msg.x, y: msg.y, z: msg.z, by: clients.get(ws).name }, ws);
   },
 
   // A player dropped or spilled an item.
@@ -432,6 +444,8 @@ const handlers = {
       : cause.startsWith('fall:') ? `${c.name} was knocked off a ledge by ${other}`
       : cause === 'fall' ? `${c.name} fell from a high place`
       : cause === 'starve' ? `${c.name} starved to death`
+      : cause === 'tnt' ? `${c.name} blew up`
+      : cause.startsWith('tnt:') ? `${c.name} was blown up by ${other}'s TNT`
       : mobName[cause] ? `${c.name} was slain by ${mobName[cause]}`
       : `${c.name} died`;
     log(`[death] ${text}`);

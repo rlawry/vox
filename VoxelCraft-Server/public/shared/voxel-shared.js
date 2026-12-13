@@ -108,12 +108,36 @@
   const MOB_LEASH = 128;
   const MOB_REST_CHANCE = 0.4; // share of wander turns spent standing still
   const NIGHT_HOSTILE_CAP = 16;       // hostiles per player, night or (in caves) day
-  // Spawning is slow and far away, out in the fog, so mobs don't pop in
-  // where you can see them and the count (the real frame cost) stays steady.
-  const HOSTILE_SPAWN_INTERVAL = 10;  // seconds between hostile spawns per player
-  const HOSTILE_SPAWN_MIN = 48, HOSTILE_SPAWN_MAX = 96;
+  // Hostiles spawn near enough to find you (the cap keeps the count, the real
+  // frame cost, steady). Underground the ring pulls in close and searches a
+  // narrower band of heights, since caves only fill a few columns.
+  const HOSTILE_SPAWN_INTERVAL = 3;   // seconds between hostile spawn beats per player
+  const HOSTILE_SPAWN_MIN = 20, HOSTILE_SPAWN_MAX = 56;
+  const CAVE_SPAWN_MIN = 10, CAVE_SPAWN_MAX = 32;
+  const HOSTILE_SPAWN_TRIES = 10;     // columns tried per beat
+  // Spawn ring for a player at (x, y, z): { min, max, range } where range is
+  // how far up or down from the player a spot may be.
+  function hostileSpawnRing(getBlock, x, y, z) {
+    if (!exposedToSky(getBlock, x, y + 1.6, z)) return { min: CAVE_SPAWN_MIN, max: CAVE_SPAWN_MAX, range: 12 };
+    return { min: HOSTILE_SPAWN_MIN, max: HOSTILE_SPAWN_MAX, range: 24 };
+  }
   const PASSIVE_RESPAWN_INTERVAL = 20; // seconds between animal top-ups per player
   const MOB_RESPAWN_MIN = 48;          // top-ups land at least this far away
+  // TNT: using it lights the fuse; it blinks, faster near the end, then
+  // blows. Blocks in the blast drop as items. Damage falls off with distance
+  // out to TNT_DAMAGE_RADIUS, well past the hole it digs; walking (5.6 b/s)
+  // clears that radius with time to spare.
+  const TNT_ID = 15;
+  const TNT_FUSE = 4;                  // seconds from lighting to the blast
+  const TNT_CHAIN_FUSE = [0.5, 1.3];   // TNT caught in a blast goes off sooner
+  const TNT_BLAST_R2 = 10;             // blocks with dx²+dy²+dz² <= this are destroyed
+  const TNT_DAMAGE_RADIUS = 8;
+  const TNT_MAX_DAMAGE = 22;
+  // Damage at distance d from the TNT block's centre.
+  function tntDamage(d) {
+    if (d >= TNT_DAMAGE_RADIUS) return 0;
+    return Math.max(0, Math.round(TNT_MAX_DAMAGE * (1 - d / TNT_DAMAGE_RADIUS)));
+  }
   const DAWN_POOF_SPREAD = 4;         // dawn despawns are staggered over this many seconds
   // Aggro: a hostile notices the player inside AGGRO_RADIUS (less while
   // sneaking) if it can see them, then chases until they get AGGRO_LOSE away.
@@ -1137,6 +1161,8 @@
     aimArrow, stepArrow, insideBody, hostilePlan,
     PASSIVE_TYPES, HOSTILE_TYPES, MOB_TYPES, MOB_SPAWN_MIN, MOB_SPAWN_MAX, MOB_LEASH, MOB_REST_CHANCE, PASSIVE_RESPAWN_INTERVAL, MOB_RESPAWN_MIN,
     NIGHT_HOSTILE_CAP, HOSTILE_SPAWN_INTERVAL, HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX,
+    CAVE_SPAWN_MIN, CAVE_SPAWN_MAX, HOSTILE_SPAWN_TRIES, hostileSpawnRing,
+    TNT_ID, TNT_FUSE, TNT_CHAIN_FUSE, TNT_BLAST_R2, TNT_DAMAGE_RADIUS, TNT_MAX_DAMAGE, tntDamage,
     DAWN_POOF_SPREAD, AGGRO_RADIUS, AGGRO_RADIUS_SNEAK, AGGRO_LOSE, HOSTILE_STATS, MOB_DROPS,
     isNightTime, Terrain
   };
