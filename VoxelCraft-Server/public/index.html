@@ -849,34 +849,35 @@
     padding: 0;
   }
   .touch-btn.on, .touch-btn.pressed { background: rgba(253, 224, 71, 0.55); border-color: #fde047; }
-  #tbtn-jump {
-    width: 78px; height: 78px; font-size: 15px;
-    right: calc(22px + env(safe-area-inset-right));
-    bottom: calc(26px + env(safe-area-inset-bottom));
-  }
+  /* Right-hand cluster. Against the edge: jump (up arrow) over sneak (down
+     arrow). Sprint sits up and to the left of jump; use is down-left of
+     sprint, and attack down-left of use, a diagonal toward the thumb. */
   #tbtn-sneak {
-    width: 58px; height: 58px; font-size: 11px;
-    right: calc(112px + env(safe-area-inset-right));
-    bottom: calc(18px + env(safe-area-inset-bottom));
+    width: 62px; height: 62px; font-size: 24px;
+    right: calc(18px + env(safe-area-inset-right));
+    bottom: calc(16px + env(safe-area-inset-bottom));
   }
-  /* Action buttons above jump: attack (hold to mine), use (place / open /
-     eat / hold to draw a bow), sprint (on/off) */
-  #tbtn-attack {
-    width: 72px; height: 72px; font-size: 12px;
-    right: calc(25px + env(safe-area-inset-right));
-    bottom: calc(120px + env(safe-area-inset-bottom));
-    background: rgba(153, 27, 27, 0.5);
+  #tbtn-jump {
+    width: 62px; height: 62px; font-size: 24px;
+    right: calc(18px + env(safe-area-inset-right));
+    bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+  #tbtn-sprint {
+    width: 56px; height: 56px; font-size: 10px;
+    right: calc(91px + env(safe-area-inset-right));
+    bottom: calc(163px + env(safe-area-inset-bottom));
   }
   #tbtn-use {
     width: 64px; height: 64px; font-size: 13px;
-    right: calc(108px + env(safe-area-inset-right));
-    bottom: calc(92px + env(safe-area-inset-bottom));
+    right: calc(159px + env(safe-area-inset-right));
+    bottom: calc(87px + env(safe-area-inset-bottom));
     background: rgba(30, 64, 175, 0.5);
   }
-  #tbtn-sprint {
-    width: 52px; height: 52px; font-size: 10px;
-    right: calc(178px + env(safe-area-inset-right));
-    bottom: calc(22px + env(safe-area-inset-bottom));
+  #tbtn-attack {
+    width: 70px; height: 70px; font-size: 12px;
+    right: calc(229px + env(safe-area-inset-right));
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    background: rgba(153, 27, 27, 0.5);
   }
   #tbtn-attack.pressed, #tbtn-use.pressed { background: rgba(253, 224, 71, 0.55); border-color: #fde047; }
   #touch-top {
@@ -900,8 +901,18 @@
     body.touch-mode #hud-bottom { bottom: calc(96px + env(safe-area-inset-bottom)); }
   }
   @media (max-height: 460px) {
-    body.touch-mode #hotbar .slot { width: 38px; height: 38px; font-size: 17px; }
+    body.touch-mode #hotbar .slot { width: 36px; height: 36px; font-size: 16px; }
     body.touch-mode #hud-bottom { bottom: calc(4px + env(safe-area-inset-bottom)); }
+  }
+  /* Touch: centre the hotbar in the gap between the stick (left ~160px) and
+     the button cluster (right ~305px); where that gap is too narrow, lift it
+     above the buttons instead. */
+  body.touch-mode #hud-bottom { left: calc(160px + (100% - 465px) / 2); }
+  @media (max-width: 800px) {
+    body.touch-mode #hud-bottom { left: 50%; bottom: calc(156px + env(safe-area-inset-bottom)); }
+  }
+  @media (max-width: 560px) {
+    body.touch-mode #hud-bottom { bottom: calc(226px + env(safe-area-inset-bottom)); }
   }
 </style>
 </head>
@@ -955,8 +966,8 @@
   <button class="touch-btn" id="tbtn-attack">ATTACK</button>
   <button class="touch-btn" id="tbtn-use">USE</button>
   <button class="touch-btn" id="tbtn-sprint">SPRINT</button>
-  <button class="touch-btn" id="tbtn-jump">JUMP</button>
-  <button class="touch-btn" id="tbtn-sneak">SNEAK</button>
+  <button class="touch-btn" id="tbtn-jump" aria-label="Jump">&#9650;</button>
+  <button class="touch-btn" id="tbtn-sneak" aria-label="Sneak">&#9660;</button>
   <div id="touch-top">
     <button class="touch-btn" id="tbtn-pause" title="Menu">&#9208;</button>
     <button class="touch-btn" id="tbtn-inv" title="Inventory">&#127890;</button>
