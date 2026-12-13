@@ -851,32 +851,34 @@
   .touch-btn.on, .touch-btn.pressed { background: rgba(253, 224, 71, 0.55); border-color: #fde047; }
   /* Right-hand cluster. Against the edge: jump (up arrow) over sneak (down
      arrow). Sprint sits up and to the left of jump; use is down-left of
-     sprint, and attack down-left of use, a diagonal toward the thumb. */
+     sprint, and attack down-left of use, a diagonal toward the thumb.
+     The whole pattern is lifted so the middle of the jump/sneak pair (83px
+     up in these numbers) sits at the vertical centre of the screen. */
   #tbtn-sneak {
     width: 62px; height: 62px; font-size: 24px;
     right: calc(18px + env(safe-area-inset-right));
-    bottom: calc(16px + env(safe-area-inset-bottom));
+    bottom: calc(50% + 16px - 83px);
   }
   #tbtn-jump {
     width: 62px; height: 62px; font-size: 24px;
     right: calc(18px + env(safe-area-inset-right));
-    bottom: calc(88px + env(safe-area-inset-bottom));
+    bottom: calc(50% + 88px - 83px);
   }
   #tbtn-sprint {
     width: 56px; height: 56px; font-size: 10px;
     right: calc(91px + env(safe-area-inset-right));
-    bottom: calc(163px + env(safe-area-inset-bottom));
+    bottom: calc(50% + 163px - 83px);
   }
   #tbtn-use {
     width: 64px; height: 64px; font-size: 13px;
     right: calc(159px + env(safe-area-inset-right));
-    bottom: calc(87px + env(safe-area-inset-bottom));
+    bottom: calc(50% + 87px - 83px);
     background: rgba(30, 64, 175, 0.5);
   }
   #tbtn-attack {
     width: 70px; height: 70px; font-size: 12px;
     right: calc(229px + env(safe-area-inset-right));
-    bottom: calc(14px + env(safe-area-inset-bottom));
+    bottom: calc(50% + 14px - 83px);
     background: rgba(153, 27, 27, 0.5);
   }
   #tbtn-attack.pressed, #tbtn-use.pressed { background: rgba(253, 224, 71, 0.55); border-color: #fde047; }
@@ -901,18 +903,8 @@
     body.touch-mode #hud-bottom { bottom: calc(96px + env(safe-area-inset-bottom)); }
   }
   @media (max-height: 460px) {
-    body.touch-mode #hotbar .slot { width: 36px; height: 36px; font-size: 16px; }
+    body.touch-mode #hotbar .slot { width: 38px; height: 38px; font-size: 17px; }
     body.touch-mode #hud-bottom { bottom: calc(4px + env(safe-area-inset-bottom)); }
-  }
-  /* Touch: centre the hotbar in the gap between the stick (left ~160px) and
-     the button cluster (right ~305px); where that gap is too narrow, lift it
-     above the buttons instead. */
-  body.touch-mode #hud-bottom { left: calc(160px + (100% - 465px) / 2); }
-  @media (max-width: 800px) {
-    body.touch-mode #hud-bottom { left: 50%; bottom: calc(156px + env(safe-area-inset-bottom)); }
-  }
-  @media (max-width: 560px) {
-    body.touch-mode #hud-bottom { bottom: calc(226px + env(safe-area-inset-bottom)); }
   }
 </style>
 </head>
