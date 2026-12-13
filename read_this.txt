@@ -33,6 +33,9 @@ WHAT YOU CAN DO TOGETHER
   * Make beds. Sleep in one at night and you come back there when you
     die. If EVERYONE gets in bed at night, the night is skipped and
     it's morning.
+  * Store things in chests (8 oak planks makes one). Right-click a
+    chest to open it: 27 slots, shared with everyone and saved. Break
+    a chest and whatever is inside spills out.
   * Climb up and down with ladders and ropes. Turn wool into string,
     then make ladders (sticks + string) or ropes (lots of string).
     Walk into one and go forward or jump to climb, sneak to go down.
