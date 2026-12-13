@@ -28,8 +28,15 @@
   const LADDER_ID = 74;
   const ROPE_ID = 75;
   // Blocks with no collision: you, mobs, arrows and hits pass through them.
+  // A torch put on the side of a block leans out from it. One id per wall it
+  // hangs on: 76 + index of [+x, -x, +z, -z]. They all drop a normal torch.
+  const WALL_TORCH_BASE = 76;
+  const WALL_TORCH_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const IS_TORCH = new Uint8Array(256);
+  IS_TORCH[TORCH_ID] = 1;
+  for (let i = 0; i < 4; i++) IS_TORCH[WALL_TORCH_BASE + i] = 1;
   const PASSABLE = new Uint8Array(256);
-  PASSABLE[TORCH_ID] = 1;
+  for (let id = 0; id < 256; id++) if (IS_TORCH[id]) PASSABLE[id] = 1;
   PASSABLE[LADDER_ID] = 1;
   PASSABLE[ROPE_ID] = 1;
   const CLIMBABLE = new Uint8Array(256);
@@ -308,7 +315,7 @@
 
     // Water can run into air, torches and other flowing water.
     replaceable(id) {
-      return id === 0 || id === TORCH_ID || isFlowingWater(id);
+      return id === 0 || IS_TORCH[id] === 1 || isFlowingWater(id);
     }
 
     // Water only spreads sideways from a cell that can't pour downward.
@@ -353,7 +360,7 @@
         const want = this.desired(x, y, z);
         if (want === cur) continue;
         if (want === 0 && !isFlowingWater(cur)) continue; // dry air stays air, torches stay put
-        if (cur === TORCH_ID) this.washAway(x, y, z, cur);
+        if (IS_TORCH[cur]) this.washAway(x, y, z, TORCH_ID);
         this.set(x, y, z, want);
         this.scheduleAround(x, y, z);
         changed++;
@@ -1012,6 +1019,7 @@
     CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
     STONE_LINE, SNOW_LINE, WORLD_MIN_BOUND, WORLD_MAX_BOUND,
     TORCH_ID, WATER_ID, FURNACE_ID, DAY_LENGTH_SECONDS,
+    WALL_TORCH_BASE, WALL_TORCH_DIRS, IS_TORCH,
     STRING_ID, LADDER_ID, ROPE_ID, PASSABLE, CLIMBABLE, leadsIntoWater, shoreYaw, landSpawnY,
     SMELT_RECIPES, FUEL_VALUES, SMELT_SECONDS, furnaceCanOutput, tickFurnace,
     FLOW_BASE, FLOW_MAX, FALLING_WATER_ID, FLOW_STEP_SECONDS, IS_WATER, isFlowingWater, waterHeight, WaterFlow,

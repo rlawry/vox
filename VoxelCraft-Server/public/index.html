@@ -2008,6 +2008,9 @@
     ITEMS[id] = { name: id === VoxelShared.FALLING_WATER_ID ? 'Falling Water' : 'Flowing Water', isBlock: true,
                   tex: 10, drop: 0, swatch: '#2d6cdf', liquid: true, flowing: true, hardness: 0 };
   }
+  // Torches on the side of a block (see VoxelShared.WALL_TORCH_BASE): world
+  // blocks only; breaking one gives back a normal Glow Torch.
+  for (let i = 0; i < 4; i++) ITEMS[VoxelShared.WALL_TORCH_BASE + i] = { ...ITEMS[25], drop: 25 };
   const IS_WATER = VoxelShared.IS_WATER;
   const BUCKET_ID = 53, WATER_BUCKET_ID = 54;
   const BED_ID = 70;
@@ -2015,7 +2018,7 @@
   const BIRCH_LOG_ID = VoxelShared.BIRCH_LOG_ID, BIRCH_LEAVES_ID = VoxelShared.BIRCH_LEAVES_ID;
 
   const TORCH_ID = VoxelShared.TORCH_ID;
-  const { LADDER_ID, ROPE_ID, STRING_ID, PASSABLE, CLIMBABLE } = VoxelShared;
+  const { LADDER_ID, ROPE_ID, STRING_ID, PASSABLE, CLIMBABLE, IS_TORCH, WALL_TORCH_BASE, WALL_TORCH_DIRS } = VoxelShared;
 
   // Tool recipe shape is fixed per class so no two recipes share an ingredient
   // signature: pickaxe = 3 material + 2 sticks, axe = 3 + 1, sword = 2 + 1.
@@ -2573,7 +2576,7 @@
   LIGHT_PASSABLE[10] = 1; // glass
   LIGHT_PASSABLE[7] = 1;  // leaves
   LIGHT_PASSABLE[BIRCH_LEAVES_ID] = 1;
-  LIGHT_PASSABLE[TORCH_ID] = 1;
+  for (let id = 0; id < 256; id++) if (IS_TORCH[id]) LIGHT_PASSABLE[id] = 1;
   LIGHT_PASSABLE[LADDER_ID] = 1;
   LIGHT_PASSABLE[ROPE_ID] = 1;
   LIGHT_PASSABLE[CHEST_ID] = 1; // a chest is a little smaller than its cell
@@ -2581,7 +2584,7 @@
   // Blocks that do not hide the faces of the blocks next to them.
   const SEE_THROUGH = new Uint8Array(256);
   SEE_THROUGH[0] = 1;
-  SEE_THROUGH[TORCH_ID] = 1;
+  for (let id = 0; id < 256; id++) if (IS_TORCH[id]) SEE_THROUGH[id] = 1;
   SEE_THROUGH[LADDER_ID] = 1;
   SEE_THROUGH[ROPE_ID] = 1;
   SEE_THROUGH[CHEST_ID] = 1;
@@ -3096,7 +3099,8 @@
       let minYv = Infinity, maxYv = -Infinity;
 
       // Axis-aligned box with every face drawn, used for torches.
-      const emitBox = (x0, y0, z0, x1, y1, z1, tile, blockNorm, skyNorm) => {
+      // xf (optional) maps each corner (x, y, z) -> [x, y, z], e.g. to tilt it.
+      const emitBox = (x0, y0, z0, x1, y1, z1, tile, blockNorm, skyNorm, xf) => {
         const tc = tile % ATLAS_COLS, tr = Math.floor(tile / ATLAS_COLS);
         const u0 = tc * uStep + eps, u1 = (tc + 1) * uStep - eps;
         const v0 = tr * vStep + eps, v1 = (tr + 1) * vStep - eps;
@@ -3108,9 +3112,14 @@
           for (let q = 0; q < 6; q++) {
             const qi = QUAD_ORDER[q];
             const v = dir.verts[qi];
-            out[n++] = v[0] ? x1 : x0;
-            out[n++] = v[1] ? y1 : y0;
-            out[n++] = v[2] ? z1 : z0;
+            if (xf) {
+              const p = xf(v[0] ? x1 : x0, v[1] ? y1 : y0, v[2] ? z1 : z0);
+              out[n++] = p[0]; out[n++] = p[1]; out[n++] = p[2];
+            } else {
+              out[n++] = v[0] ? x1 : x0;
+              out[n++] = v[1] ? y1 : y0;
+              out[n++] = v[2] ? z1 : z0;
+            }
             out[n++] = (qi === 0 || qi === 3) ? u0 : u1;
             out[n++] = (qi === 0 || qi === 1) ? v1 : v0;
             out[n++] = 1; out[n++] = 1; out[n++] = 1; out[n++] = 1;
@@ -3161,14 +3170,33 @@
             if (y < minYv) minYv = y;
             if (y + 1 > maxYv) maxYv = y + 1;
 
-            if (bId === TORCH_ID) {
-              // Thin stick with a glowing dot on top, centred in its cell.
+            if (IS_TORCH[bId]) {
+              // Thin stick with a glowing dot on top. On the floor it stands
+              // centred in its cell; on a wall its foot sits against the wall
+              // and it leans out into the room.
               const skyN = sky[padIdx] / MAX_LIGHT;
               const glow = STATIC_EMIT[TORCH_ID] / BLOCK_LIGHT_MAX;
+              const stickLight = Math.max(glow * 0.75, light[padIdx] / BLOCK_LIGHT_MAX);
               const s = 0.0625, g = 0.11;
-              const mx = wx + 0.5, mz = wz + 0.5;
-              emitBox(mx - s, y, mz - s, mx + s, y + 0.6, mz + s, 27, Math.max(glow * 0.75, light[padIdx] / BLOCK_LIGHT_MAX), skyN);
-              emitBox(mx - g, y + 0.58, mz - g, mx + g, y + 0.8, mz + g, 28, 1.0, skyN);
+              if (bId === TORCH_ID) {
+                const mx = wx + 0.5, mz = wz + 0.5;
+                emitBox(mx - s, y, mz - s, mx + s, y + 0.6, mz + s, 27, stickLight, skyN);
+                emitBox(mx - g, y + 0.58, mz - g, mx + g, y + 0.8, mz + g, 28, 1.0, skyN);
+                continue;
+              }
+              // Built standing at the origin, then tilted away from the wall
+              // (toward -d) about its foot and moved onto the wall.
+              const [dx, dz] = WALL_TORCH_DIRS[bId - WALL_TORCH_BASE];
+              const tilt = 0.42, c = Math.cos(tilt), sn = Math.sin(tilt);
+              const fx = wx + 0.5 + dx * 0.44, fy = y + 0.22, fz = wz + 0.5 + dz * 0.44;
+              const xf = (x, yy, z) => {
+                const a = x * dx + z * dz;          // along the wall's normal
+                const px = x - a * dx, pz = z - a * dz; // along the wall
+                const a2 = a * c - yy * sn, y2 = yy * c + a * sn;
+                return [fx + px + dx * a2, fy + y2, fz + pz + dz * a2];
+              };
+              emitBox(-s, 0, -s, s, 0.6, s, 27, stickLight, skyN, xf);
+              emitBox(-g, 0.58, -g, g, 0.8, g, 28, 1.0, skyN, xf);
               continue;
             }
             if (bId === LADDER_ID) {
@@ -4535,8 +4563,14 @@
                        Math.abs((pz + 0.5) - player.z) < 0.72 &&
                        py >= Math.floor(player.y) && py <= Math.floor(player.y + 1.6);
         const into = world.getBlock(px, py, pz);
+        let placeId = held.id;
+        // A torch on the side of a block hangs on that wall, leaning out.
+        if (held.id === TORCH_ID && t.ny === 0 && (t.nx !== 0 || t.nz !== 0) && px === t.x + t.nx && pz === t.z + t.nz) {
+          const d = WALL_TORCH_DIRS.findIndex(([dx, dz]) => dx === -t.nx && dz === -t.nz);
+          if (d >= 0) placeId = WALL_TORCH_BASE + d;
+        }
         if (!inBody && (into === 0 || IS_WATER[into])) {
-          world.setBlock(px, py, pz, held.id);
+          world.setBlock(px, py, pz, placeId);
           sfx.blockPlace();
           if (game.mode === 'survival') {
             held.count--;
