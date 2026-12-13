@@ -4009,7 +4009,7 @@
 
   // Passive animals are placed up front and stay around. Hostile mobs are
   // never placed here: they spawn in the dark (see updateHostilePopulation).
-  function spawnMobs(count = 34) {
+  function spawnMobs(count = PASSIVE_TARGET) {
     if (net.online) { net.clearMobs(); return; } // the server spawns them
     mobs.length = 0;
     hostileSpawnTimer = 0;
@@ -4055,6 +4055,25 @@
   // remove them; daylight poofs only the ones out under the open sky.
   const getBlockFn = (x, y, z) => world.getBlock(x, y, z);
   const emitFn = (x, y, z, id) => world.getEmitAt(x, y, z, id);
+  // Animals lost (eaten, killed) are topped up one at a time, slowly, out in
+  // the fog, the same as on a server.
+  let passiveRespawnTimer = 0;
+  const PASSIVE_TARGET = 34;
+  function updatePassivePopulation(dt) {
+    passiveRespawnTimer -= dt;
+    if (passiveRespawnTimer > 0) return;
+    passiveRespawnTimer = VoxelShared.PASSIVE_RESPAWN_INTERVAL;
+    let passive = 0;
+    for (const m of mobs) if (!HOSTILE_TYPES[m.type]) passive++;
+    if (passive >= PASSIVE_TARGET) return;
+    const pool = VoxelShared.PASSIVE_TYPES;
+    for (let tries = 0; tries < 4; tries++) {
+      const [mx, mz] = randomSpotNearPlayer(VoxelShared.MOB_RESPAWN_MIN, MOB_SPAWN_MAX);
+      const m = createMobOfType(pool[Math.floor(Math.random() * pool.length)], mx, mz);
+      if (m) { mobs.push(m); break; }
+    }
+  }
+
   function updateHostilePopulation(dt) {
     const night = isNightTime();
     let count = 0;
@@ -5146,6 +5165,12 @@
 
   function updateMobs(dt) {
     updateHostilePopulation(dt);
+    updatePassivePopulation(dt);
+    // Hostiles left far behind are dropped; new ones spawn in the dark nearer.
+    for (let i = mobs.length - 1; i >= 0; i--) {
+      const m = mobs[i];
+      if (HOSTILE_TYPES[m.type] && Math.hypot(player.x - m.x, player.z - m.z) > MOB_LEASH) mobs.splice(i, 1);
+    }
     for (const m of mobs) {
       if (m.hurtTimer > 0) m.hurtTimer -= dt;
       if (m.alertTimer > 0) m.alertTimer -= dt;
@@ -5158,7 +5183,7 @@
       if (distToPlayer > MOB_LEASH) {
         // Out of sight: bring it back somewhere ahead of the fog instead.
         // (Only onto dry land; if this try lands in water, try next frame.)
-        const [mx, mz] = randomSpotNearPlayer(48, MOB_SPAWN_MAX);
+        const [mx, mz] = randomSpotNearPlayer(VoxelShared.MOB_RESPAWN_MIN, MOB_SPAWN_MAX);
         const fresh = createMobOfType(m.type, mx, mz);
         if (fresh) Object.assign(m, fresh);
         distToPlayer = Math.hypot(player.x - m.x, player.z - m.z);
@@ -8118,7 +8143,7 @@
   if (net.online) net.initUI();
   // Testing aid: open the page with ?debug to reach the game state from the console.
   if (/[?&]debug\b/.test(location.search)) {
-    window.__vc = { game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, keys, updateSimulation, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS };
+    window.__vc = { game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS };
   }
   findSafeSpawn();
   setDefaultStarterInventory();

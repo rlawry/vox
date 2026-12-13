@@ -103,7 +103,8 @@ class Sim {
     this.snapshotTimer = 0;
     this.populationTimer = 0;
     this.furnaceTimer = 0;
-    this.hostileTimers = new Map(); // player name -> seconds until next night spawn
+    this.hostileTimers = new Map(); // player name -> seconds until next hostile spawn
+    this.passiveTimers = new Map(); // player name -> seconds until next animal top-up
     this.dirtyFurnaces = new Set();
 
     // Flowing water runs here for everyone; changes go out as block edits.
@@ -198,11 +199,21 @@ class Sim {
         else passive++;
       }
 
-      // A few per beat, so a new arrival fills in quickly without one long stall.
-      for (let i = 0; i < 4 && passive < PASSIVE_PER_PLAYER; i++) {
-        const [x, z] = this.randomSpotNear(p, MOB_SPAWN_MIN, MOB_SPAWN_MAX);
-        if (this.nearestPlayerDist(x, z, players) < MOB_SPAWN_MIN) continue;
-        if (this.createMob(PASSIVE_TYPES[(this.nextId) % PASSIVE_TYPES.length], x, z)) passive++;
+      // A new arrival (under half the animals) fills in a few per beat; after
+      // that, losses are topped up one at a time, slowly, out in the fog.
+      const pt = (this.passiveTimers.get(p.name) || 0) - dt;
+      this.passiveTimers.set(p.name, pt);
+      const filling = passive < PASSIVE_PER_PLAYER / 2;
+      if (filling || (passive < PASSIVE_PER_PLAYER && pt <= 0)) {
+        if (!filling) this.passiveTimers.set(p.name, V.PASSIVE_RESPAWN_INTERVAL);
+        for (let i = 0; i < 4 && passive < PASSIVE_PER_PLAYER; i++) {
+          const [x, z] = this.randomSpotNear(p, V.MOB_RESPAWN_MIN, MOB_SPAWN_MAX);
+          if (this.nearestPlayerDist(x, z, players) < V.MOB_RESPAWN_MIN) continue;
+          if (this.createMob(PASSIVE_TYPES[(this.nextId) % PASSIVE_TYPES.length], x, z)) {
+            passive++;
+            if (!filling) break;
+          }
+        }
       }
 
       // Hostiles spawn wherever the light level is 0: the surface at night,

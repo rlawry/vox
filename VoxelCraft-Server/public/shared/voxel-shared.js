@@ -108,8 +108,12 @@
   const MOB_LEASH = 128;
   const MOB_REST_CHANCE = 0.4; // share of wander turns spent standing still
   const NIGHT_HOSTILE_CAP = 16;       // hostiles per player, night or (in caves) day
-  const HOSTILE_SPAWN_INTERVAL = 1.2; // seconds between night spawns
-  const HOSTILE_SPAWN_MIN = 24, HOSTILE_SPAWN_MAX = 72;
+  // Spawning is slow and far away, out in the fog, so mobs don't pop in
+  // where you can see them and the count (the real frame cost) stays steady.
+  const HOSTILE_SPAWN_INTERVAL = 10;  // seconds between hostile spawns per player
+  const HOSTILE_SPAWN_MIN = 48, HOSTILE_SPAWN_MAX = 96;
+  const PASSIVE_RESPAWN_INTERVAL = 20; // seconds between animal top-ups per player
+  const MOB_RESPAWN_MIN = 48;          // top-ups land at least this far away
   const DAWN_POOF_SPREAD = 4;         // dawn despawns are staggered over this many seconds
   // Aggro: a hostile notices the player inside AGGRO_RADIUS (less while
   // sneaking) if it can see them, then chases until they get AGGRO_LOSE away.
@@ -1131,7 +1135,7 @@
     ARROW_ID, BOW_ID, rollMobDrops, moveMob, MOB_JUMP,
     ARROW_GRAVITY, ARROW_LIFETIME, SKELETON_ARROW_SPEED, SKELETON_ARROW_DAMAGE, SKELETON_AIM_ERROR,
     aimArrow, stepArrow, insideBody, hostilePlan,
-    PASSIVE_TYPES, HOSTILE_TYPES, MOB_TYPES, MOB_SPAWN_MIN, MOB_SPAWN_MAX, MOB_LEASH, MOB_REST_CHANCE,
+    PASSIVE_TYPES, HOSTILE_TYPES, MOB_TYPES, MOB_SPAWN_MIN, MOB_SPAWN_MAX, MOB_LEASH, MOB_REST_CHANCE, PASSIVE_RESPAWN_INTERVAL, MOB_RESPAWN_MIN,
     NIGHT_HOSTILE_CAP, HOSTILE_SPAWN_INTERVAL, HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX,
     DAWN_POOF_SPREAD, AGGRO_RADIUS, AGGRO_RADIUS_SNEAK, AGGRO_LOSE, HOSTILE_STATS, MOB_DROPS,
     isNightTime, Terrain
