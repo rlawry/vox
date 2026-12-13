@@ -163,21 +163,21 @@
   .badge-mode-crea  { background: #2563eb; color: #fff; }
   .badge-slot       { background: #d97706; color: #fff; }
 
-  #hud-top-right {
-    position: fixed;
-    top: 10px;
-    right: 10px;
-    width: 245px;
-    background: rgba(15, 23, 42, 0.68);
-    border: 2px solid rgba(255, 255, 255, 0.25);
+  /* Achievements, in the menu */
+  #pause-achievements {
+    background: rgba(15, 23, 42, 0.82);
+    color: #f3f4f6;
     border-radius: 6px;
-    padding: 8px 10px;
-    font-size: 11.5px;
-    line-height: 1.45;
-    pointer-events: none;
-    z-index: 12;
+    padding: 8px 12px;
+    margin-top: 10px;
+    font-size: 12px;
+    line-height: 1.55;
+    text-align: left;
     text-shadow: 1px 1px 0 #000;
   }
+  #pause-achievements .ach-head { font-weight: bold; color: #fde047; margin-bottom: 2px; }
+  #pause-achievements .done { color: #4ade80; }
+  #pause-achievements .reward { color: #a1a1aa; font-size: 11px; }
 
   /* Toast Banner */
   /* Damage, low health and death feedback */
@@ -804,6 +804,7 @@
   .touch-only { display: none; }
   body.touch-mode .touch-only { display: inline; }
   body.touch-mode .mouse-only { display: none; }
+  body.touch-mode .controls-list.touch-only { display: grid; }
   #touch-zone {
     position: fixed;
     inset: 0;
@@ -858,6 +859,26 @@
     right: calc(112px + env(safe-area-inset-right));
     bottom: calc(18px + env(safe-area-inset-bottom));
   }
+  /* Action buttons above jump: attack (hold to mine), use (place / open /
+     eat / hold to draw a bow), sprint (on/off) */
+  #tbtn-attack {
+    width: 72px; height: 72px; font-size: 12px;
+    right: calc(25px + env(safe-area-inset-right));
+    bottom: calc(120px + env(safe-area-inset-bottom));
+    background: rgba(153, 27, 27, 0.5);
+  }
+  #tbtn-use {
+    width: 64px; height: 64px; font-size: 13px;
+    right: calc(108px + env(safe-area-inset-right));
+    bottom: calc(92px + env(safe-area-inset-bottom));
+    background: rgba(30, 64, 175, 0.5);
+  }
+  #tbtn-sprint {
+    width: 52px; height: 52px; font-size: 10px;
+    right: calc(178px + env(safe-area-inset-right));
+    bottom: calc(22px + env(safe-area-inset-bottom));
+  }
+  #tbtn-attack.pressed, #tbtn-use.pressed { background: rgba(253, 224, 71, 0.55); border-color: #fde047; }
   #touch-top {
     position: fixed;
     top: calc(6px + env(safe-area-inset-top));
@@ -881,7 +902,6 @@
   @media (max-height: 460px) {
     body.touch-mode #hotbar .slot { width: 38px; height: 38px; font-size: 17px; }
     body.touch-mode #hud-bottom { bottom: calc(4px + env(safe-area-inset-bottom)); }
-    body.touch-mode #hud-top-right { top: 56px; }
   }
 </style>
 </head>
@@ -916,10 +936,6 @@
   <div id="hud-menu-hint"><kbd>Esc</kbd> or <kbd>P</kbd>  Menu &amp; controls</div>
 </div>
 
-<!-- Top-Right Collapsible Adventure Quests HUD -->
-<div id="hud-top-right">
-  <div id="hud-quests"></div>
-</div>
 
 <!-- Bottom Health/Hunger & 9-Slot Hotbar -->
 <div id="hud-bottom">
@@ -936,6 +952,9 @@
   <div id="touch-zone"></div>
   <div id="touch-stick-base" class="idle"></div>
   <div id="touch-stick-knob"></div>
+  <button class="touch-btn" id="tbtn-attack">ATTACK</button>
+  <button class="touch-btn" id="tbtn-use">USE</button>
+  <button class="touch-btn" id="tbtn-sprint">SPRINT</button>
   <button class="touch-btn" id="tbtn-jump">JUMP</button>
   <button class="touch-btn" id="tbtn-sneak">SNEAK</button>
   <div id="touch-top">
@@ -967,7 +986,7 @@
 
     <div style="background:rgba(255,255,255,0.45); padding:9px 12px; border-radius:6px; font-size:11.5px; line-height:1.5;">
       <span class="mouse-only"><b>WASD</b> move &middot; <b>Mouse</b> look &middot; <b>Left-click</b> mine &middot; <b>Right-click</b> place &middot; <b>E</b> inventory &middot; <b>Esc</b> menu, controls &amp; saving</span>
-      <span class="touch-only"><b>Left thumb</b> move (push to the edge to sprint) &middot; <b>Drag right side</b> look &middot; <b>Tap</b> place / use / hit &middot; <b>Hold</b> mine or draw a bow &middot; turn your phone sideways for the best view</span>
+      <span class="touch-only"><b>Left thumb</b> move &middot; <b>Drag right side</b> look &middot; <b>ATTACK</b> hit / hold to mine &middot; <b>USE</b> place, open, eat / hold to draw a bow &middot; <b>SPRINT</b> on/off &middot; turn your phone sideways for the best view</span>
     </div>
   </div>
 </div>
@@ -985,7 +1004,19 @@
       <button class="mc-btn mc-btn-amber hidden-online" id="btn-toggle-autosave">💾 Auto-Save: ON</button>
       <button class="mc-btn" id="btn-back-title">⌂ Title &amp; Slot Select</button>
     </div>
-    <div class="controls-list">
+    <div id="pause-achievements"></div>
+    <div class="controls-list touch-only">
+      <b>Left thumb</b><span>Move: forward, back, strafe</span>
+      <b>Drag right side</b><span>Look around</span>
+      <b>ATTACK</b><span>Hit &middot; hold to mine</span>
+      <b>USE</b><span>Place &middot; open table / furnace / chest &middot; sleep &middot; eat &middot; hold to draw a bow</span>
+      <b>SPRINT</b><span>On / off: run while moving forward</span>
+      <b>JUMP</b><span>Jump &middot; climb ladders &middot; double-tap in Creative to fly</span>
+      <b>SNEAK</b><span>On / off: won't walk off ledges &middot; climb down</span>
+      <b>Tap a hotbar slot</b><span>Hold that item</span>
+      <b>Top buttons</b><span>Menu &middot; inventory &middot; drop one &middot; chat &middot; full screen</span>
+    </div>
+    <div class="controls-list mouse-only">
       <b>WASD / Arrows</b><span>Move</span>
       <b>Mouse / Drag</b><span>Look</span>
       <b>Ctrl or 2× W</b><span>Sprint</span>
@@ -996,7 +1027,6 @@
       <b>1&ndash;9 / Scroll</b><span>Pick hotbar slot</span>
       <b>Q</b><span>Drop held item</span>
       <b>E</b><span>Inventory &amp; crafting (drag items between slots)</span>
-      <b>J</b><span>Show / hide quests</span>
       <b>F5</b><span>Quick-save</span>
       <b>Esc / P</b><span>Open / close this menu</span>
     </div>
@@ -3453,7 +3483,6 @@
     dead: false,
     boundaryToastCooldown: 0,
     stepTimer: 0,
-    questsCollapsed: false,
     minedCount: 0,
     killedCount: 0,
     openFurnace: null,
@@ -3811,24 +3840,22 @@
         changed = true;
       }
     }
-    if (changed || !document.getElementById('hud-quests').dataset.init) {
-      renderQuestsHud();
-    }
+    if (changed) renderQuestsHud();
   }
 
+  // Achievements live in the menu (Esc / P, or the pause button on phones).
   function renderQuestsHud() {
-    const el = document.getElementById('hud-quests');
+    const el = document.getElementById('pause-achievements');
     if (!el) return;
-    el.dataset.init = '1';
-    if (game.questsCollapsed) {
-      el.innerHTML = `<div style="font-weight:bold; color:#fde047;">Quests (${game.claimedQuests.size}/${QUESTS.length}) [J]</div>`;
-      return;
-    }
-    el.innerHTML = `<div style="font-weight:bold; color:#fde047; margin-bottom:2px;">Adventure Quests [J]</div>` +
+    const known = game.mode === 'creative' ? RECIPES.length : (game.knownRecipes ? game.knownRecipes.size : 0);
+    el.innerHTML = `<div class="ach-head">🏆 Achievements (${game.claimedQuests.size}/${QUESTS.length})</div>` +
       QUESTS.map(q => {
         const done = game.claimedQuests.has(q.id);
-        return `<div style="color:${done ? '#4ade80' : '#f3f4f6'};">${done ? '✔' : '•'} ${q.title}</div>`;
-      }).join('');
+        const name = q.title.replace(/\s*\[LMB\]/, '');
+        return `<div class="${done ? 'done' : ''}">${done ? '✔' : '•'} ${name} ` +
+          `<span class="reward">(reward: ${q.rewardCount} ${ITEMS[q.rewardId].name})</span></div>`;
+      }).join('') +
+      `<div style="margin-top:3px;">📖 Recipes discovered: ${known}/${RECIPES.length}</div>`;
   }
 
   // Mobs
@@ -7257,6 +7284,7 @@
     if (net.online) saveCurrentGameToSlot(0, true);
     renderSlotCards();
     updatePauseInfo();
+    renderQuestsHud();
     document.getElementById('pause-modal').classList.remove('hidden');
   }
 
@@ -7427,12 +7455,6 @@
       dropSelectedItem();
     }
 
-    // J: Collapse/Expand Quests
-    if (e.code === 'KeyJ' && !e.repeat) {
-      game.questsCollapsed = !game.questsCollapsed;
-      renderQuestsHud();
-    }
-
     // Number Keys 1-9: Select Hotbar Slot
     if (e.code.startsWith('Digit')) {
       const num = parseInt(e.code.replace('Digit', ''), 10);
@@ -7455,21 +7477,22 @@
   // inputs the keyboard and mouse use: the `keys` set, player yaw/pitch,
   // lmbHeld for hold-to-mine, and the primary/secondary actions.
   //   Left part of the screen: a stick that appears under the thumb.
-  //   Right part: drag to look; tap to place/use (or hit a mob); hold to
-  //   mine/attack (or draw a bow, released on lift).
+  //   Right part: drag to look (only). Actions are buttons: ATTACK (hold to
+  //   mine), USE (place / open / eat; hold to draw a bow), SPRINT (on/off).
   // =========================================================================
   const TOUCH_LOOK_SENS = 0.0058;  // radians per CSS pixel
-  const TOUCH_HOLD_MS = 260;       // a still press this long becomes "hold"
-  const TOUCH_TAP_SLOP = 10;       // pixels a tap may wander and stay a tap
   const STICK_RADIUS = 56;
   const STICK_ZONE = 0.42;         // left fraction of the screen for the stick
 
   const touchUI = {
     enabled: false,
     stick: null,    // { id, x0, y0, dx, dy }
-    look: null,     // { id, x, y, x0, y0, moved, hold, timer }
+    look: null,     // { id, x, y }
+    attackHeld: false,
+    useHeld: false,
     jumpHeld: false,
     sneakOn: false,
+    sprintOn: false,
     owned: new Set(), // keys this layer put into `keys`
     playing: false,
     lastJumpTap: 0
@@ -7494,19 +7517,24 @@
            !game.dead && !net.chatOpen;
   }
 
-  function releaseTouchLookAction() {
-    const lk = touchUI.look;
-    if (!lk) return;
-    clearTimeout(lk.timer);
-    if (lk.hold) {
-      lmbHeld = false;
-      cancelMining();
-      releaseBow();
-    }
+  function releaseTouchAttack() {
+    if (!touchUI.attackHeld) return;
+    touchUI.attackHeld = false;
+    lmbHeld = false;
+    cancelMining(); // letting go forfeits the dig, like the mouse button
+    document.getElementById('tbtn-attack').classList.remove('pressed');
+  }
+
+  function releaseTouchUse(fire) {
+    if (!touchUI.useHeld) return;
+    touchUI.useHeld = false;
+    if (fire) releaseBow(); else cancelBow();
+    document.getElementById('tbtn-use').classList.remove('pressed');
   }
 
   function resetTouchGestures() {
-    releaseTouchLookAction();
+    releaseTouchAttack();
+    releaseTouchUse(false);
     touchUI.look = null;
     touchUI.stick = null;
     touchUI.jumpHeld = false;
@@ -7533,21 +7561,6 @@
     knob.style.left = kx + 'px'; knob.style.top = ky + 'px';
   }
 
-  // Turn the press into its "hold" action: mine/attack, or draw a held bow.
-  function beginTouchHold() {
-    const lk = touchUI.look;
-    if (!lk || !touchPlayingNow()) return;
-    lk.hold = true;
-    const held = game.inventory[game.selectedSlot];
-    if (held && held.id === BOW_ID) {
-      performSecondaryPlaceOrUse(); // starts the draw; lifting fires
-    } else {
-      lmbHeld = true;
-      mineRepeatTimer = 0.42;
-      performPrimaryAttackOrMine();
-    }
-  }
-
   const touchZone = document.getElementById('touch-zone');
   touchZone.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -7558,10 +7571,8 @@
       touchUI.stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 };
     } else {
       if (touchUI.look) return;
-      touchUI.look = {
-        id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY,
-        moved: false, hold: false, timer: setTimeout(beginTouchHold, TOUCH_HOLD_MS)
-      };
+      // The right side only looks around; actions have their own buttons.
+      touchUI.look = { id: e.pointerId, x: e.clientX, y: e.clientY };
     }
     try { touchZone.setPointerCapture(e.pointerId); } catch (err) {}
     drawStick();
@@ -7581,11 +7592,7 @@
     if (lk && e.pointerId === lk.id) {
       const dx = e.clientX - lk.x, dy = e.clientY - lk.y;
       lk.x = e.clientX; lk.y = e.clientY;
-      if (!lk.moved && Math.hypot(e.clientX - lk.x0, e.clientY - lk.y0) > TOUCH_TAP_SLOP) {
-        lk.moved = true;
-        if (!lk.hold) clearTimeout(lk.timer); // it's a look drag, not a hold
-      }
-      if (lk.moved && touchPlayingNow()) {
+      if (touchPlayingNow()) {
         player.yaw -= dx * TOUCH_LOOK_SENS;
         player.pitch = Math.max(-1.48, Math.min(1.48, player.pitch - dy * TOUCH_LOOK_SENS));
       }
@@ -7600,18 +7607,7 @@
       return;
     }
     const lk = touchUI.look;
-    if (lk && e.pointerId === lk.id) {
-      clearTimeout(lk.timer);
-      if (lk.hold) {
-        releaseTouchLookAction();
-      } else if (!lk.moved && !cancelled && touchPlayingNow()) {
-        // A tap: hit a mob in the crosshair, otherwise place / use.
-        if (raycastMob(MOB_ATTACK_REACH)) performPrimaryAttackOrMine();
-        else performSecondaryPlaceOrUse();
-        releaseBow(); // a tap with a bow never charges, so nothing fires
-      }
-      touchUI.look = null;
-    }
+    if (lk && e.pointerId === lk.id) touchUI.look = null;
   }
   touchZone.addEventListener('pointerup', (e) => endTouchPointer(e, false));
   touchZone.addEventListener('pointercancel', (e) => endTouchPointer(e, true));
@@ -7648,6 +7644,33 @@
   }, () => {
     touchUI.jumpHeld = false;
     document.getElementById('tbtn-jump').classList.remove('pressed');
+  });
+
+  // ATTACK: hit what's in the crosshair; keep holding to mine or keep hitting.
+  touchButton('tbtn-attack', () => {
+    if (game.sleeping) { wakeUp(true); return; }
+    if (!touchPlayingNow()) return;
+    touchUI.attackHeld = true;
+    document.getElementById('tbtn-attack').classList.add('pressed');
+    lmbHeld = true;
+    mineRepeatTimer = 0.42;
+    performPrimaryAttackOrMine();
+  }, () => releaseTouchAttack());
+
+  // USE: place a block, open a table / furnace / chest, sleep, eat, fill a
+  // bucket. Holding it with a bow draws, and letting go shoots.
+  touchButton('tbtn-use', () => {
+    if (game.sleeping) { wakeUp(true); return; }
+    if (!touchPlayingNow()) return;
+    touchUI.useHeld = true;
+    document.getElementById('tbtn-use').classList.add('pressed');
+    performSecondaryPlaceOrUse();
+  }, () => releaseTouchUse(true));
+
+  // SPRINT: on/off, like SNEAK. While on, walking forward sprints.
+  touchButton('tbtn-sprint', () => {
+    touchUI.sprintOn = !touchUI.sprintOn;
+    document.getElementById('tbtn-sprint').classList.toggle('on', touchUI.sprintOn);
   });
 
   touchButton('tbtn-sneak', () => {
@@ -7693,14 +7716,16 @@
     if (playing && st) {
       const fx = st.dx / STICK_RADIUS, fy = st.dy / STICK_RADIUS;
       const DEAD = 0.35;
-      if (fy < -DEAD) want.add('KeyW');
-      if (fy > DEAD) want.add('KeyS');
-      if (fx > DEAD) want.add('KeyD');
-      if (fx < -DEAD) want.add('KeyA');
-      // Pushed all the way and mostly forward: sprint.
-      if (Math.hypot(fx, fy) > 0.92 && fy < -0.75 && !touchUI.sneakOn) player.sprinting = true;
+      // A thumb pushed roughly forward walks straight forward: sideways only
+      // counts once it is at least half as far as forward (about 27 degrees
+      // off), and the same the other way round.
+      const ax = Math.abs(fx), ay = Math.abs(fy);
+      if (ay > DEAD && ay >= ax * 0.5) want.add(fy < 0 ? 'KeyW' : 'KeyS');
+      if (ax > DEAD && ax >= ay * 0.5) want.add(fx > 0 ? 'KeyD' : 'KeyA');
       if (game.sleeping && want.size) wakeUp(true);
     }
+    // SPRINT button: while it's on, walking forward sprints.
+    if (playing && touchUI.sprintOn && want.has('KeyW') && !touchUI.sneakOn) player.sprinting = true;
     if (playing && touchUI.jumpHeld) want.add('Space');
     if (playing && touchUI.sneakOn) want.add('KeyC');
 
