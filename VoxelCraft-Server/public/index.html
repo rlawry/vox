@@ -569,21 +569,55 @@
     border: 2px solid #52525b;
     border-radius: 4px;
     padding: 6px;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 40px);
+    justify-content: center;
     gap: 4px;
   }
-  .recipe-row {
+  .recipe-list .recipe-locked { grid-column: 1 / -1; }
+  /* Recipe book: just the thing you'd make */
+  .recipe-tile {
+    position: relative;
+    width: 40px;
+    height: 40px;
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    justify-content: center;
     background: #d4d4d8;
-    padding: 5px 8px;
-    border-radius: 3px;
-    font-size: 11.5px;
+    border: 2px solid #52525b;
+    border-radius: 4px;
     cursor: pointer;
+    font-size: 20px;
   }
-  .recipe-row:hover { background: #fef08a; }
+  .recipe-tile:hover { background: #fef08a; }
+  .recipe-tile.missing { opacity: 0.5; }
+  .recipe-tile .block-swatch.iso { width: 30px; height: 30px; }
+  .recipe-tile .block-swatch { width: 22px; height: 22px; }
+  .recipe-tile b {
+    position: absolute;
+    right: 2px;
+    bottom: 0;
+    font-size: 10px;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+  }
+  /* A crafting slot the chosen recipe still needs filled */
+  .slot.need {
+    background: #dc2626;
+    border-top-color: #7f1d1d;
+    border-left-color: #7f1d1d;
+    border-right-color: #fca5a5;
+    border-bottom-color: #fca5a5;
+  }
+  .slot.need > .block-swatch, .slot.need > span:not(.slot-count), .slot.need > .item-art { opacity: 0.55; }
+  /* Drawn icons for tools and weapons (head coloured by tier) */
+  .block-swatch.item-art {
+    border: none;
+    box-shadow: none;
+    background: center / contain no-repeat;
+    width: 30px;
+    height: 30px;
+  }
   .block-swatch.iso {
     border: none;
     box-shadow: none;
@@ -592,33 +626,6 @@
     width: 30px;
     height: 30px;
   }
-  .recipe-row.missing { opacity: 0.62; }
-  .recipe-art { display: flex; align-items: center; gap: 3px; }
-  .recipe-art .r-item {
-    position: relative;
-    width: 30px;
-    height: 30px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: #a1a1aa;
-    border: 1px solid #52525b;
-    border-radius: 3px;
-    font-size: 18px;
-  }
-  .recipe-art .r-item .block-swatch.iso { width: 26px; height: 26px; }
-  .recipe-art .r-item .block-swatch { width: 20px; height: 20px; }
-  .recipe-art .r-item b {
-    position: absolute;
-    right: 1px;
-    bottom: -2px;
-    font-size: 10px;
-    color: #fff;
-    text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
-  }
-  .recipe-art .r-sym { font-weight: bold; color: #3f3f46; font-size: 12px; }
-  .recipe-art .r-out { background: #fde68a; border-color: #a16207; }
-  .recipe-name { font-weight: bold; margin-left: 8px; flex: 1; }
   .recipe-locked {
     font-size: 11px;
     color: #27272a;
@@ -1022,7 +1029,7 @@
 
         <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">
           Recipe Book <span id="recipe-count" style="font-weight:normal;"></span>
-          <span style="font-weight:normal; font-size:10.5px;">(click a recipe to fill the grid)</span>
+          <span style="font-weight:normal; font-size:10.5px;">(pick one to fill the grid; red = still needed)</span>
         </div>
         <div class="recipe-list" id="recipe-list"></div>
       </div>
@@ -5976,8 +5983,72 @@
   const achievementQueue = [];
   let achievementBusy = false;
 
+  // Tools and weapons get drawn icons: the shape says what it is, the head's
+  // colour says the tier (wood, stone, iron, diamond).
+  const TOOL_ART = {
+    42: 'pickaxe', 43: 'pickaxe', 44: 'pickaxe', 35: 'pickaxe',
+    45: 'axe', 46: 'axe', 47: 'axe', 48: 'axe',
+    49: 'sword', 50: 'sword', 51: 'sword', 33: 'sword'
+  };
+  const TIER_COLORS = { // [main, light edge, dark edge]
+    '#a67c46': ['#b98c52', '#dcb57c', '#6e4c22'], // wood
+    '#8a8a8a': ['#8c8c8c', '#bdbdbd', '#4f4f4f'], // stone
+    '#e4e4e7': ['#e8e8ea', '#ffffff', '#9a9aa2'], // iron
+    '#3ad4de': ['#3ad9e3', '#b4fbff', '#13878f']  // diamond
+  };
+  const toolIconCache = new Map();
+  function toolIconURL(id) {
+    if (toolIconCache.has(id)) return toolIconCache.get(id);
+    const kind = TOOL_ART[id];
+    const [main, light, dark] = TIER_COLORS[ITEMS[id].iconColor] || ['#bbbbbb', '#eeeeee', '#666666'];
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const g = c.getContext('2d');
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    const OUT = '#1a1410', WOOD = '#7a5128', WOOD_D = '#4a3016';
+    const line = (pts, w, col) => {
+      g.strokeStyle = col; g.lineWidth = w;
+      g.beginPath(); g.moveTo(pts[0], pts[1]);
+      for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+      g.stroke();
+    };
+    const curve = (x0, y0, cx, cy, x1, y1, w, col) => {
+      g.strokeStyle = col; g.lineWidth = w;
+      g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(cx, cy, x1, y1); g.stroke();
+    };
+    const poly = (pts, fill) => {
+      g.beginPath(); g.moveTo(pts[0], pts[1]);
+      for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+      g.closePath();
+      g.fillStyle = fill; g.fill();
+      g.strokeStyle = OUT; g.lineWidth = 1.6; g.stroke();
+    };
+    if (kind === 'pickaxe') {
+      line([7, 27, 22, 12], 5.5, OUT); line([7, 27, 22, 12], 3, WOOD);
+      curve(9, 5, 27, 5, 28, 23, 7, OUT);
+      curve(9, 5, 27, 5, 28, 23, 4.4, main);
+      curve(10, 5.5, 25, 5.5, 26.5, 21, 1.3, light);
+    } else if (kind === 'axe') {
+      line([8, 28, 21, 9], 5.5, OUT); line([8, 28, 21, 9], 3, WOOD);
+      poly([15, 8, 21, 3, 28, 6, 29, 14, 25, 20, 19, 15], main);
+      line([22, 4.5, 27.4, 7, 27.6, 13], 1.4, light);
+      line([18, 13.5, 22, 17], 1.4, dark);
+    } else {
+      line([8, 24, 26, 6], 7, OUT);
+      line([8, 24, 26, 6], 4.4, main);
+      line([9.5, 21.5, 25, 6.5], 1.3, light);
+      line([5, 19, 13, 27], 5, OUT); line([5, 19, 13, 27], 2.6, WOOD_D);
+      line([3.5, 28.5, 8.5, 23.5], 5, OUT); line([3.5, 28.5, 8.5, 23.5], 2.6, WOOD);
+    }
+    const url = c.toDataURL();
+    toolIconCache.set(id, url);
+    return url;
+  }
+
   function itemArtHTML(id) {
     const def = ITEMS[id];
+    if (TOOL_ART[id]) return `<div class="block-swatch item-art" style="background-image:url(${toolIconURL(id)})"></div>`;
     if (def.isBlock && !def.swatchClass) return `<div class="block-swatch iso" style="background-image:url(${blockIconURL(id)})"></div>`;
     if (def.isBlock) return `<div class="block-swatch ${def.swatchClass}"></div>`;
     return `<span>${def.icon || '✦'}</span>`;
@@ -6077,6 +6148,11 @@
       sw.className = 'block-swatch' + (def.swatchClass ? ' ' + def.swatchClass : ' iso');
       if (!def.swatchClass) sw.style.backgroundImage = `url(${blockIconURL(stack.id)})`;
       el.appendChild(sw);
+    } else if (TOOL_ART[stack.id]) {
+      const art = document.createElement('div');
+      art.className = 'block-swatch item-art';
+      art.style.backgroundImage = `url(${toolIconURL(stack.id)})`;
+      el.appendChild(art);
     } else {
       const ic = document.createElement('span');
       ic.textContent = def.icon || '✦';
@@ -6110,11 +6186,11 @@
   // Touch screens have no hover, so touching a slot in the inventory, chest or
   // furnace shows what is in it just above the slot.
   let slotTipTimer = null;
-  function showSlotNameTip(el, stack) {
+  function showSlotNameTip(el, stack, label) {
     const tip = document.getElementById('slot-name-tip');
     if (!stack || !ITEMS[stack.id]) { tip.classList.remove('show'); return; }
     const r = el.getBoundingClientRect();
-    tip.textContent = stack.count > 1 ? `${ITEMS[stack.id].name} (${stack.count})` : ITEMS[stack.id].name;
+    tip.textContent = label || (stack.count > 1 ? `${ITEMS[stack.id].name} (${stack.count})` : ITEMS[stack.id].name);
     tip.style.left = `${Math.max(60, Math.min(window.innerWidth - 60, r.left + r.width / 2))}px`;
     tip.style.top = `${Math.max(30, r.top - 4)}px`;
     tip.classList.add('show');
@@ -6288,15 +6364,105 @@
     return null;
   }
 
+  // What the chosen recipe still needs in each crafting slot (shown in red
+  // while the slot is empty or short).
+  const craftNeeds = new Array(9).fill(null);
+
+  function countInInventory(id) {
+    let n = 0;
+    for (let i = 0; i < 36; i++) if (game.inventory[i] && game.inventory[i].id === id) n += game.inventory[i].count;
+    return n;
+  }
+
+  function takeFromInventory(id, count) {
+    let rem = count;
+    for (let i = 0; i < 36 && rem > 0; i++) {
+      const s = game.inventory[i];
+      if (s && s.id === id) {
+        const take = Math.min(s.count, rem);
+        s.count -= take;
+        rem -= take;
+        if (s.count <= 0) game.inventory[i] = null;
+      }
+    }
+  }
+
+  // Lay a recipe out in the grid: ingredients you have move in; the rest
+  // show in red with the amount needed.
+  function fillCraftGridFor(r) {
+    returnCraftItemsToBackpack();
+    const missing = [];
+    r.ingredients.forEach((ing, idx) => {
+      craftNeeds[idx] = { id: ing.id, count: ing.count };
+      if (game.mode === 'creative') {
+        game.craftSlots[idx] = { id: ing.id, count: ing.count };
+      } else if (countInInventory(ing.id) >= ing.count) {
+        takeFromInventory(ing.id, ing.count);
+        game.craftSlots[idx] = { id: ing.id, count: ing.count };
+      } else {
+        missing.push(`${ing.count - countInInventory(ing.id)} more ${ITEMS[ing.id].name}`);
+      }
+    });
+    if (missing.length) showToast(`Need ${missing.join(', ')}`);
+    renderInventoryModal();
+    renderHotbar();
+  }
+
+  // Clicking an item in the backpack sends it to the crafting grid: to the
+  // red slot that wants it (just the amount needed), else to an empty slot.
+  function sendToCraftGrid(i) {
+    const st = game.inventory[i];
+    const want = craftNeeds.findIndex((n, k) => n && n.id === st.id && (!game.craftSlots[k] || (game.craftSlots[k].id === st.id && game.craftSlots[k].count < n.count)));
+    if (want !== -1) {
+      const cur = game.craftSlots[want];
+      const move = Math.min(st.count, craftNeeds[want].count - (cur ? cur.count : 0));
+      game.craftSlots[want] = { id: st.id, count: (cur ? cur.count : 0) + move };
+      st.count -= move;
+      if (st.count <= 0) game.inventory[i] = null;
+      return true;
+    }
+    let empty = game.craftSlots.findIndex((s, k) => s === null && !craftNeeds[k]);
+    if (empty === -1) empty = game.craftSlots.findIndex(s => s === null);
+    if (empty === -1) return false;
+    craftNeeds[empty] = null;
+    game.craftSlots[empty] = st;
+    game.inventory[i] = null;
+    return true;
+  }
+
   function renderInventoryModal() {
     const cg = document.getElementById('craft-grid');
     cg.innerHTML = '';
     for (let i = 0; i < 9; i++) {
       const div = document.createElement('div');
       div.className = 'slot';
-      renderSlotVisual(div, game.craftSlots[i]);
+      const real = game.craftSlots[i];
+      const need = craftNeeds[i];
+      if (need && real && real.id !== need.id) craftNeeds[i] = null; // something else went here
+      if (craftNeeds[i] && (!real || real.count < need.count)) {
+        // Still needed for the chosen recipe: red, with the amount it takes.
+        div.classList.add('need');
+        renderSlotVisual(div, { id: need.id, count: need.count });
+        if (real) div.querySelector('.slot-count').textContent = `${real.count}/${need.count}`;
+        div.title = `Need ${need.count} ${ITEMS[need.id].name}` + (real ? ` (have ${real.count} here)` : '');
+      } else {
+        renderSlotVisual(div, real);
+      }
       bindDragSlot(div, `craft:${i}`);
       div.addEventListener('click', () => {
+        if (!game.craftSlots[i] && craftNeeds[i]) {
+          // Tap a red slot: fill it from the backpack if you have enough now.
+          const n = craftNeeds[i];
+          if (countInInventory(n.id) < n.count) {
+            showToast(`Need ${n.count} ${ITEMS[n.id].name} (you have ${countInInventory(n.id)})`);
+            return;
+          }
+          takeFromInventory(n.id, n.count);
+          game.craftSlots[i] = { id: n.id, count: n.count };
+          renderInventoryModal();
+          renderHotbar();
+          return;
+        }
         if (game.craftSlots[i]) {
           if (!addItemToInventory(game.craftSlots[i].id, game.craftSlots[i].count)) {
             showToast('Inventory is full!');
@@ -6322,6 +6488,7 @@
         return;
       }
       consumeCraftIngredients(match);
+      craftNeeds.fill(null);
       sfx.pickup();
       renderInventoryModal();
       renderHotbar();
@@ -6339,52 +6506,16 @@
     for (const r of RECIPES) {
       if (!allKnown && !game.knownRecipes.has(r.name)) continue;
       shown++;
-      const row = document.createElement('div');
+      const tile = document.createElement('div');
       const canMake = allKnown || r.ingredients.every(i => (have.get(i.id) || 0) >= i.count);
-      row.className = 'recipe-row' + (canMake ? '' : ' missing');
-      row.title = r.ingredients.map(i => `${i.count}x ${ITEMS[i.id].name}`).join(' + ') + ` → ${r.output.count}x ${ITEMS[r.output.id].name}`;
-      const cell = (id, n, extra = '') => `<span class="r-item${extra}">${itemArtHTML(id)}${n > 1 ? `<b>${n}</b>` : ''}</span>`;
-      const art = r.ingredients.map(i => cell(i.id, i.count)).join('<span class="r-sym">+</span>')
-        + '<span class="r-sym">➜</span>' + cell(r.output.id, r.output.count, ' r-out');
-      row.innerHTML = `<span class="recipe-art">${art}</span><span class="recipe-name">${r.name}</span>`;
-      row.addEventListener('click', () => {
-        // Return existing craft items first
-        returnCraftItemsToBackpack();
-        // Check availability in Creative or Survival
-        if (game.mode === 'creative') {
-          r.ingredients.forEach((ing, idx) => {
-            game.craftSlots[idx] = { id: ing.id, count: ing.count };
-          });
-          renderInventoryModal();
-          return;
-        }
-        // Check if player has ingredients in inventory
-        const avail = new Map();
-        for (const s of game.inventory) if (s) avail.set(s.id, (avail.get(s.id) || 0) + s.count);
-        for (const ing of r.ingredients) {
-          if ((avail.get(ing.id) || 0) < ing.count) {
-            showToast(`Missing ${ITEMS[ing.id].name}!`);
-            renderInventoryModal();
-            return;
-          }
-        }
-        r.ingredients.forEach((ing, idx) => {
-          let rem = ing.count;
-          for (let i = 0; i < 36 && rem > 0; i++) {
-            const s = game.inventory[i];
-            if (s && s.id === ing.id) {
-              const take = Math.min(s.count, rem);
-              s.count -= take;
-              rem -= take;
-              if (s.count <= 0) game.inventory[i] = null;
-            }
-          }
-          game.craftSlots[idx] = { id: ing.id, count: ing.count };
-        });
-        renderInventoryModal();
-        renderHotbar();
+      tile.className = 'recipe-tile' + (canMake ? '' : ' missing');
+      tile.title = r.name;
+      tile.innerHTML = itemArtHTML(r.output.id) + (r.output.count > 1 ? `<b>${r.output.count}</b>` : '');
+      tile.addEventListener('click', () => {
+        showSlotNameTip(tile, { id: r.output.id, count: 1 }, r.name);
+        fillCraftGridFor(r);
       });
-      rl.appendChild(row);
+      rl.appendChild(tile);
     }
     const left = RECIPES.length - shown;
     document.getElementById('recipe-count').textContent = allKnown ? '' : `(${shown}/${RECIPES.length})`;
@@ -6408,12 +6539,8 @@
       bindDragSlot(div, `inv:${i}`);
       div.addEventListener('click', () => {
         if (!game.inventory[i]) return;
-        // Move to first empty craft slot or selected hotbar slot
-        const emptyCraft = game.craftSlots.findIndex(s => s === null);
-        if (emptyCraft !== -1) {
-          game.craftSlots[emptyCraft] = game.inventory[i];
-          game.inventory[i] = null;
-        } else {
+        // Move to the crafting grid, or else swap into the selected hotbar slot
+        if (!sendToCraftGrid(i)) {
           const tmp = game.inventory[game.selectedSlot];
           game.inventory[game.selectedSlot] = game.inventory[i];
           game.inventory[i] = tmp;
@@ -6434,10 +6561,7 @@
       bindDragSlot(div, `inv:${i}`);
       div.addEventListener('click', () => {
         if (!game.inventory[i]) return;
-        const emptyCraft = game.craftSlots.findIndex(s => s === null);
-        if (emptyCraft !== -1) {
-          game.craftSlots[emptyCraft] = game.inventory[i];
-          game.inventory[i] = null;
+        if (sendToCraftGrid(i)) {
           renderInventoryModal();
           renderHotbar();
         }
@@ -6793,6 +6917,7 @@
   }
 
   function returnCraftItemsToBackpack() {
+    craftNeeds.fill(null);
     for (let i = 0; i < 9; i++) {
       if (game.craftSlots[i]) {
         addItemToInventory(game.craftSlots[i].id, game.craftSlots[i].count);
@@ -7024,7 +7149,8 @@
     const el = e.target.closest ? e.target.closest('[data-drag-ref]') : null;
     if (!el) return;
     const key = el.dataset.dragRef;
-    showSlotNameTip(el, getRefStack(parseDragRef(key)));
+    const craftRef = /^craft:(\d)$/.exec(key);
+    showSlotNameTip(el, getRefStack(parseDragRef(key)) || (craftRef ? craftNeeds[+craftRef[1]] : null));
     if (!getRefStack(parseDragRef(key))) return;
     e.preventDefault(); // no text selection or native drag image
     invDrag = {
