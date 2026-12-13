@@ -6180,7 +6180,7 @@
     const target = raycastBlock(PLAYER_REACH);
     if (target) {
       const bx = target.x + 0.5, by = target.y + 0.5, bz = target.z + 0.5;
-      const t = 0.025, s = 1.01;
+      const t = 0.012, s = 1.005; // bar thickness, length
       for (const sx of [-0.5, 0.5]) {
         for (const sy of [-0.5, 0.5]) appendColoredBox(dynColored, bx + sx, by + sy, bz, t, t, s, 0.1, 0.1, 0.1, 0.85);
         for (const sz of [-0.5, 0.5]) appendColoredBox(dynColored, bx + sx, by, bz + sz, t, s, t, 0.1, 0.1, 0.1, 0.85);
