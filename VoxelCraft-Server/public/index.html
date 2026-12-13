@@ -2306,13 +2306,21 @@
     // 10: Water
     fillNoise(10, '#2d6cdf', 14, '#4b89f5', 0.25);
     // 11: Glass
-    fillNoise(11, '#bfe6f7', 6);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(11 * 16, 0, 16, 1);
-    ctx.fillRect(11 * 16, 15, 16, 1);
-    ctx.fillRect(11 * 16, 0, 1, 16);
-    ctx.fillRect(11 * 16 + 15, 0, 1, 16);
-    ctx.fillRect(11 * 16 + 3, 3, 3, 1);
+    // Only the frame and a few glints are drawn; the clear middle is cut out
+    // by the block shader (alpha < 0.1 is discarded), so you see through it.
+    {
+      const gx = (11 % ATLAS_COLS) * TILE_SIZE, gy = Math.floor(11 / ATLAS_COLS) * TILE_SIZE;
+      ctx.clearRect(gx, gy, 16, 16);
+      ctx.fillStyle = '#dff3fb';
+      ctx.fillRect(gx, gy, 16, 1);
+      ctx.fillRect(gx, gy + 15, 16, 1);
+      ctx.fillRect(gx, gy, 1, 16);
+      ctx.fillRect(gx + 15, gy, 1, 16);
+      ctx.fillStyle = '#ffffff';
+      for (const [x, y] of [[3, 4], [4, 3], [5, 2], [3, 6], [5, 4], [6, 3], [10, 12], [11, 11], [12, 10]]) {
+        ctx.fillRect(gx + x, gy + y, 1, 1);
+      }
+    }
     // 12: Bedrock
     drawStones(12, '#3a3a3a', voronoi(6), '#161616', [-12, -4, 4, 12], 0.8);
     // Pixel helpers for hand-drawn details on top of the noise.
@@ -2640,8 +2648,11 @@
       ctx.drawImage(ATLAS_CANVAS, (tile % ATLAS_COLS) * TILE_SIZE, Math.floor(tile / ATLAS_COLS) * TILE_SIZE,
         TILE_SIZE, TILE_SIZE, 0, 0, TILE_SIZE, TILE_SIZE);
       if (dark) {
+        // Shade only what this face drew (glass has see-through pixels).
+        ctx.globalCompositeOperation = 'source-atop';
         ctx.fillStyle = `rgba(0,0,0,${dark})`;
         ctx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+        ctx.globalCompositeOperation = 'source-over';
       }
     }
     const url = c.toDataURL();
