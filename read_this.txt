@@ -30,6 +30,9 @@ WHAT YOU CAN DO TOGETHER
   * Make beds. Sleep in one at night and you come back there when you
     die. If EVERYONE gets in bed at night, the night is skipped and
     it's morning.
+  * Climb up and down with ladders and ropes. Turn wool into string,
+    then make ladders (sticks + string) or ropes (lots of string).
+    Walk into one and go forward or jump to climb, sneak to go down.
   * Make swords, pickaxes, bows and arrows, buckets for water,
     furnaces and more. New recipes unlock as you pick up new
     materials.

@@ -82,7 +82,7 @@ class ServerWorld {
 
   isSolidAt(x, y, z) {
     const id = this.getBlock(x, y, z);
-    return id !== 0 && !V.IS_WATER[id] && id !== TORCH_ID;
+    return id !== 0 && !V.IS_WATER[id] && !V.PASSABLE[id];
   }
 }
 
@@ -152,10 +152,12 @@ class Sim {
   }
 
   // ---- mobs -----------------------------------------------------------------
+  // Land mobs only: returns null (and adds nothing) if (x, z) is water.
   createMob(type, x, z) {
     const bx = Math.floor(x), bz = Math.floor(z);
-    let y = this.world.terrain.getSurfaceHeight(bx, bz) + 1;
-    while (y < MAX_Y - 2 && this.world.getBlock(bx, y, bz) !== 0) y++;
+    const y = V.landSpawnY((gx, gy, gz) => this.world.getBlock(gx, gy, gz), x, z,
+      this.world.terrain.getSurfaceHeight(bx, bz) + 1);
+    if (y === null) return null;
     const m = {
       id: this.nextId++,
       type, x, y, z,
@@ -200,8 +202,7 @@ class Sim {
       for (let i = 0; i < 4 && passive < PASSIVE_PER_PLAYER; i++) {
         const [x, z] = this.randomSpotNear(p, MOB_SPAWN_MIN, MOB_SPAWN_MAX);
         if (this.nearestPlayerDist(x, z, players) < MOB_SPAWN_MIN) continue;
-        this.createMob(PASSIVE_TYPES[(this.nextId) % PASSIVE_TYPES.length], x, z);
-        passive++;
+        if (this.createMob(PASSIVE_TYPES[(this.nextId) % PASSIVE_TYPES.length], x, z)) passive++;
       }
 
       if (night && hostile < NIGHT_HOSTILE_CAP) {
@@ -213,9 +214,7 @@ class Sim {
           for (let tries = 0; tries < 4; tries++) {
             const [x, z] = this.randomSpotNear(p, HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX);
             if (this.nearestPlayerDist(x, z, players) < HOSTILE_SPAWN_MIN) continue;
-            if (this.world.terrain.getSurfaceHeight(Math.floor(x), Math.floor(z)) <= SEA_LEVEL) continue;
-            this.createMob(rand() < 0.6 ? 'zombie' : 'skeleton', x, z);
-            break;
+            if (this.createMob(rand() < 0.6 ? 'zombie' : 'skeleton', x, z)) break;
           }
         }
       }
@@ -296,17 +295,24 @@ class Sim {
       m.yaw += diff * Math.min(1, dt * 8);
       plan = V.hostilePlan(m, dt, dist, () => this.mobCanSee(m, target));
       moveSpd = plan.moveSpd;
-    } else if (m.aiTimer <= 0 || m.blocked) {
+    } else if (m.aiTimer <= 0 || m.blocked || (m.inWater && !m.toShore)) {
       // Wander somewhere new now and then, or straight away when a wall too
       // high to hop is in the way.
       m.aiTimer = 1.4 + rand() * 2.2;
       m.yaw = m.blocked ? m.yaw + Math.PI * (0.5 + rand()) : rand() * Math.PI * 2;
+      // In the water: swim for the nearest bank instead.
+      m.toShore = !!m.inWater;
+      if (m.inWater) {
+        const yaw = V.shoreYaw(m, (x, y, z) => this.world.isSolidAt(x, y, z), (x, y, z) => V.IS_WATER[this.world.getBlock(x, y, z)] === 1);
+        if (yaw !== null) { m.yaw = yaw; m.aiTimer = 2.5; }
+      }
     }
 
     m.vx = m.vx * 0.85 + (-Math.sin(m.yaw) * moveSpd) * 0.15;
     m.vz = m.vz * 0.85 + (-Math.cos(m.yaw) * moveSpd) * 0.15;
     V.moveMob(m, dt, (x, y, z) => this.world.isSolidAt(x, y, z),
       (x, y, z) => V.IS_WATER[this.world.getBlock(x, y, z)] === 1);
+    if (!m.inWater) m.toShore = false;
 
     if (plan && plan.shoot) {
       const v = V.aimArrow(m.x, m.y + 1.5, m.z, target.s.x, target.s.y + 1.2, target.s.z, SKELETON_ARROW_SPEED, SKELETON_AIM_ERROR);

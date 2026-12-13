@@ -254,6 +254,38 @@
     text-shadow: 1px 1px 0 #000;
   }
 
+  /* Name of the item you just switched to, above the hotbar */
+  #held-name {
+    min-height: 18px;
+    font-size: 14px;
+    font-weight: bold;
+    color: #fff;
+    text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.35s ease;
+  }
+  #held-name.show { opacity: 1; transition: none; }
+  /* Item name shown when a slot is touched or clicked in an inventory screen */
+  #slot-name-tip {
+    position: fixed;
+    transform: translate(-50%, -100%);
+    background: rgba(15, 23, 42, 0.94);
+    border: 2px solid #a78bfa;
+    color: #fff;
+    padding: 3px 9px;
+    border-radius: 5px;
+    font-size: 13px;
+    font-weight: bold;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 10001;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    text-shadow: 1px 1px 0 #000;
+  }
+  #slot-name-tip.show { opacity: 1; transition: none; }
+
   /* Bottom Hotbar + Status Bars */
   #hud-bottom {
     position: fixed;
@@ -350,6 +382,23 @@
     background:
       radial-gradient(circle, #fffbe6 0 2px, #fcd34d 3px, rgba(251, 191, 36, 0.45) 5px, transparent 7px) center 0 / 14px 14px no-repeat,
       linear-gradient(#8a6136, #5b3d1f) center 9px / 4px 17px no-repeat;
+  }
+  /* Ladder: two rails and rungs */
+  .block-swatch.ladder-swatch {
+    border: none;
+    box-shadow: none;
+    background:
+      linear-gradient(#5b3d1f, #5b3d1f) 4px 0 / 4px 100% no-repeat,
+      linear-gradient(#5b3d1f, #5b3d1f) 18px 0 / 4px 100% no-repeat,
+      repeating-linear-gradient(transparent 0 3px, #b8945f 3px 6px, transparent 6px 8px) 8px 0 / 10px 100% no-repeat;
+  }
+  /* Climbing Rope: a twisted cord with a knot at the bottom */
+  .block-swatch.rope-swatch {
+    border: none;
+    box-shadow: none;
+    background:
+      radial-gradient(circle, #8a6a3e 0 4px, transparent 5px) center 20px / 12px 12px no-repeat,
+      repeating-linear-gradient(135deg, #b08d57 0 3px, #7d5f35 3px 5px) center 0 / 5px 22px no-repeat;
   }
   #hud-menu-hint {
     margin-top: 2px;
@@ -851,6 +900,7 @@
   <div id="chat-hint"><kbd>T</kbd> chat &middot; hold <kbd>Tab</kbd> players</div>
 </div>
 <div id="player-list" class="hidden"></div>
+<div id="slot-name-tip"></div>
 
 <!-- Top-left: position and day only. Everything else lives in the Esc/P menu. -->
 <div id="hud-top-left">
@@ -866,6 +916,7 @@
 
 <!-- Bottom Health/Hunger & 9-Slot Hotbar -->
 <div id="hud-bottom">
+  <div id="held-name"></div>
   <div id="status-bars">
     <div id="hearts-bar">❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️</div>
     <div id="hunger-bar">🍗🍗🍗🍗🍗🍗🍗🍗🍗🍗</div>
@@ -1888,10 +1939,11 @@
     13: { name: 'Furnace',        isBlock: true,  tex: 15, drop: 13, swatch: '#6e6e6e', hardness: 7.0,  toolClass: 'pickaxe' },
     14: { name: 'Brick Block',    isBlock: true,  tex: 16, drop: 14, swatch: '#9c4a3b', hardness: 7.0,  toolClass: 'pickaxe' },
     15: { name: 'TNT',            isBlock: true,  tex: 17, drop: 15, swatch: '#db382c', hardness: 0.4 },
-    16: { name: 'Coal Ore',       isBlock: true,  tex: 18, drop: 31, swatch: '#4a4a4a', hardness: 9.0,  toolClass: 'pickaxe' },
-    17: { name: 'Iron Ore',       isBlock: true,  tex: 19, drop: 17, swatch: '#a88d79', hardness: 12.0, toolClass: 'pickaxe' },
-    18: { name: 'Gold Ore',       isBlock: true,  tex: 20, drop: 18, swatch: '#d9c243', hardness: 12.0, toolClass: 'pickaxe' },
-    19: { name: 'Diamond Ore',    isBlock: true,  tex: 21, drop: 32, swatch: '#45d4de', hardness: 15.0, toolClass: 'pickaxe' },
+    // Ores break as fast as the stone around them.
+    16: { name: 'Coal Ore',       isBlock: true,  tex: 18, drop: 31, swatch: '#4a4a4a', hardness: 6.0,  toolClass: 'pickaxe' },
+    17: { name: 'Iron Ore',       isBlock: true,  tex: 19, drop: 17, swatch: '#a88d79', hardness: 6.0,  toolClass: 'pickaxe' },
+    18: { name: 'Gold Ore',       isBlock: true,  tex: 20, drop: 18, swatch: '#d9c243', hardness: 6.0,  toolClass: 'pickaxe' },
+    19: { name: 'Diamond Ore',    isBlock: true,  tex: 21, drop: 32, swatch: '#45d4de', hardness: 6.0,  toolClass: 'pickaxe' },
     20: { name: 'Snow Block',     isBlock: true,  tex: 22, drop: 20, swatch: '#f2f7fa', hardness: 0.5,  toolClass: 'shovel' },
     21: { name: 'White Wool',     isBlock: true,  tex: 23, drop: 21, swatch: '#e6e1d6', hardness: 1.2 },
     22: { name: 'Deepslate',      isBlock: true,  tex: 24, drop: 22, swatch: '#3d3f47', hardness: 9.0,  toolClass: 'pickaxe' },
@@ -1911,6 +1963,12 @@
     70: { name: 'Bed',            isBlock: true,  tex: 34, drop: 70, swatch: '#b91c1c', hardness: 0.8,  toolClass: 'axe' },
     25: { name: 'Glow Torch',     isBlock: true,  tex: 28, drop: 25, swatch: '#fcd34d', lightLevel: 24, hardness: 0.05,
           passable: true, swatchClass: 'torch-swatch' },
+    // Climbing: walk into one, then move forward or jump to go up, sneak to go
+    // down. A ladder leans on the wall next to it; a rope hangs in the middle.
+    74: { name: 'Ladder',         isBlock: true,  tex: 7,  drop: 74, swatch: '#9c7444', hardness: 0.6,  toolClass: 'axe',
+          passable: true, climbable: true, swatchClass: 'ladder-swatch' },
+    75: { name: 'Climbing Rope',  isBlock: true,  tex: 43, drop: 75, swatch: '#b08d57', hardness: 0.3,
+          passable: true, climbable: true, swatchClass: 'rope-swatch' },
 
     // Non-block tools, weapons, resources & food
     30: { name: 'Stick',          isBlock: false, icon: '🥢', iconColor: '#a67c46' },
@@ -1918,7 +1976,7 @@
     32: { name: 'Diamond',        isBlock: false, icon: '💎', iconColor: '#3ad4de' },
     33: { name: 'Diamond Sword',  isBlock: false, icon: '🗡️', damage: 25, iconColor: '#3ad4de' },
     34: { name: 'Cooked Porkchop',isBlock: false, icon: '🍖', food: 8, iconColor: '#d97b66' },
-    35: { name: 'Diamond Pickaxe',isBlock: false, icon: '⛏️', damage: 14, iconColor: '#3ad4de', toolClass: 'pickaxe', toolSpeed: 8 },
+    35: { name: 'Diamond Pickaxe',isBlock: false, icon: '⛏️', damage: 14, iconColor: '#3ad4de', toolClass: 'pickaxe', toolSpeed: 12 },
     36: { name: 'Bone',           isBlock: false, icon: '🦴', iconColor: '#f0efe9' },
     37: { name: 'Arrow',          isBlock: false, icon: '➶', iconColor: '#9c7850' },
     38: { name: 'Cooked Steak',   isBlock: false, icon: '🥩', food: 8, iconColor: '#b53b3b' },
@@ -1933,7 +1991,7 @@
     45: { name: 'Wooden Axe',     isBlock: false, icon: '🪓', damage: 6,  iconColor: '#a67c46', toolClass: 'axe', toolSpeed: 2 },
     46: { name: 'Stone Axe',      isBlock: false, icon: '🪓', damage: 8,  iconColor: '#8a8a8a', toolClass: 'axe', toolSpeed: 4 },
     47: { name: 'Iron Axe',       isBlock: false, icon: '🪓', damage: 11, iconColor: '#e4e4e7', toolClass: 'axe', toolSpeed: 6 },
-    48: { name: 'Diamond Axe',    isBlock: false, icon: '🪓', damage: 15, iconColor: '#3ad4de', toolClass: 'axe', toolSpeed: 8 },
+    48: { name: 'Diamond Axe',    isBlock: false, icon: '🪓', damage: 15, iconColor: '#3ad4de', toolClass: 'axe', toolSpeed: 12 },
     49: { name: 'Wooden Sword',   isBlock: false, icon: '🗡️', damage: 11, iconColor: '#a67c46' },
     50: { name: 'Stone Sword',    isBlock: false, icon: '🗡️', damage: 15, iconColor: '#8a8a8a' },
     51: { name: 'Iron Sword',     isBlock: false, icon: '🗡️', damage: 20, iconColor: '#e4e4e7' },
@@ -1941,7 +1999,8 @@
     52: { name: 'Bow',            isBlock: false, icon: '🏹', iconColor: '#8b5a2b', bow: true },
     // Right-click still water to scoop it up; right-click again to pour it out.
     53: { name: 'Bucket',         isBlock: false, icon: '🪣', iconColor: '#d4d4d8' },
-    54: { name: 'Water Bucket',   isBlock: false, icon: '💧', iconColor: '#2d6cdf' }
+    54: { name: 'Water Bucket',   isBlock: false, icon: '💧', iconColor: '#2d6cdf' },
+    55: { name: 'String',         isBlock: false, icon: '🧵', iconColor: '#e7e5e4' }
   };
   // Water running out of a source (see VoxelShared.WaterFlow). These are world
   // blocks only: they can't be mined, picked up or carried.
@@ -1956,6 +2015,7 @@
   const BIRCH_LOG_ID = VoxelShared.BIRCH_LOG_ID, BIRCH_LEAVES_ID = VoxelShared.BIRCH_LEAVES_ID;
 
   const TORCH_ID = VoxelShared.TORCH_ID;
+  const { LADDER_ID, ROPE_ID, STRING_ID, PASSABLE, CLIMBABLE } = VoxelShared;
 
   // Tool recipe shape is fixed per class so no two recipes share an ingredient
   // signature: pickaxe = 3 material + 2 sticks, axe = 3 + 1, sword = 2 + 1.
@@ -1989,7 +2049,11 @@
     { name: 'Bow',                ingredients: [{ id: 30, count: 3 }, { id: 21, count: 2 }], output: { id: 52, count: 1 } },
     { name: 'Arrows (x4)',        ingredients: [{ id: 30, count: 1 }, { id: 4, count: 1 }], output: { id: 37, count: 4 } },
     { name: 'Bucket',             ingredients: [{ id: 40, count: 3 }], output: { id: 53, count: 1 } },
-    { name: 'Bed',                ingredients: [{ id: 21, count: 3 }, { id: 6, count: 3 }], output: { id: 70, count: 1 } }
+    { name: 'Bed',                ingredients: [{ id: 21, count: 3 }, { id: 6, count: 3 }], output: { id: 70, count: 1 } },
+
+    { name: 'String (x4)',        ingredients: [{ id: 21, count: 1 }], output: { id: 55, count: 4 } },
+    { name: 'Ladder (x4)',        ingredients: [{ id: 30, count: 4 }, { id: 55, count: 2 }], output: { id: 74, count: 4 } },
+    { name: 'Climbing Rope (x4)', ingredients: [{ id: 55, count: 8 }], output: { id: 75, count: 4 } }
   ];
 
   // ---- Furnace smelting & fuel tables -------------------------------------
@@ -2259,6 +2323,14 @@
     rect(42, 5, 5, 5, 1, '#9aa0a8');            // pickaxe head
     rect(42, 7, 6, 1, 3, '#6b4423');            // pickaxe handle
     rect(42, 10, 6, 2, 3, '#d4d4d8');           // shears
+    // 43: Climbing Rope: twisted fibre in diagonal bands
+    fillNoise(43, '#b08d57', 10);
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        if ((x + y * 2) % 6 < 2) rect(43, x, y, 1, 1, '#7d5f35');
+        else if ((x + y * 2) % 6 === 3) rect(43, x, y, 1, 1, '#cfae76');
+      }
+    }
 
     return c;
   }
@@ -2502,12 +2574,16 @@
   LIGHT_PASSABLE[7] = 1;  // leaves
   LIGHT_PASSABLE[BIRCH_LEAVES_ID] = 1;
   LIGHT_PASSABLE[TORCH_ID] = 1;
+  LIGHT_PASSABLE[LADDER_ID] = 1;
+  LIGHT_PASSABLE[ROPE_ID] = 1;
   LIGHT_PASSABLE[CHEST_ID] = 1; // a chest is a little smaller than its cell
 
   // Blocks that do not hide the faces of the blocks next to them.
   const SEE_THROUGH = new Uint8Array(256);
   SEE_THROUGH[0] = 1;
   SEE_THROUGH[TORCH_ID] = 1;
+  SEE_THROUGH[LADDER_ID] = 1;
+  SEE_THROUGH[ROPE_ID] = 1;
   SEE_THROUGH[CHEST_ID] = 1;
 
   // Flat emission table for the hot lighting loop; id 13 (Furnace) is stateful
@@ -3093,6 +3169,41 @@
               const mx = wx + 0.5, mz = wz + 0.5;
               emitBox(mx - s, y, mz - s, mx + s, y + 0.6, mz + s, 27, Math.max(glow * 0.75, light[padIdx] / BLOCK_LIGHT_MAX), skyN);
               emitBox(mx - g, y + 0.58, mz - g, mx + g, y + 0.8, mz + g, 28, 1.0, skyN);
+              continue;
+            }
+            if (bId === LADDER_ID) {
+              // Two rails and four rungs, flat against a solid neighbour (the
+              // first one found), or standing in the middle if there is none.
+              const bl = light[padIdx] / BLOCK_LIGHT_MAX, skyN = sky[padIdx] / MAX_LIGHT;
+              const solidNb = (dx, dz) => {
+                const id = blocks[lIdx(lx + pad + dx, y, lz + pad + dz)];
+                return id !== 0 && !IS_WATER[id] && !PASSABLE[id];
+              };
+              let side = null;
+              for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                if (solidNb(dx, dz)) { side = [dx, dz]; break; }
+              }
+              const t = 0.07; // panel depth
+              // Panel plane offset across the cell (u runs along the wall).
+              const off = side ? (side[0] + side[1] > 0 ? 1 - t - 0.01 : 0.01) : 0.5 - t / 2;
+              const alongX = !side || side[1] !== 0; // panel faces z when the wall is on a z side
+              const box = (u0, y0, u1, y1, tile) => {
+                if (alongX) emitBox(wx + u0, y + y0, wz + off, wx + u1, y + y1, wz + off + t, tile, bl, skyN);
+                else emitBox(wx + off, y + y0, wz + u0, wx + off + t, y + y1, wz + u1, tile, bl, skyN);
+              };
+              box(0.12, 0, 0.24, 1, 27);
+              box(0.76, 0, 0.88, 1, 27);
+              for (const ry of [0.12, 0.37, 0.62, 0.87]) box(0.24, ry - 0.05, 0.76, ry + 0.04, 7);
+              continue;
+            }
+            if (bId === ROPE_ID) {
+              // A thick cord hanging down the middle of its cell, with a knot
+              // at the bottom when nothing hangs below it.
+              const bl = light[padIdx] / BLOCK_LIGHT_MAX, skyN = sky[padIdx] / MAX_LIGHT;
+              const r = 0.07, mx = wx + 0.5, mz = wz + 0.5;
+              emitBox(mx - r, y, mz - r, mx + r, y + 1, mz + r, 43, bl, skyN);
+              const belowId = y - 1 >= MIN_Y ? blocks[lIdx(lx + pad, y - 1, lz + pad)] : 11;
+              if (belowId !== ROPE_ID) emitBox(mx - 0.12, y, mz - 0.12, mx + 0.12, y + 0.16, mz + 0.12, 43, bl, skyN);
               continue;
             }
             if (bId === CHEST_ID) {
@@ -3686,9 +3797,11 @@
   }
 
   // Mobs
+  // Land mobs only: returns null if (x, z) is water (or has no dry footing).
   function createMobOfType(type, x, z) {
-    let y = world.getSurfaceHeight(Math.floor(x), Math.floor(z)) + 1;
-    while (y < MAX_Y - 2 && world.getBlock(Math.floor(x), y, Math.floor(z)) !== 0) y++;
+    const y = VoxelShared.landSpawnY((gx, gy, gz) => world.getBlock(gx, gy, gz), x, z,
+      world.getSurfaceHeight(Math.floor(x), Math.floor(z)) + 1);
+    if (y === null) return null;
     return {
       type,
       x, y, z,
@@ -3732,9 +3845,10 @@
     mobs.length = 0;
     hostileSpawnTimer = 0;
     const pool = ['cow', 'pig', 'sheep', 'wolf', 'fox'];
-    for (let i = 0; i < count; i++) {
+    for (let i = 0, tries = 0; i < count && tries < count * 6; tries++) {
       const [mx, mz] = randomSpotNearPlayer(MOB_SPAWN_MIN, MOB_SPAWN_MAX);
-      mobs.push(createMobOfType(pool[i % pool.length], mx, mz));
+      const m = createMobOfType(pool[i % pool.length], mx, mz);
+      if (m) { mobs.push(m); i++; }
     }
   }
 
@@ -3778,9 +3892,8 @@
       // A few tries to find dry land; skip this beat if none is found.
       for (let tries = 0; tries < 4; tries++) {
         const [mx, mz] = randomSpotNearPlayer(HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX);
-        if (world.getSurfaceHeight(Math.floor(mx), Math.floor(mz)) <= SEA_LEVEL) continue;
-        mobs.push(createMobOfType(Math.random() < 0.6 ? 'zombie' : 'skeleton', mx, mz));
-        break;
+        const m = createMobOfType(Math.random() < 0.6 ? 'zombie' : 'skeleton', mx, mz);
+        if (m) { mobs.push(m); break; }
       }
       return;
     }
@@ -3888,24 +4001,55 @@
     return null;
   }
 
+  // How far the crosshair ray travels before a solid block stops it (water,
+  // torches, ladders and ropes don't). Infinity if nothing within maxDist.
+  function rayBlockDistance(ox, oy, oz, dir, maxDist) {
+    for (let t = 0; t <= maxDist; t += 0.05) {
+      if (isSolidAt(Math.floor(ox + dir.x * t), Math.floor(oy + dir.y * t), Math.floor(oz + dir.z * t))) return t;
+    }
+    return Infinity;
+  }
+
+  // Distance along the ray to an axis-aligned box, or Infinity on a miss.
+  function rayBoxDistance(ox, oy, oz, dir, x0, y0, z0, x1, y1, z1) {
+    let tMin = 0, tMax = Infinity;
+    const o = [ox, oy, oz], d = [dir.x, dir.y, dir.z], lo = [x0, y0, z0], hi = [x1, y1, z1];
+    for (let i = 0; i < 3; i++) {
+      if (Math.abs(d[i]) < 1e-9) {
+        if (o[i] < lo[i] || o[i] > hi[i]) return Infinity;
+        continue;
+      }
+      let a = (lo[i] - o[i]) / d[i], b = (hi[i] - o[i]) / d[i];
+      if (a > b) { const tmp = a; a = b; b = tmp; }
+      tMin = Math.max(tMin, a);
+      tMax = Math.min(tMax, b);
+      if (tMin > tMax) return Infinity;
+    }
+    return tMin;
+  }
+
+  // The mob or player under the crosshair: the ray has to actually pass
+  // through its body (a slightly padded box), and no solid block may stand
+  // between you and it. Nothing off to the side or behind a wall counts.
   function raycastMob(maxDist = MOB_ATTACK_REACH) {
     const eyeY = player.y + (player.crouching ? 1.35 : 1.62);
     const dir = getLookDir();
+    const wallDist = rayBlockDistance(player.x, eyeY, player.z, dir, maxDist);
     let best = null;
-    let bestDist = maxDist;
+    let bestDist = Math.min(maxDist, wallDist);
+    const PAD = 0.1; // a little forgiveness around the edges
 
     const targets = net.online
       ? mobs.concat(Array.from(net.remotes.values()).filter(r => !r.d))
       : mobs;
     for (const m of targets) {
-      const dx = m.x - player.x;
-      const dy = (m.y + 0.85) - eyeY;
-      const dz = m.z - player.z;
-      const dist = Math.hypot(dx, dy, dz);
-      if (dist > bestDist) continue;
-      const dot = (dx * dir.x + dy * dir.y + dz * dir.z) / Math.max(0.001, dist);
-      if (dot > 0.78 || dist < 2.2) {
-        bestDist = dist;
+      const tall = m.isPlayer || !!HOSTILE_TYPES[m.type];
+      const hw = (tall ? 0.42 : 0.62) + PAD; // animals: body plus the head sticking out front
+      const h = (tall ? 1.95 : 1.15) + PAD;
+      const d = rayBoxDistance(player.x, eyeY, player.z, dir,
+        m.x - hw, m.y - 0.05, m.z - hw, m.x + hw, m.y + h, m.z + hw);
+      if (d < bestDist) {
+        bestDist = d;
         best = m;
       }
     }
@@ -4218,7 +4362,7 @@
       showToast("You can't sleep now, there are monsters nearby!");
       return;
     }
-    if (world.getBlock(t.x, t.y + 1, t.z) !== 0 && world.getBlock(t.x, t.y + 1, t.z) !== TORCH_ID) {
+    if (world.getBlock(t.x, t.y + 1, t.z) !== 0 && !PASSABLE[world.getBlock(t.x, t.y + 1, t.z)]) {
       showToast('There is no room to lie on that bed.');
       return;
     }
@@ -4314,7 +4458,7 @@
       const id = world.getBlock(bx, by, bz);
       if (id === 9) return { x: bx, y: by, z: bz, id };
       if (IS_WATER[id]) sawFlowing = true;
-      else if (id !== 0 && id !== TORCH_ID) break;
+      else if (id !== 0 && !PASSABLE[id]) break;
     }
     return sawFlowing ? { flowingOnly: true } : null;
   }
@@ -4375,9 +4519,17 @@
         return;
       }
       if (held && ITEMS[held.id]?.isBlock) {
-        const px = t.x + t.nx;
-        const py = t.y + t.ny;
-        const pz = t.z + t.nz;
+        let px = t.x + t.nx;
+        let py = t.y + t.ny;
+        let pz = t.z + t.nz;
+        // Rope on a rope adds to the bottom of it (to lower it down a shaft);
+        // a ladder on a ladder adds to the top of it.
+        if ((held.id === ROPE_ID || held.id === LADDER_ID) && t.blockId === held.id) {
+          const step = held.id === ROPE_ID ? -1 : 1;
+          let y = t.y;
+          while (world.getBlock(t.x, y + step, t.z) === held.id && Math.abs(y - t.y) < 96) y += step;
+          px = t.x; py = y + step; pz = t.z;
+        }
         // Prevent placing inside player's own body (passable blocks are fine)
         const inBody = !ITEMS[held.id].passable && Math.abs((px + 0.5) - player.x) < 0.72 &&
                        Math.abs((pz + 0.5) - player.z) < 0.72 &&
@@ -4446,7 +4598,25 @@
   // =========================================================================
   function isSolidAt(bx, by, bz) {
     const id = world.getBlock(bx, by, bz);
-    return id !== 0 && !IS_WATER[id] && id !== TORCH_ID;
+    return id !== 0 && !IS_WATER[id] && !PASSABLE[id];
+  }
+
+  const CLIMB_SPEED = 3.4;
+
+  // Is any part of the player's body inside a ladder or rope?
+  function touchingClimbable() {
+    const hw = 0.3;
+    const minX = Math.floor(player.x - hw), maxX = Math.floor(player.x + hw);
+    const minZ = Math.floor(player.z - hw), maxZ = Math.floor(player.z + hw);
+    const ys = [Math.floor(player.y + 0.05), Math.floor(player.y + 0.9)];
+    for (const y of ys) {
+      for (let x = minX; x <= maxX; x++) {
+        for (let z = minZ; z <= maxZ; z++) {
+          if (CLIMBABLE[world.getBlock(x, y, z)]) return true;
+        }
+      }
+    }
+    return false;
   }
 
   function collidesAt(px, py, pz) {
@@ -4650,9 +4820,18 @@
     const inWater = IS_WATER[world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.5), Math.floor(player.z))] === 1;
     const feetInWater = inWater || IS_WATER[world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.05), Math.floor(player.z))] === 1;
 
+    // Ladders and ropes: forward or jump climbs, sneak goes down, and letting
+    // go of everything holds you in place (no falling, no fall damage).
+    const climbing = !player.flying && touchingClimbable();
+    if (climbing && !player.wasClimbing && player.vy < 0) player.vy = 0;
+    player.wasClimbing = climbing;
+
     if (player.flying && game.mode === 'creative') {
       const flyY = (keys.has('Space') ? 1 : 0) - (shiftHeld ? 1 : 0);
       player.vy = flyY * 8.8;
+    } else if (climbing) {
+      const up = keys.has('Space') || forwardInput > 0;
+      player.vy = up ? CLIMB_SPEED : (shiftHeld ? -CLIMB_SPEED : 0);
     } else if (inWater || (feetInWater && player.bumpedWall)) {
       player.vy -= 9.0 * dt;
       player.vy = Math.max(-3.5, player.vy);
@@ -4795,8 +4974,10 @@
       let distToPlayer = Math.hypot(player.x - m.x, player.z - m.z);
       if (distToPlayer > MOB_LEASH) {
         // Out of sight: bring it back somewhere ahead of the fog instead.
+        // (Only onto dry land; if this try lands in water, try next frame.)
         const [mx, mz] = randomSpotNearPlayer(48, MOB_SPAWN_MAX);
-        Object.assign(m, createMobOfType(m.type, mx, mz));
+        const fresh = createMobOfType(m.type, mx, mz);
+        if (fresh) Object.assign(m, fresh);
         distToPlayer = Math.hypot(player.x - m.x, player.z - m.z);
       }
 
@@ -4826,15 +5007,22 @@
         m.yaw += diff * Math.min(1, dt * 8);
         plan = VoxelShared.hostilePlan(m, dt, distToPlayer, () => mobCanSee(m));
         moveSpd = plan.moveSpd;
-      } else if (m.aiTimer <= 0 || m.blocked) {
+      } else if (m.aiTimer <= 0 || m.blocked || (m.inWater && !m.toShore)) {
         m.aiTimer = 1.4 + Math.random() * 2.2;
         m.yaw = m.blocked ? m.yaw + Math.PI * (0.5 + Math.random()) : Math.random() * Math.PI * 2;
+        // In the water: swim for the nearest bank instead.
+        m.toShore = !!m.inWater;
+        if (m.inWater) {
+          const yaw = VoxelShared.shoreYaw(m, isSolidAt, (x, y, z) => IS_WATER[world.getBlock(x, y, z)] === 1);
+          if (yaw !== null) { m.yaw = yaw; m.aiTimer = 2.5; }
+        }
       }
 
       m.vx = m.vx * 0.85 + (-Math.sin(m.yaw) * moveSpd) * 0.15;
       m.vz = m.vz * 0.85 + (-Math.cos(m.yaw) * moveSpd) * 0.15;
       m.walkPhase += dt * 7;
       VoxelShared.moveMob(m, dt, isSolidAt, (x, y, z) => IS_WATER[world.getBlock(x, y, z)] === 1);
+      if (!m.inWater) m.toShore = false;
 
       if (plan && plan.shoot) {
         const v = VoxelShared.aimArrow(m.x, m.y + 1.5, m.z, player.x, player.y + 1.2, player.z,
@@ -5199,6 +5387,18 @@
     if (id === TORCH_ID) {
       return [[[0, -0.02, 0], [0.045, 0.34, 0.045], hexRgb('#7a5530')],
               [[0, 0.18, 0], [0.085, 0.085, 0.085], hexRgb('#fcd34d'), true]];
+    }
+    if (id === LADDER_ID) {
+      const rail = hexRgb('#5b3d1f'), rung = hexRgb('#b8945f');
+      return [[[-0.09, 0, 0], [0.035, 0.42, 0.035], rail],
+              [[0.09, 0, 0], [0.035, 0.42, 0.035], rail],
+              [[0, -0.12, 0], [0.18, 0.03, 0.03], rung],
+              [[0, 0, 0], [0.18, 0.03, 0.03], rung],
+              [[0, 0.12, 0], [0.18, 0.03, 0.03], rung]];
+    }
+    if (id === ROPE_ID) {
+      return [[[0, 0, 0], [0.05, 0.42, 0.05], hexRgb('#b08d57')],
+              [[0, -0.2, 0], [0.09, 0.07, 0.09], hexRgb('#8a6a3e')]];
     }
     if (def.toolClass === 'pickaxe') {
       return [handle(0.5),
@@ -5660,7 +5860,7 @@
     const vmZ = player.z + fwdZ * (0.62 + swingOffset) + rightZ * 0.34 + upZ * (-0.26 - swingOffset * 0.5);
 
     setDynLight(player.x, eyeY, player.z);
-    if (heldItem && ITEMS[heldItem.id]?.isBlock && heldItem.id !== TORCH_ID) {
+    if (heldItem && ITEMS[heldItem.id]?.isBlock && !PASSABLE[heldItem.id]) {
       const emitNorm = Math.max(dynBlockLight, (ITEMS[heldItem.id]?.lightLevel || 0) / BLOCK_LIGHT_MAX);
       appendTexturedCube(dynTextured, vmX, vmY, vmZ, 0.22, ITEMS[heldItem.id].tex, -player.yaw + 0.4, emitNorm, dynSkyLight);
     } else {
@@ -5856,7 +6056,40 @@
     }
   }
 
+  // Briefly shows the name of the item in the selected slot whenever that
+  // changes (switching slots, or picking something up into an empty hand).
+  let heldNameShown = null, heldNameTimer = null;
+  function updateHeldName() {
+    const st = game.inventory[game.selectedSlot];
+    const key = st ? `${game.selectedSlot}:${st.id}` : `${game.selectedSlot}:-`;
+    if (key === heldNameShown) return;
+    const first = heldNameShown === null;
+    heldNameShown = key;
+    const el = document.getElementById('held-name');
+    if (first || !st || !ITEMS[st.id]) { el.classList.remove('show'); return; }
+    el.textContent = ITEMS[st.id].name;
+    el.classList.add('show');
+    clearTimeout(heldNameTimer);
+    heldNameTimer = setTimeout(() => el.classList.remove('show'), 1800);
+  }
+
+  // Touch screens have no hover, so touching a slot in the inventory, chest or
+  // furnace shows what is in it just above the slot.
+  let slotTipTimer = null;
+  function showSlotNameTip(el, stack) {
+    const tip = document.getElementById('slot-name-tip');
+    if (!stack || !ITEMS[stack.id]) { tip.classList.remove('show'); return; }
+    const r = el.getBoundingClientRect();
+    tip.textContent = stack.count > 1 ? `${ITEMS[stack.id].name} (${stack.count})` : ITEMS[stack.id].name;
+    tip.style.left = `${Math.max(60, Math.min(window.innerWidth - 60, r.left + r.width / 2))}px`;
+    tip.style.top = `${Math.max(30, r.top - 4)}px`;
+    tip.classList.add('show');
+    clearTimeout(slotTipTimer);
+    slotTipTimer = setTimeout(() => tip.classList.remove('show'), 1600);
+  }
+
   function renderHotbar() {
+    updateHeldName();
     const hb = document.getElementById('hotbar');
     hb.innerHTML = '';
     for (let i = 0; i < 9; i++) {
@@ -6757,6 +6990,7 @@
     const el = e.target.closest ? e.target.closest('[data-drag-ref]') : null;
     if (!el) return;
     const key = el.dataset.dragRef;
+    showSlotNameTip(el, getRefStack(parseDragRef(key)));
     if (!getRefStack(parseDragRef(key))) return;
     e.preventDefault(); // no text selection or native drag image
     invDrag = {
@@ -7400,7 +7634,7 @@
   if (net.online) net.initUI();
   // Testing aid: open the page with ?debug to reach the game state from the console.
   if (/[?&]debug\b/.test(location.search)) {
-    window.__vc = { game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, keys, updateSimulation };
+    window.__vc = { game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, keys, updateSimulation, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES };
   }
   findSafeSpawn();
   setDefaultStarterInventory();

@@ -22,6 +22,19 @@
   const TORCH_ID = 25;
   const WATER_ID = 9;
   const FURNACE_ID = 13;
+  // Climbing: a ladder (sticks + string) or a rope (lots of string). Both can
+  // be walked into; standing in one lets you climb up and down.
+  const STRING_ID = 55;
+  const LADDER_ID = 74;
+  const ROPE_ID = 75;
+  // Blocks with no collision: you, mobs, arrows and hits pass through them.
+  const PASSABLE = new Uint8Array(256);
+  PASSABLE[TORCH_ID] = 1;
+  PASSABLE[LADDER_ID] = 1;
+  PASSABLE[ROPE_ID] = 1;
+  const CLIMBABLE = new Uint8Array(256);
+  CLIMBABLE[LADDER_ID] = 1;
+  CLIMBABLE[ROPE_ID] = 1;
   const DAY_LENGTH_SECONDS = 1200;
 
   // ---- Furnace smelting & fuel tables -------------------------------------
@@ -148,6 +161,12 @@
         return false;
       }
       const bx = Math.floor(nx), bz = Math.floor(nz);
+      // Land animals and monsters don't walk into water. One already in the
+      // water (knocked in, or the bank gave way) may paddle back out.
+      if (isWater && !swimming && (bx !== Math.floor(m.x) || bz !== Math.floor(m.z)) && leadsIntoWater(bx, feetY, bz, isSolid, isWater)) {
+        m.blocked = true;
+        return false;
+      }
       if (!isSolid(bx, feetY, bz)) return true;
       // A single block in the way: jump if there's room above it. A floating
       // mob can hop out onto the bank the same way.
@@ -171,6 +190,55 @@
       }
       m.vy = 0;
     }
+  }
+
+  // Would stepping into column (x, z) at feet height y put a mob in water:
+  // water right there, or water is the first thing below it (a short drop
+  // into a lake or river)?
+  function leadsIntoWater(x, y, z, isSolid, isWater) {
+    if (isWater(x, y, z)) return true;
+    if (isSolid(x, y, z)) return isWater(x, y + 1, z); // hopping up onto a step with water on it
+    for (let dy = 1; dy <= 4; dy++) {
+      if (isWater(x, y - dy, z)) return true;
+      if (isSolid(x, y - dy, z)) return false;
+    }
+    return false;
+  }
+
+  // Which way should a swimming mob head to reach dry land? Looks out in 16
+  // directions up to 12 blocks for a bank it can stand on or hop up onto.
+  // Returns a yaw, or null if no land is in reach.
+  function shoreYaw(m, isSolid, isWater) {
+    const feetY = Math.floor(m.y + 0.05);
+    let bestYaw = null, bestR = Infinity;
+    for (let i = 0; i < 16; i++) {
+      const yaw = (i / 16) * Math.PI * 2;
+      const sx = -Math.sin(yaw), sz = -Math.cos(yaw);
+      for (let r = 1; r <= 12 && r < bestR; r++) {
+        const x = Math.floor(m.x + sx * r), z = Math.floor(m.z + sz * r);
+        let land = false;
+        for (const y of [feetY, feetY + 1]) {
+          if (isSolid(x, y, z) && !isSolid(x, y + 1, z) && !isSolid(x, y + 2, z) && !isWater(x, y + 1, z)) land = true;
+        }
+        if (land) { bestR = r; bestYaw = yaw; break; }
+      }
+    }
+    return bestYaw;
+  }
+
+  // Feet height for a land mob spawned in column (x, z): the first open cell
+  // at or above startY that stands on solid, dry ground with room for its
+  // body. Returns null over water, so nothing spawns in lakes or rivers.
+  function landSpawnY(getBlock, x, z, startY) {
+    const bx = Math.floor(x), bz = Math.floor(z);
+    let y = startY;
+    while (y < MAX_Y - 3 && getBlock(bx, y, bz) !== 0) y++;
+    if (y >= MAX_Y - 3) return null;
+    const below = getBlock(bx, y - 1, bz);
+    if (below === 0 || IS_WATER[below] || PASSABLE[below]) return null;
+    if (below === 7 || below === BIRCH_LEAVES_ID) return null; // not on treetops
+    if (getBlock(bx, y + 1, bz) !== 0) return null;
+    return y;
   }
 
   // ---- Flowing water ----------------------------------------------------------
@@ -944,6 +1012,7 @@
     CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
     STONE_LINE, SNOW_LINE, WORLD_MIN_BOUND, WORLD_MAX_BOUND,
     TORCH_ID, WATER_ID, FURNACE_ID, DAY_LENGTH_SECONDS,
+    STRING_ID, LADDER_ID, ROPE_ID, PASSABLE, CLIMBABLE, leadsIntoWater, shoreYaw, landSpawnY,
     SMELT_RECIPES, FUEL_VALUES, SMELT_SECONDS, furnaceCanOutput, tickFurnace,
     FLOW_BASE, FLOW_MAX, FALLING_WATER_ID, FLOW_STEP_SECONDS, IS_WATER, isFlowingWater, waterHeight, WaterFlow,
     ARROW_ID, BOW_ID, rollMobDrops, moveMob, MOB_JUMP,
