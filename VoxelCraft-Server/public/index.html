@@ -149,19 +149,6 @@
     text-align: left;
   }
   .controls-list b { white-space: nowrap; }
-  .badge {
-    display: inline-block;
-    padding: 1px 6px;
-    border-radius: 4px;
-    font-weight: bold;
-    font-size: 11px;
-    margin-right: 4px;
-  }
-  .badge-flight-on  { background: #16a34a; color: #fff; }
-  .badge-flight-off { background: #475569; color: #e2e8f0; }
-  .badge-mode-surv  { background: #dc2626; color: #fff; }
-  .badge-mode-crea  { background: #2563eb; color: #fff; }
-  .badge-slot       { background: #d97706; color: #fff; }
 
   /* Achievements, in the menu */
   #pause-achievements {
@@ -416,7 +403,7 @@
   }
 
 
-  /* Modal Screens (Title / Save Slots, Pause, Inventory) */
+  /* Modal Screens (Title / Join, Pause, Inventory) */
   .modal-backdrop {
     position: fixed;
     inset: 0;
@@ -484,55 +471,6 @@
   .mc-btn-amber { background: #d97706; border-top-color: #fbbf24; border-left-color: #fbbf24; border-right-color: #78350f; border-bottom-color: #78350f; }
   .mc-btn-red   { background: #dc2626; border-top-color: #f87171; border-left-color: #f87171; border-right-color: #7f1d1d; border-bottom-color: #7f1d1d; }
 
-  /* Save Slot Cards */
-  .slots-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-    gap: 12px;
-    margin-bottom: 14px;
-    max-height: 52vh;   /* 8 slots: scroll rather than push the menu off screen */
-    overflow-y: auto;
-    padding-right: 4px;
-  }
-  .save-card {
-    background: #a8a8a8;
-    border-top: 3px solid #52525b;
-    border-left: 3px solid #52525b;
-    border-right: 3px solid #ffffff;
-    border-bottom: 3px solid #ffffff;
-    border-radius: 6px;
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .save-card h3 {
-    margin: 0;
-    font-size: 16px;
-    color: #111827;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .save-meta {
-    font-size: 11.5px;
-    color: #1f2937;
-    background: rgba(255,255,255,0.45);
-    padding: 7px 9px;
-    border-radius: 4px;
-    line-height: 1.45;
-  }
-  .save-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .save-actions .mc-btn {
-    flex: 1 1 auto;
-    padding: 7px 8px;
-    font-size: 11.5px;
-  }
 
   /* Inventory & Crafting Layout */
   .inv-layout {
@@ -712,8 +650,6 @@
   }
   #join-status { font-size: 12.5px; min-height: 1.4em; text-align: center; }
   #join-status.error { color: #b91c1c; font-weight: bold; }
-  .hidden-online { }
-  body.online .hidden-online { display: none !important; }
 
   /* Name tags over other players */
   #nametags { position: fixed; inset: 0; pointer-events: none; z-index: 11; overflow: hidden; }
@@ -771,8 +707,8 @@
   }
   body.chat-open #chat-input { display: block; }
   #chat-hint { color: #d4d4d8; font-size: 11px; margin-top: 3px; text-shadow: 1px 1px 0 #000; display: none; }
-  body.online.in-world #chat-hint { display: block; }
-  body.online.in-world.chat-open #chat-hint { display: none; }
+  body.in-world #chat-hint { display: block; }
+  body.in-world.chat-open #chat-hint { display: none; }
 
   /* Player list (hold Tab) */
   #player-list {
@@ -969,23 +905,21 @@
   </div>
 </div>
 
-<!-- START SCREEN / SAVE SLOT SELECTOR -->
+<!-- START SCREEN: JOIN THE SERVER -->
 <div id="start-modal" class="modal-backdrop">
   <div class="mc-panel">
     <h1 class="mc-title">VOXELCRAFT</h1>
     <div class="mc-subtitle" id="start-subtitle">
-      Pick a save slot to begin.
+      Multiplayer server: type your name and join.
     </div>
 
-    <div id="join-panel" class="hidden">
+    <div id="join-panel">
       <div class="join-row">
         <input id="join-name" type="text" maxlength="16" placeholder="Your name" autocomplete="off" spellcheck="false">
         <button class="mc-btn mc-btn-green" id="btn-join">▶ Join</button>
       </div>
       <div id="join-status"></div>
     </div>
-
-    <div class="slots-grid hidden-online" id="start-slots-grid"></div>
 
     <div style="background:rgba(255,255,255,0.45); padding:9px 12px; border-radius:6px; font-size:11.5px; line-height:1.5;">
       <span class="mouse-only"><b>WASD</b> move &middot; <b>Mouse</b> look &middot; <b>Left-click</b> mine &middot; <b>Right-click</b> place &middot; <b>E</b> inventory &middot; <b>Esc</b> menu, controls &amp; saving</span>
@@ -998,15 +932,12 @@
 <div id="pause-modal" class="modal-backdrop hidden">
   <div class="mc-panel" style="max-width:660px;">
     <h2 class="mc-title" style="font-size:22px;">MENU</h2>
-    <div class="mc-subtitle" id="pause-active-info">Active Slot: Slot 1</div>
-
-    <div class="slots-grid hidden-online" id="pause-slots-grid"></div>
+    <div class="mc-subtitle" id="pause-active-info"></div>
 
     <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:8px;">
       <button class="mc-btn mc-btn-green" id="btn-resume">▶ Resume Game</button>
-      <button class="mc-btn mc-btn-amber hidden-online" id="btn-toggle-autosave">💾 Auto-Save: ON</button>
       <button class="mc-btn mc-btn-amber" id="btn-toggle-autojump">⤴ Auto-Jump: ON</button>
-      <button class="mc-btn" id="btn-back-title">⌂ Title &amp; Slot Select</button>
+      <button class="mc-btn" id="btn-back-title">⏏ Leave Server</button>
     </div>
     <div id="pause-achievements"></div>
     <div class="controls-list touch-only">
@@ -1158,8 +1089,8 @@
 
   // =========================================================================
   // 0. LAN MULTIPLAYER CLIENT
-  // Opened from the server (http://...) the game joins the shared world.
-  // Opened as a local file it stays single-player with local save slots.
+  // The game is always played on a server: open it from the address the
+  // server window shows (http://...), then join the shared world.
   // =========================================================================
   const NET_PROTOCOL = 8; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
@@ -1169,8 +1100,6 @@
   const NAME_STORAGE_KEY = 'voxelcraft_lan_name';
 
   const net = {
-    // ?offline plays single-player even when the page comes from the server.
-    online: (location.protocol === 'http:' || location.protocol === 'https:') && !/[?&]offline\b/.test(location.search),
     ws: null,
     name: '',
     inWorld: false,
@@ -1223,10 +1152,6 @@
     },
 
     initUI() {
-      document.body.classList.add('online');
-      document.getElementById('start-subtitle').textContent = 'Multiplayer server: type your name and join.';
-      document.getElementById('join-panel').classList.remove('hidden');
-      document.getElementById('btn-back-title').textContent = '⏏ Leave Server';
       const input = document.getElementById('join-name');
       try { input.value = localStorage.getItem(NAME_STORAGE_KEY) || ''; } catch (e) {}
       document.getElementById('btn-join').addEventListener('click', () => this.join());
@@ -1495,6 +1420,10 @@
 
     join() {
       if (this.ws) return;
+      if (location.protocol !== 'http:' && location.protocol !== 'https:') {
+        this.setStatus('Open the game from the address the server window shows (http://...).', true);
+        return;
+      }
       const name = document.getElementById('join-name').value.trim();
       if (!/^[A-Za-z0-9_\- ]{1,16}$/.test(name)) {
         this.setStatus('Names can be 1-16 letters, numbers, spaces, - or _.', true);
@@ -1690,7 +1619,6 @@
           timeOfDay: msg.timeOfDay,
           dayCount: msg.dayCount
         });
-        game.activeSlot = 0;
         this.furnSnap.clear();
         this.furnLocalAt.clear();
         this.chestSnap.clear();
@@ -2956,8 +2884,7 @@
       const prevId = this.getBlock(wx, y, wz);
       this.modifications.set(`${wx},${y},${wz}`, blockId);
       this.setBlockRaw(wx, y, wz, blockId);
-      if (net.online && !net.applyingRemote) net.queueBlock(wx, y, wz, blockId);
-      if (!net.online && prevId !== blockId) waterFlow.scheduleAround(wx, y, wz);
+      if (!net.applyingRemote) net.queueBlock(wx, y, wz, blockId);
 
       // Any change to the block grid can redirect skylight (punching through a
       // cave roof, or sealing one up), not just placing a lantern, so the whole
@@ -3540,63 +3467,6 @@
   }
 
   // =========================================================================
-  // 5. PERSISTENT LOCALSTORAGE SAVE / LOAD ENGINE (single-player slots)
-  // =========================================================================
-  const SAVE_SLOT_COUNT = 8;
-  const SAVE_KEYS = {};
-  for (let n = 1; n <= SAVE_SLOT_COUNT; n++) SAVE_KEYS[n] = `mc_web_edition_save_slot_${n}_v1`;
-
-  // Survival <-> Creative is chosen from the main menu only, never in-game.
-  function convertSlotMode(slotNum) {
-    const saved = safeReadSlot(slotNum);
-    if (!saved) return;
-    saved.mode = saved.mode === 'creative' ? 'survival' : 'creative';
-    if (saved.mode === 'survival' && saved.player) saved.player.flying = false;
-    try {
-      localStorage.setItem(SAVE_KEYS[slotNum], JSON.stringify(saved));
-      showToast(`Slot ${slotNum} is now a ${saved.mode.toUpperCase()} world.`);
-    } catch (e) {
-      showToast('Could not change that save.');
-    }
-    renderSlotCards();
-  }
-
-  function safeReadSlot(slotNum) {
-    try {
-      const raw = localStorage.getItem(SAVE_KEYS[slotNum]);
-      if (!raw) return null;
-      const data = JSON.parse(raw);
-      // Worlds from the old terrain generator can't be loaded any more.
-      if ((data.gen || 1) < VoxelShared.CURRENT_GEN) {
-        localStorage.removeItem(SAVE_KEYS[slotNum]);
-        return null;
-      }
-      return data;
-    } catch (e) {
-      return null;
-    }
-  }
-
-  function safeWriteSlot(slotNum, payload) {
-    try {
-      localStorage.setItem(SAVE_KEYS[slotNum], JSON.stringify(payload));
-      return true;
-    } catch (e) {
-      showToast('Warning: Browser localStorage quota or sandbox blocked save.');
-      return false;
-    }
-  }
-
-  function safeDeleteSlot(slotNum) {
-    try {
-      localStorage.removeItem(SAVE_KEYS[slotNum]);
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  // =========================================================================
   // 6. GAME STATE, PLAYER, MOBS, DROPS & ADVENTURE QUESTS
   // =========================================================================
   let world = new VoxelWorld(42109);
@@ -3605,8 +3475,6 @@
     started: false,
     paused: true,
     invOpen: false,
-    activeSlot: 1,
-    autoSave: true,
     autoSaveTimer: 0,
     mode: 'survival',
     health: 20,
@@ -3776,113 +3644,7 @@
     };
   }
 
-  function saveCurrentGameToSlot(slotNum, silent = false) {
-    // On a server the world is saved there as it changes; only this
-    // player's own state is sent up.
-    if (net.online) {
-      if (net.inWorld) net.saveProfile(silent);
-      return;
-    }
-    const modObj = {};
-    for (const [k, v] of world.modifications.entries()) {
-      modObj[k] = v;
-    }
-
-    const payload = {
-      version: 1,
-      gen: VoxelShared.CURRENT_GEN,
-      savedAt: new Date().toLocaleString(),
-      seed: world.seed,
-      mode: game.mode,
-      timeOfDay: game.timeOfDay,
-      dayCount: game.dayCount,
-      health: game.health,
-      hunger: game.hunger,
-      selectedSlot: game.selectedSlot,
-      player: {
-        x: Number(player.x.toFixed(2)),
-        y: Number(player.y.toFixed(2)),
-        z: Number(player.z.toFixed(2)),
-        yaw: Number(player.yaw.toFixed(4)),
-        pitch: Number(player.pitch.toFixed(4)),
-        flying: game.mode === 'creative' ? player.flying : false
-      },
-      inventory: game.inventory,
-      minedCount: game.minedCount,
-      killedCount: game.killedCount,
-      visitedLandmarks: Array.from(game.visitedLandmarks),
-      claimedQuests: Array.from(game.claimedQuests),
-      recipes: Array.from(game.knownRecipes),
-      spawnPoint: game.spawnPoint,
-      furnaces: serializeFurnaces(),
-      chests: serializeChests(),
-      flow: waterFlow.pending(),
-      modifications: modObj
-    };
-
-    const ok = safeWriteSlot(slotNum, payload);
-    if (ok) {
-      updatePauseInfo();
-      renderSlotCards();
-      if (!silent) {
-        sfx.save();
-        showToast(`World Saved to Slot ${slotNum}! (${Object.keys(modObj).length} block edits)`);
-      }
-    }
-  }
-
-  function startNewWorldInSlot(slotNum, mode) {
-    game.activeSlot = slotNum;
-    game.mode = mode;
-    game.health = 20;
-    game.hunger = 20;
-    game.timeOfDay = 0.22;
-    game.dayCount = 1;
-    game.selectedSlot = 0;
-    game.minedCount = 0;
-    game.killedCount = 0;
-    game.visitedLandmarks = new Set();
-    game.claimedQuests = new Set();
-    game.knownRecipes = new Set();
-    game.spawnPoint = null;
-    game.sleeping = null;
-    player.flying = (mode === 'creative');
-    player.crouching = false;
-    player.sprinting = false;
-    player.yaw = 0;
-    player.pitch = -0.15;
-
-    cancelMining();
-    const newSeed = Math.floor(10000 + Math.random() * 89999);
-    world = new VoxelWorld(newSeed);
-    waterFlow.clear();
-    findSafeSpawn();
-    setDefaultStarterInventory();
-    warmUpChunks();
-    spawnMobs();
-    drops.length = 0;
-    primedTNT.length = 0;
-    particles.length = 0;
-
-    saveCurrentGameToSlot(slotNum, true);
-    enterGameplay();
-    showToast(`Started New ${mode.toUpperCase()} World in Slot ${slotNum}!`);
-  }
-
-  function loadWorldFromSlot(slotNum) {
-    const data = safeReadSlot(slotNum);
-    if (!data) {
-      showToast(`Slot ${slotNum} is empty!`);
-      return;
-    }
-
-    game.activeSlot = slotNum;
-    loadGameFromData(data);
-    sfx.save();
-    showToast(`Loaded World from Slot ${slotNum}!`);
-  }
-
-  // Shared by slot loading and joining a server. A missing `player` puts the
+  // Used when joining the server. A missing `player` puts the
   // player at spawn; a missing inventory gives the mode's starter kit.
   function loadGameFromData(data) {
     game.mode = data.mode || 'survival';
@@ -3900,8 +3662,6 @@
     game.sleeping = null;
 
     world = new VoxelWorld(data.seed || 42109);
-    waterFlow.clear();
-    for (const c of data.flow || []) waterFlow.schedule(c[0], c[1], c[2]);
     world.applySavedModifications(data.modifications || {});
     restoreFurnaces(data.furnaces);
     restoreChests(data.chests);
@@ -3929,7 +3689,7 @@
     // Saves from before recipe discovery: unlock what they already carry, quietly.
     checkRecipeDiscovery(true);
 
-    spawnMobs();
+    net.clearMobs(); // the server sends its mobs
     drops.length = 0;
     primedTNT.length = 0;
     particles.length = 0;
@@ -3997,68 +3757,12 @@
       `<div style="margin-top:3px;">📖 Recipes discovered: ${known}/${RECIPES.length}</div>`;
   }
 
-  // Mobs
-  // Land mobs only: returns null if (x, z) is water (or has no dry footing).
-  function createMobOfType(type, x, z, atY = null) {
-    const y = atY !== null ? atY : VoxelShared.landSpawnY((gx, gy, gz) => world.getBlock(gx, gy, gz), x, z,
-      world.getSurfaceHeight(Math.floor(x), Math.floor(z)) + 1);
-    if (y === null) return null;
-    return {
-      type,
-      x, y, z,
-      vx: 0, vy: 0, vz: 0,
-      yaw: Math.random() * Math.PI * 2,
-      hp: (type === 'zombie' || type === 'skeleton') ? 20 : 12,
-      hurtTimer: 0,
-      aiTimer: Math.random() * 2,
-      walkPhase: Math.random() * 6.28
-    };
-  }
-
-  // The world is too big to populate everywhere, so mobs live in a ring
-  // around the player and are moved back into it when left far behind.
-  const { MOB_SPAWN_MIN, MOB_SPAWN_MAX, MOB_LEASH } = VoxelShared;
   const { ARROW_ID, BOW_ID, ARROW_LIFETIME } = VoxelShared;
   const arrows = []; // arrows in flight (and briefly stuck), drawn every frame
   const DROP_LIFETIME = 300;
-  // Single-player water flow (on a server the server runs it).
-  const waterFlow = new VoxelShared.WaterFlow(
-    (x, y, z) => world.getBlock(x, y, z),
-    (x, y, z, id) => world.setBlock(x, y, z, id),
-    (x, y, z, id) => spawnDrop(x, y, z, id, 1),
-    400
-  );
 
-  function randomSpotNearPlayer(minR, maxR) {
-    const a = Math.random() * Math.PI * 2;
-    const r = minR + Math.random() * (maxR - minR);
-    const lo = WORLD_MIN_BOUND + 6, hi = WORLD_MAX_BOUND - 6;
-    return [
-      Math.max(lo, Math.min(hi, player.x + Math.cos(a) * r)),
-      Math.max(lo, Math.min(hi, player.z + Math.sin(a) * r))
-    ];
-  }
-
-  // Passive animals are placed up front and stay around. Hostile mobs are
-  // never placed here: they spawn in the dark (see updateHostilePopulation).
-  function spawnMobs(count = PASSIVE_TARGET) {
-    if (net.online) { net.clearMobs(); return; } // the server spawns them
-    mobs.length = 0;
-    hostileSpawnTimer = 0;
-    const pool = ['cow', 'pig', 'sheep', 'wolf', 'fox'];
-    for (let i = 0, tries = 0; i < count && tries < count * 6; tries++) {
-      const [mx, mz] = randomSpotNearPlayer(MOB_SPAWN_MIN, MOB_SPAWN_MAX);
-      const m = createMobOfType(pool[i % pool.length], mx, mz);
-      if (m) { mobs.push(m); i++; }
-    }
-  }
-
-  // ---- Hostile mobs: spawn in darkness, with aggro --------------------------
-  const {
-    HOSTILE_TYPES, NIGHT_HOSTILE_CAP, HOSTILE_SPAWN_INTERVAL, HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX,
-    DAWN_POOF_SPREAD, AGGRO_RADIUS, AGGRO_RADIUS_SNEAK, AGGRO_LOSE, HOSTILE_STATS, MOB_DROPS
-  } = VoxelShared;
-  let hostileSpawnTimer = 0;
+  // ---- Hostile mobs (the server spawns and runs them) ------------------------
+  const { HOSTILE_TYPES } = VoxelShared;
 
   function isNightTime() {
     return VoxelShared.isNightTime(game.timeOfDay);
@@ -4082,92 +3786,9 @@
     }
   }
 
-  // Hostiles spawn wherever the light level is 0: the surface at night,
-  // unlit caves at any hour. Torch light stops them spawning but doesn't
-  // remove them; daylight poofs only the ones out under the open sky.
-  const getBlockFn = (x, y, z) => world.getBlock(x, y, z);
-  const emitFn = (x, y, z, id) => world.getEmitAt(x, y, z, id);
-  // Animals lost (eaten, killed) are topped up one at a time, slowly, out in
-  // the fog, the same as on a server.
-  let passiveRespawnTimer = 0;
-  const PASSIVE_TARGET = 34;
-  function updatePassivePopulation(dt) {
-    passiveRespawnTimer -= dt;
-    if (passiveRespawnTimer > 0) return;
-    passiveRespawnTimer = VoxelShared.PASSIVE_RESPAWN_INTERVAL;
-    let passive = 0;
-    for (const m of mobs) if (!HOSTILE_TYPES[m.type]) passive++;
-    if (passive >= PASSIVE_TARGET) return;
-    const pool = VoxelShared.PASSIVE_TYPES;
-    for (let tries = 0; tries < 4; tries++) {
-      const [mx, mz] = randomSpotNearPlayer(VoxelShared.MOB_RESPAWN_MIN, MOB_SPAWN_MAX);
-      const m = createMobOfType(pool[Math.floor(Math.random() * pool.length)], mx, mz);
-      if (m) { mobs.push(m); break; }
-    }
-  }
-
-  function updateHostilePopulation(dt) {
-    const night = isNightTime();
-    let count = 0;
-    for (const m of mobs) if (HOSTILE_TYPES[m.type]) count++;
-    if (count < NIGHT_HOSTILE_CAP) {
-      hostileSpawnTimer -= dt;
-      if (hostileSpawnTimer <= 0) {
-        hostileSpawnTimer = HOSTILE_SPAWN_INTERVAL;
-        // Several tries to find a dark spot; skip this beat if none is found.
-        const ring = VoxelShared.hostileSpawnRing(getBlockFn, player.x, player.y, player.z);
-        for (let tries = 0; tries < VoxelShared.HOSTILE_SPAWN_TRIES; tries++) {
-          const [mx, mz] = randomSpotNearPlayer(ring.min, ring.max);
-          const surf = world.getSurfaceHeight(Math.floor(mx), Math.floor(mz));
-          const y = VoxelShared.hostileSpawnY(getBlockFn, emitFn, mx, mz, player.y, ring.range, night, surf);
-          if (y === null) continue;
-          const m = createMobOfType(Math.random() < 0.6 ? 'zombie' : 'skeleton', mx, mz, y);
-          if (m) { mobs.push(m); break; }
-        }
-      }
-    }
-    for (let i = mobs.length - 1; i >= 0; i--) {
-      const m = mobs[i];
-      if (!HOSTILE_TYPES[m.type]) continue;
-      if (night || !VoxelShared.exposedToSky(getBlockFn, m.x, m.y, m.z)) { m.poofIn = undefined; continue; }
-      if (m.poofIn === undefined) m.poofIn = Math.random() * DAWN_POOF_SPREAD;
-      m.poofIn -= dt;
-      if (m.poofIn <= 0) {
-        poofMob(m);
-        mobs.splice(i, 1);
-      }
-    }
-  }
-
-  // Can a mob at head height see the player's eyes? Steps along the line in
-  // half-block increments looking for a solid block.
-  function mobCanSee(m) {
-    const ex = player.x, ey = player.y + 1.5, ez = player.z;
-    const sx = m.x, sy = m.y + 1.5, sz = m.z;
-    const dist = Math.hypot(ex - sx, ey - sy, ez - sz);
-    const steps = Math.ceil(dist / 0.5);
-    for (let i = 1; i < steps; i++) {
-      const t = i / steps;
-      if (isSolidAt(Math.floor(sx + (ex - sx) * t), Math.floor(sy + (ey - sy) * t), Math.floor(sz + (ez - sz) * t))) {
-        return false;
-      }
-    }
-    return true;
-  }
-
   function spawnDrop(x, y, z, itemId, count = 1) {
     if (!itemId || !ITEMS[itemId]) return;
-    if (net.online) {
-      net.sendDrop({ x: x + 0.5, y: y + 0.4, z: z + 0.5, vy: 3.2, age: 0, itemId, count });
-      return;
-    }
-    drops.push({
-      x: x + 0.5, y: y + 0.4, z: z + 0.5,
-      vy: 3.2,
-      itemId,
-      count,
-      age: 0
-    });
+    net.sendDrop({ x: x + 0.5, y: y + 0.4, z: z + 0.5, vy: 3.2, age: 0, itemId, count });
   }
 
   function spawnBreakParticles(x, y, z, blockId, count = 12) {
@@ -4268,9 +3889,7 @@
     let bestDist = Math.min(maxDist, wallDist);
     const PAD = 0.1; // a little forgiveness around the edges
 
-    const targets = net.online
-      ? mobs.concat(Array.from(net.remotes.values()).filter(r => !r.d))
-      : mobs;
+    const targets = mobs.concat(Array.from(net.remotes.values()).filter(r => !r.d));
     for (const m of targets) {
       const tall = m.isPlayer || !!HOSTILE_TYPES[m.type];
       const hw = (tall ? 0.42 : 0.62) + PAD; // animals: body plus the head sticking out front
@@ -4408,48 +4027,9 @@
       net.attackPlayer(targetMob);
       return;
     }
-    if (net.online) {
-      // The server applies the hit; flash the mob right away so it feels instant.
-      targetMob.hurtTimer = 0.3;
-      net.send({ t: 'hitMob', id: targetMob.id, dmg });
-      return;
-    }
-    hurtMobLocal(targetMob, dmg, player.x, player.z);
-  }
-
-  // Single-player: apply `dmg` to a mob, knocking it away from (fromX, fromZ).
-  function hurtMobLocal(targetMob, dmg, fromX, fromZ, quiet = false) {
-    targetMob.hp -= dmg;
+    // The server applies the hit; flash the mob right away so it feels instant.
     targetMob.hurtTimer = 0.3;
-    targetMob.vy = 4.6;
-    // Hitting a hostile always draws its attention, wherever you are.
-    if (HOSTILE_TYPES[targetMob.type] && game.mode === 'survival' && !targetMob.aggro) {
-      targetMob.aggro = true;
-      targetMob.alertTimer = 0.9;
-    }
-
-    const dx = targetMob.x - fromX;
-    const dz = targetMob.z - fromZ;
-    const len = Math.hypot(dx, dz) || 1;
-    targetMob.vx = (dx / len) * 6.8;
-    targetMob.vz = (dz / len) * 6.8;
-
-    const label = targetMob.type.charAt(0).toUpperCase() + targetMob.type.slice(1);
-    if (targetMob.hp <= 0) {
-      if (!quiet) sfx.kill();
-      game.killedCount++;
-      for (const [id, n] of VoxelShared.rollMobDrops(targetMob.type)) {
-        spawnDrop(targetMob.x - 0.5, targetMob.y, targetMob.z - 0.5, id, n);
-      }
-      spawnBreakParticles(targetMob.x - 0.5, targetMob.y + 0.5, targetMob.z - 0.5, 15, 16);
-      const idx = mobs.indexOf(targetMob);
-      if (idx !== -1) mobs.splice(idx, 1);
-      if (!quiet) showToast(`Defeated ${label}!`);
-      updateQuests();
-    } else if (!quiet) {
-      sfx.hurt();
-      showToast(`Hit ${label} (${targetMob.hp} HP left)`);
-    }
+    net.send({ t: 'hitMob', id: targetMob.id, dmg });
   }
 
   // ---- TNT -------------------------------------------------------------------
@@ -4462,7 +4042,7 @@
     if (!remote) {
       if (world.getBlock(x, y, z) !== VoxelShared.TNT_ID) return;
       world.setBlock(x, y, z, 0);
-      if (net.online) net.send({ t: 'prime', x, y, z, fuse });
+      net.send({ t: 'prime', x, y, z, fuse });
     }
     primedTNT.push({ x, y, z, t: 0, fuse, mine: !remote });
     if (Math.hypot(x + 0.5 - player.x, z + 0.5 - player.z) < 40) sfx.fuse();
@@ -4509,8 +4089,8 @@
     player.knockX = (dx / len) * push;
     player.knockZ = (dz / len) * push;
     player.vy = Math.max(player.vy, 4 * (1 - d / VoxelShared.TNT_DAMAGE_RADIUS));
-    if (by && net.online && by !== net.name) net.lastHitBy = { name: by, at: performance.now() };
-    damagePlayer(dmg, by && net.online && by !== net.name ? `tnt:${by}` : 'tnt');
+    if (by && by !== net.name) net.lastHitBy = { name: by, at: performance.now() };
+    damagePlayer(dmg, by && by !== net.name ? `tnt:${by}` : 'tnt');
   }
 
   function explodeTNT(tx, ty, tz) {
@@ -4550,15 +4130,7 @@
         spawnDrop(x, y, z, itemId, n);
       }
     }
-    if (net.online) {
-      net.send({ t: 'boom', x: tx, y: ty, z: tz }); // the server hurts the mobs and tells the others
-    } else {
-      const cx = tx + 0.5, cy = ty + 0.5, cz = tz + 0.5;
-      for (const m of mobs.slice()) {
-        const dmg = VoxelShared.tntDamage(Math.hypot(m.x - cx, m.y + 0.8 - cy, m.z - cz));
-        if (dmg > 0) hurtMobLocal(m, dmg, cx, cz, true);
-      }
-    }
+    net.send({ t: 'boom', x: tx, y: ty, z: tz }); // the server hurts the mobs and tells the others
     tntBlastEffects(tx, ty, tz, null);
     updateQuests();
   }
@@ -4599,19 +4171,15 @@
     sfx.swing();
     player.swinging = true;
     player.swingAnim = 0;
-    if (net.online) {
-      net.send({ t: 'shoot', ...a, power });
-    } else {
-      arrows.push({ ...a, age: 0, local: true, fromPlayer: true, dmg: Math.round(4 + 11 * power) });
-    }
+    net.send({ t: 'shoot', ...a, power });
   }
 
   function cancelBow() {
     game.bowCharge = -1;
   }
 
-  // Arrows in flight. Single-player arrows hit things here; on a server the
-  // server decides hits and these are only drawn (see net handlers).
+  // Arrows in flight. The server decides hits; these are only drawn
+  // (see net handlers) and stick where they land.
   function updateArrows(dt) {
     for (let i = arrows.length - 1; i >= 0; i--) {
       const a = arrows[i];
@@ -4624,35 +4192,9 @@
         arrows.splice(i, 1);
         continue;
       }
-      const hit = a.local ? (x, y, z) => {
-        for (const m of mobs) {
-          if (m === a.ownerMob) continue;
-          if (VoxelShared.insideBody(x, y, z, m.x, m.y, m.z, !!HOSTILE_TYPES[m.type])) return { mob: m };
-        }
-        if (!a.fromPlayer && !game.dead && VoxelShared.insideBody(x, y, z, player.x, player.y, player.z, true)) return { player: true };
-        return null;
-      } : null;
-      const r = VoxelShared.stepArrow(a, dt, isSolidAt, hit);
-      if (!r) continue;
-      if (r === 'block') {
-        if (a.local && a.fromPlayer) {
-          arrows.splice(i, 1);
-          spawnDrop(a.x - 0.5, a.y - 0.4, a.z - 0.5, ARROW_ID, 1); // pick it up again
-        } else {
-          a.stuck = true;
-          a.age = 0;
-        }
-      } else if (r.mob) {
-        arrows.splice(i, 1);
-        hurtMobLocal(r.mob, a.dmg, a.x - a.vx, a.z - a.vz);
-      } else if (r.player) {
-        arrows.splice(i, 1);
-        if (game.hurtCooldown <= 0) {
-          damagePlayer(a.dmg, 'skeleton');
-          const len = Math.hypot(a.vx, a.vz) || 1;
-          player.knockX = a.vx / len * 4;
-          player.knockZ = a.vz / len * 4;
-        }
+      if (VoxelShared.stepArrow(a, dt, isSolidAt, null) === 'block') {
+        a.stuck = true;
+        a.age = 0;
       }
     }
   }
@@ -4683,20 +4225,15 @@
     document.getElementById('sleep-overlay').classList.remove('hidden');
     updateSleepText();
     showToast('Respawn point set. Sleeping...');
-    if (net.online) {
-      net.send({ t: 'sleep' });
-      net.saveProfile(true);
-    }
+    net.send({ t: 'sleep' });
+    net.saveProfile(true);
   }
 
   function updateSleepText() {
     const el = document.getElementById('sleep-text');
-    if (!net.online) el.textContent = 'Sleeping...';
-    else {
-      const total = net.sleepTotal || net.players.length || 1;
-      const asleep = net.sleepAsleep || 1;
-      el.textContent = asleep >= total ? 'Sleeping...' : `Sleeping... waiting for everyone (${asleep}/${total} in bed)`;
-    }
+    const total = net.sleepTotal || net.players.length || 1;
+    const asleep = net.sleepAsleep || 1;
+    el.textContent = asleep >= total ? 'Sleeping...' : `Sleeping... waiting for everyone (${asleep}/${total} in bed)`;
   }
 
   // Get out of bed. byPlayer: they moved, got hurt, etc. (tell the server).
@@ -4704,10 +4241,10 @@
     if (!game.sleeping) return;
     game.sleeping = null;
     document.getElementById('sleep-overlay').classList.add('hidden');
-    if (net.online && byPlayer) net.send({ t: 'wake' });
+    if (byPlayer) net.send({ t: 'wake' });
   }
 
-  // While in bed: stay put; single-player skips the night after a moment.
+  // While in bed: stay put; the server skips the night once everyone is in bed.
   function updateSleep(dt) {
     const s = game.sleeping;
     s.since += dt;
@@ -4719,12 +4256,6 @@
     player.x = s.bed.x + 0.5; player.y = s.bed.y + 1; player.z = s.bed.z + 0.5;
     player.vx = player.vy = player.vz = 0;
     document.getElementById('sleep-overlay').style.opacity = String(Math.min(0.92, s.since / 1.5));
-    if (!net.online && s.since > 2.5) {
-      game.timeOfDay = 0.975; // morning
-      for (const m of mobs) if (HOSTILE_TYPES[m.type]) m.poofIn = Math.random() * 1.2;
-      wakeUp(false);
-      showToast('Good morning!');
-    }
   }
 
   // Where to put a player respawning at their bed, or null if it's gone/blocked.
@@ -4897,8 +4428,7 @@
       count: 1,
       age: -0.65 // Brief pickup delay so player doesn't instantly re-absorb it
     };
-    if (net.online) net.sendDrop(thrown);
-    else drops.push(thrown);
+    net.sendDrop(thrown);
     if (game.mode === 'survival') {
       held.count--;
       if (held.count <= 0) game.inventory[game.selectedSlot] = null;
@@ -4982,8 +4512,8 @@
   const EXHAUST_JUMP = 0.08;    // per jump
 
   // Auto-jump: walking into a block one higher than you hops up onto it.
-  // On by default; a per-browser choice (menu button), so it applies in
-  // single-player and on any server.
+  // On by default; a per-browser choice (menu button), so it applies on
+  // any server.
   const AUTO_JUMP_KEY = 'voxelcraft-autojump';
   let autoJump = true;
   try { autoJump = localStorage.getItem(AUTO_JUMP_KEY) !== 'off'; } catch (e) {}
@@ -5103,12 +4633,12 @@
       }
     }
 
-    // Periodic Auto-Save every 45 seconds
-    if (game.autoSave && game.started && !game.paused && !game.dead) {
+    // Send this player's state to the server every 45 seconds
+    if (game.started && !game.paused && !game.dead) {
       game.autoSaveTimer += dt;
       if (game.autoSaveTimer >= 45) {
         game.autoSaveTimer = 0;
-        saveCurrentGameToSlot(game.activeSlot, true);
+        if (net.inWorld) net.saveProfile(true);
       }
     }
 
@@ -5284,8 +4814,8 @@
   }
 
   // Everything in the world besides your own player: the clock, mobs, items,
-  // particles and chunk rebuilds. Single-player runs it only while playing;
-  // on a server the world doesn't stop just because your menu is open.
+  // particles and chunk rebuilds. The world doesn't stop just because your
+  // menu is open.
   function updateWorldEntities(dt) {
     // Advance Day/Night cycle (a server corrects this every few seconds)
     game.timeOfDay += dt / DAY_LENGTH_SECONDS;
@@ -5294,106 +4824,11 @@
       game.dayCount++;
     }
 
-    // Update Mobs (on a server they move in net.tick instead)
-    if (!net.online) updateMobs(dt);
+    // Mobs move in net.tick; the server runs them and the water.
     updateArrows(dt);
-    if (!net.online) waterFlow.step(dt);
     updateDrops(dt);
     updatePrimedTNT(dt);
     updateParticlesAndChunks(dt);
-  }
-
-  function updateMobs(dt) {
-    updateHostilePopulation(dt);
-    updatePassivePopulation(dt);
-    // Hostiles left far behind are dropped; new ones spawn in the dark nearer.
-    for (let i = mobs.length - 1; i >= 0; i--) {
-      const m = mobs[i];
-      if (HOSTILE_TYPES[m.type] && Math.hypot(player.x - m.x, player.z - m.z) > MOB_LEASH) mobs.splice(i, 1);
-    }
-    for (const m of mobs) {
-      if (m.hurtTimer > 0) m.hurtTimer -= dt;
-      if (m.alertTimer > 0) m.alertTimer -= dt;
-      if (m.attackCd > 0) m.attackCd -= dt;
-      m.aiTimer -= dt;
-      const hostileType = !!HOSTILE_TYPES[m.type];
-      // Creative mode: mobs NEVER attack or target the player!
-      const canTarget = hostileType && game.mode === 'survival' && !game.dead;
-      let distToPlayer = Math.hypot(player.x - m.x, player.z - m.z);
-      if (distToPlayer > MOB_LEASH) {
-        // Out of sight: bring it back somewhere ahead of the fog instead.
-        // (Only onto dry land; if this try lands in water, try next frame.)
-        const [mx, mz] = randomSpotNearPlayer(VoxelShared.MOB_RESPAWN_MIN, MOB_SPAWN_MAX);
-        const fresh = createMobOfType(m.type, mx, mz);
-        if (fresh) Object.assign(m, fresh);
-        distToPlayer = Math.hypot(player.x - m.x, player.z - m.z);
-      }
-
-      // Aggro: notice a player who comes too close (and is in sight), then
-      // keep chasing until they get well away.
-      const dyToPlayer = Math.abs(player.y - m.y);
-      if (!canTarget) {
-        m.aggro = false;
-      } else if (!m.aggro) {
-        const detect = player.crouching ? AGGRO_RADIUS_SNEAK : AGGRO_RADIUS;
-        if (distToPlayer < detect && dyToPlayer < 6 && mobCanSee(m)) {
-          m.aggro = true;
-          m.alertTimer = 0.9;
-          sfx.growl();
-        }
-      } else if (distToPlayer > AGGRO_LOSE) {
-        m.aggro = false;
-      }
-
-      let moveSpd = 1.35;
-      let plan = null;
-      if (m.aggro) {
-        // Turn smoothly to face the player every frame.
-        const want = Math.atan2(-(player.x - m.x), -(player.z - m.z));
-        let diff = want - m.yaw;
-        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-        m.yaw += diff * Math.min(1, dt * 8);
-        plan = VoxelShared.hostilePlan(m, dt, distToPlayer, () => mobCanSee(m));
-        moveSpd = plan.moveSpd;
-      } else if (m.aiTimer <= 0 || m.blocked || (m.inWater && !m.toShore)) {
-        m.aiTimer = 1.4 + Math.random() * 2.2;
-        m.yaw = m.blocked ? m.yaw + Math.PI * (0.5 + Math.random()) : Math.random() * Math.PI * 2;
-        // Now and then stand still for a while (look around, graze).
-        m.resting = !m.blocked && Math.random() < VoxelShared.MOB_REST_CHANCE;
-        // In the water: swim for the nearest bank instead.
-        m.toShore = !!m.inWater;
-        if (m.inWater) {
-          m.resting = false;
-          const yaw = VoxelShared.shoreYaw(m, isSolidAt, (x, y, z) => IS_WATER[world.getBlock(x, y, z)] === 1);
-          if (yaw !== null) { m.yaw = yaw; m.aiTimer = 2.5; }
-        }
-      }
-
-      if (!m.aggro && m.resting) moveSpd = 0;
-      m.vx = m.vx * 0.85 + (-Math.sin(m.yaw) * moveSpd) * 0.15;
-      m.vz = m.vz * 0.85 + (-Math.cos(m.yaw) * moveSpd) * 0.15;
-      VoxelShared.moveMob(m, dt, isSolidAt, (x, y, z) => IS_WATER[world.getBlock(x, y, z)] === 1);
-      if (!m.inWater) m.toShore = false;
-
-      if (plan && plan.shoot) {
-        const v = VoxelShared.aimArrow(m.x, m.y + 1.5, m.z, player.x, player.y + 1.2, player.z,
-          VoxelShared.SKELETON_ARROW_SPEED, VoxelShared.SKELETON_AIM_ERROR);
-        arrows.push({ x: m.x, y: m.y + 1.5, z: m.z, ...v, age: 0, local: true, ownerMob: m, dmg: VoxelShared.SKELETON_ARROW_DAMAGE });
-      }
-
-      // Melee: an aggroed zombie in reach strikes on its own cooldown and
-      // knocks the player back.
-      if (plan && plan.melee && distToPlayer < 1.45 && dyToPlayer < 1.8 && !(m.attackCd > 0) && game.hurtCooldown <= 0) {
-        const st = HOSTILE_STATS[m.type];
-        m.attackCd = st.attackEvery;
-        damagePlayer(st.damage, m.type);
-        const len = distToPlayer || 1;
-        player.knockX = ((player.x - m.x) / len) * 7;
-        player.knockZ = ((player.z - m.z) / len) * 7;
-        if (player.onGround) player.vy = 5.2;
-      }
-    }
-
   }
 
   // Magnetic Item Drops
@@ -5402,12 +4837,7 @@
     for (let i = drops.length - 1; i >= 0; i--) {
       const d = drops[i];
       d.age += dt;
-      // Items left lying around vanish after 5 minutes (the server does this
-      // for everyone online).
-      if (!net.online && d.age > DROP_LIFETIME) {
-        drops.splice(i, 1);
-        continue;
-      }
+      // Items left lying around vanish after 5 minutes (the server removes them).
       d.vy -= 18 * dt;
       const ny = d.y + d.vy * dt;
       if (!isSolidAt(Math.floor(d.x), Math.floor(ny - 0.15), Math.floor(d.z)) && ny > MIN_Y + 2) {
@@ -5423,7 +4853,7 @@
         d.y += ((player.y + 0.8) - d.y) * 7 * dt;
         d.z += (player.z - d.z) * 7 * dt;
       }
-      if (dist < 1.15 && d.age > 0.25 && net.online) {
+      if (dist < 1.15 && d.age > 0.25) {
         // Ask the server; whoever asks first gets it (see the 'took' handler).
         const now = performance.now();
         if (now - (d.requestedAt || -1e9) > 2000 && addItemToInventory(d.itemId, d.count, true)) {
@@ -5536,14 +4966,14 @@
     btns.forEach(b => { b.disabled = true; });
     setTimeout(() => btns.forEach(b => { b.disabled = false; }), 1000);
     document.getElementById('death-screen').classList.remove('hidden');
-    if (net.online) net.onDeath(cause);
+    net.onDeath(cause);
   }
 
   function respawnPlayer() {
     game.dead = false;
     net.lastHitBy = null;
-    // On a server you lost everything where you died; start again with a stick.
-    if (net.online && game.mode === 'survival' && !game.inventory.some(Boolean)) {
+    // You lost everything where you died; start again with a stick.
+    if (game.mode === 'survival' && !game.inventory.some(Boolean)) {
       game.inventory[0] = { id: 30, count: 1 };
       renderHotbar();
     }
@@ -5658,7 +5088,7 @@
   // Limbs are boxes hung from a pivot and rotated about the body's right axis.
   // ---- Mob models -------------------------------------------------------------
   // Walking is driven by how far a mob actually moved since the last frame
-  // (works the same for single-player mobs and the server's), so legs stop
+  // (from the server's position updates), so legs stop
   // when it stands still. Idle mobs look around now and then; grazers dip
   // their heads.
   function animateMob(m) {
@@ -6150,7 +5580,7 @@
 
     gl.uniformMatrix4fv(uProjLoc, false, proj);
     gl.uniformMatrix4fv(uViewLoc, false, view);
-    if (net.online) net.updateNameTags(proj, view);
+    net.updateNameTags(proj, view);
     gl.uniform3f(uSkyColorLoc, skyR, skyG, skyB);
     gl.uniform1f(uFogStartLoc, 68.0);
     gl.uniform1f(uFogEndLoc, 148.0);
@@ -6292,7 +5722,7 @@
     }
 
     // Other players on the server
-    if (net.online) net.appendRemotePlayers(dynColored);
+    net.appendRemotePlayers(dynColored);
 
     // Particles
     for (const p of particles) {
@@ -6389,7 +5819,7 @@
   const hudCache = { coords: '', day: -1 };
 
   // =========================================================================
-  // 10. INVENTORY, CRAFTING & SAVE SLOT UI RENDERERS
+  // 10. INVENTORY & CRAFTING UI RENDERERS
   // =========================================================================
   let toastTimeout = null;
   // ---- Recipe discovery -------------------------------------------------------
@@ -6647,109 +6077,8 @@
   function updatePauseInfo() {
     const pauseInfo = document.getElementById('pause-active-info');
     if (!pauseInfo) return;
-    if (net.online) {
-      const n = net.players.length;
-      pauseInfo.textContent = `Playing as ${net.name} (${game.mode.toUpperCase()}) · ${n} player${n === 1 ? '' : 's'} online: ${net.players.join(', ')}`;
-    } else {
-      pauseInfo.textContent = `Currently Playing: Save Slot ${game.activeSlot} (${game.mode.toUpperCase()})`;
-    }
-  }
-
-  // Render Save Slot Cards on both Title Screen & Pause Menu
-  function renderSlotCards() {
-    if (net.online) return; // the server keeps the saves; no local slots
-    const renderContainer = (containerId, isPauseMenu) => {
-      const container = document.getElementById(containerId);
-      if (!container) return;
-      container.innerHTML = '';
-
-      for (let slotNum = 1; slotNum <= SAVE_SLOT_COUNT; slotNum++) {
-        const saved = safeReadSlot(slotNum);
-        const card = document.createElement('div');
-        card.className = 'save-card';
-
-        const header = document.createElement('h3');
-        header.innerHTML = `<span>SAVE SLOT ${slotNum}</span>` +
-          (saved
-            ? `<span class="badge ${saved.mode === 'creative' ? 'badge-mode-crea' : 'badge-mode-surv'}">${(saved.mode || 'survival').toUpperCase()}</span>`
-            : `<span class="badge badge-flight-off">EMPTY</span>`);
-        card.appendChild(header);
-
-        const meta = document.createElement('div');
-        meta.className = 'save-meta';
-        if (saved) {
-          const modCount = saved.modifications ? Object.keys(saved.modifications).length : 0;
-          const questsDone = Array.isArray(saved.claimedQuests) ? saved.claimedQuests.length : 0;
-          const px = saved.player ? Math.floor(saved.player.x) : 0;
-          const py = saved.player ? Math.floor(saved.player.y) : 20;
-          const pz = saved.player ? Math.floor(saved.player.z) : 0;
-          meta.innerHTML =
-            `<strong>Saved:</strong> ${saved.savedAt || 'Recently'}<br>` +
-            `<strong>Progress:</strong> Day ${saved.dayCount || 1} • ${modCount} Block Edits • ${questsDone}/4 Quests<br>` +
-            `<strong>Coords:</strong> XYZ (${px}, ${py}, ${pz}) • Seed #${saved.seed || 42109}`;
-        } else {
-          meta.innerHTML = `<em>No world saved in Slot ${slotNum} yet.</em><br>Start a new Survival or Creative adventure below!`;
-        }
-        card.appendChild(meta);
-
-        const actions = document.createElement('div');
-        actions.className = 'save-actions';
-
-        if (isPauseMenu) {
-          const saveBtn = document.createElement('button');
-          saveBtn.className = 'mc-btn mc-btn-amber';
-          saveBtn.textContent = `💾 Save Current to Slot ${slotNum}`;
-          saveBtn.addEventListener('click', () => saveCurrentGameToSlot(slotNum, false));
-          actions.appendChild(saveBtn);
-        }
-
-        if (saved) {
-          const loadBtn = document.createElement('button');
-          loadBtn.className = 'mc-btn mc-btn-green';
-          loadBtn.textContent = `▶ Load Slot ${slotNum}`;
-          loadBtn.addEventListener('click', () => loadWorldFromSlot(slotNum));
-          actions.appendChild(loadBtn);
-        }
-
-        const newSurvBtn = document.createElement('button');
-        newSurvBtn.className = 'mc-btn mc-btn-blue';
-        newSurvBtn.textContent = saved ? 'New Survival' : '▶ Start Survival';
-        newSurvBtn.addEventListener('click', () => startNewWorldInSlot(slotNum, 'survival'));
-        actions.appendChild(newSurvBtn);
-
-        const newCreaBtn = document.createElement('button');
-        newCreaBtn.className = 'mc-btn';
-        newCreaBtn.textContent = saved ? 'New Creative' : '▶ Start Creative';
-        newCreaBtn.addEventListener('click', () => startNewWorldInSlot(slotNum, 'creative'));
-        actions.appendChild(newCreaBtn);
-
-        if (saved && !isPauseMenu) {
-          const convBtn = document.createElement('button');
-          convBtn.className = 'mc-btn';
-          convBtn.textContent = saved.mode === 'creative' ? '⇄ Convert to Survival' : '⇄ Convert to Creative';
-          convBtn.addEventListener('click', () => convertSlotMode(slotNum));
-          actions.appendChild(convBtn);
-        }
-
-        if (saved) {
-          const delBtn = document.createElement('button');
-          delBtn.className = 'mc-btn mc-btn-red';
-          delBtn.textContent = '🗑 Delete';
-          delBtn.addEventListener('click', () => {
-            safeDeleteSlot(slotNum);
-            renderSlotCards();
-            showToast(`Deleted Save Slot ${slotNum}.`);
-          });
-          actions.appendChild(delBtn);
-        }
-
-        card.appendChild(actions);
-        container.appendChild(card);
-      }
-    };
-
-    renderContainer('start-slots-grid', false);
-    renderContainer('pause-slots-grid', true);
+    const n = net.players.length;
+    pauseInfo.textContent = `Playing as ${net.name} (${game.mode.toUpperCase()}) · ${n} player${n === 1 ? '' : 's'} online: ${net.players.join(', ')}`;
   }
 
   // =========================================================================
@@ -6998,24 +6327,10 @@
   }
 
 
-  function tickFurnace(key, f, dt) {
-    // A lit furnace emits light, so starting or stopping has to relight around it.
-    if (VoxelShared.tickFurnace(f, dt)) {
-      const [fx, , fz] = key.split(',').map(Number);
-      world.markLightDirtyAround(fx, fz);
-    }
-  }
-
   let furnaceUiTimer = 0;
   function tickAllFurnaces(dt) {
-    if (net.online) {
-      net.checkOpenFurnace(); // the server runs the fires; we report slot changes
-      net.checkOpenChest();
-    } else {
-      for (const [key, f] of world.furnaces) {
-        tickFurnace(key, f, dt);
-      }
-    }
+    net.checkOpenFurnace(); // the server runs the fires; we report slot changes
+    net.checkOpenChest();
     if (!game.openFurnace) return;
     // Meters animate every frame; the slot grids only need redrawing when the
     // contents can have changed, so the full rebuild runs at ~5 Hz.
@@ -7190,7 +6505,7 @@
   }
 
   function closeChestModal() {
-    if (net.online) net.checkOpenChest(); // send any last change
+    net.checkOpenChest(); // send any last change
     endInvDrag();
     game.openChest = null;
     game.invOpen = false;
@@ -7288,14 +6603,6 @@
     fillGrid('chest-hotbar', 0, 9, true);
   }
 
-  function serializeChests() {
-    const out = {};
-    for (const [key, slots] of world.chests) {
-      if (slots.some(Boolean)) out[key] = { slots };
-    }
-    return out;
-  }
-
   function restoreChests(obj) {
     world.chests.clear();
     if (!obj) return;
@@ -7303,17 +6610,6 @@
       if (!c || !Array.isArray(c.slots)) continue;
       world.chests.set(key, Array.from({ length: CHEST_SLOTS }, (_, i) => c.slots[i] || null));
     }
-  }
-
-  function serializeFurnaces() {
-    const out = {};
-    for (const [key, f] of world.furnaces) {
-      out[key] = {
-        input: f.input, fuel: f.fuel, output: f.output,
-        burn: Number(f.burn.toFixed(2)), burnMax: f.burnMax, cook: Number(f.cook.toFixed(2))
-      };
-    }
-    return out;
   }
 
   function restoreFurnaces(obj) {
@@ -7669,8 +6965,7 @@
     keyMinePulse = 0;
     cancelMining();
     exitLockSafe();
-    if (net.online) saveCurrentGameToSlot(0, true);
-    renderSlotCards();
+    if (net.inWorld) net.saveProfile(true);
     updatePauseInfo();
     renderQuestsHud();
     document.getElementById('pause-modal').classList.remove('hidden');
@@ -7777,7 +7072,7 @@
 
     // Quick-Save F5
     if (e.code === 'F5') {
-      saveCurrentGameToSlot(game.activeSlot, false);
+      if (net.inWorld) net.saveProfile(false);
       return;
     }
 
@@ -8094,7 +7389,7 @@
   touchButton('tbtn-pause', () => { if (!game.paused) openPauseMenu(); });
   touchButton('tbtn-inv', () => { if (!game.paused && !game.invOpen) openInventoryModal(); });
   touchButton('tbtn-drop', () => dropSelectedItem());
-  touchButton('tbtn-chat', () => { if (net.online && !net.chatOpen) net.openChat(); });
+  touchButton('tbtn-chat', () => { if (!net.chatOpen) net.openChat(); });
   touchButton('tbtn-full', () => {
     const de = document.documentElement;
     const inFs = document.fullscreenElement || document.webkitFullscreenElement;
@@ -8122,7 +7417,6 @@
       touchUI.playing = playing;
       document.body.classList.toggle('touch-playing', playing);
       if (!playing) resetTouchGestures();
-      document.getElementById('tbtn-chat').style.display = net.online ? '' : 'none';
     }
 
     const want = new Set();
@@ -8169,12 +7463,6 @@
     requestLockSafe();
   });
 
-  document.getElementById('btn-toggle-autosave').addEventListener('click', (e) => {
-    game.autoSave = !game.autoSave;
-    e.target.textContent = `💾 Auto-Save: ${game.autoSave ? 'ON' : 'OFF'}`;
-    showToast(`Auto-Save ${game.autoSave ? 'Enabled' : 'Disabled'}`);
-  });
-
   const autoJumpBtn = document.getElementById('btn-toggle-autojump');
   autoJumpBtn.textContent = `⤴ Auto-Jump: ${autoJump ? 'ON' : 'OFF'}`;
   autoJumpBtn.addEventListener('click', () => {
@@ -8184,18 +7472,7 @@
     showToast(`Auto-Jump ${autoJump ? 'Enabled' : 'Disabled'}`);
   });
 
-  document.getElementById('btn-back-title').addEventListener('click', () => {
-    if (net.online) {
-      net.leave();
-      return;
-    }
-    if (game.autoSave) saveCurrentGameToSlot(game.activeSlot, true);
-    game.started = false;
-    game.paused = true;
-    document.getElementById('pause-modal').classList.add('hidden');
-    renderSlotCards();
-    document.getElementById('start-modal').classList.remove('hidden');
-  });
+  document.getElementById('btn-back-title').addEventListener('click', () => net.leave());
 
   document.getElementById('btn-respawn').addEventListener('click', () => {
     respawnPlayer();
@@ -8231,20 +7508,20 @@
 
     const playing = game.started && !game.paused && !game.invOpen && !game.dead;
     if (playing) updateSimulation(dt);
-    if (playing || (net.online && game.started)) updateWorldEntities(dt);
+    if (game.started) updateWorldEntities(dt);
     if (!game.started) {
       // Gentle scenic camera pan behind the Title Screen
       player.yaw += dt * 0.08;
     }
 
     if (!game.paused) streamChunks(4);
-    if (net.online) net.tick(dt);
+    net.tick(dt);
     renderScene();
     requestAnimationFrame(gameLoop);
   }
 
   // Boot World Immediately on Frame 1
-  if (net.online) net.initUI();
+  net.initUI();
   // Testing aid: open the page with ?debug to reach the game state from the console.
   if (/[?&]debug\b/.test(location.search)) {
     window.__vc = { game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, primeTNT, primedTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS };
@@ -8252,8 +7529,6 @@
   findSafeSpawn();
   setDefaultStarterInventory();
   warmUpChunks();
-  spawnMobs();
-  renderSlotCards();
   renderHotbar();
   renderStatusBars();
   renderQuestsHud();

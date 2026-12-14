@@ -2,3 +2,5 @@
 VoxelCraft-Server/runtime/
 # Live server saves
 VoxelCraft-Server/worlds/
+# House secrets (bedtime word, passwords): never commit
+VoxelCraft-Server/secrets.json
