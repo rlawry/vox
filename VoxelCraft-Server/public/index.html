@@ -651,15 +651,40 @@
   #join-status { font-size: 12.5px; min-height: 1.4em; text-align: center; }
   #join-status.error { color: #b91c1c; font-weight: bold; }
 
+  /* Daily play timer (bottom left) */
+  #play-timer {
+    position: fixed; left: 10px; bottom: 10px; z-index: 16; pointer-events: none;
+    display: none; padding: 3px 9px; border-radius: 4px;
+    background: rgba(0, 0, 0, 0.55); color: #fff; text-shadow: 1px 1px 0 #000;
+    font: bold 15px 'Courier New', monospace;
+  }
+  body.in-world #play-timer { display: block; }
+  #play-timer.low { color: #fca5a5; }
+  #play-timer.paused { color: #d4d4d8; }
+
+  /* Waiting for a second player */
+  #wait-screen {
+    position: fixed; inset: 0; z-index: 10002; background: rgba(0, 0, 0, 0.78); color: #fff;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    text-align: center; padding: 20px; text-shadow: 1px 1px 0 #000;
+  }
+  #wait-screen.hidden { display: none; }
+  #wait-screen h2 { margin: 0; font-size: clamp(22px, 5vw, 34px); }
+  #wait-screen p { margin: 0; font-size: 15px; color: #e4e4e7; }
+  body.waiting #chat { z-index: 10003; }
+  body.waiting #play-timer { z-index: 10003; }
+
   /* Bedtime: pixel dissolve, then "bye bye" */
   #bye-screen { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 20000; pointer-events: all; }
   #bye-text {
     position: fixed; inset: 0; z-index: 20001; background: #000; color: #fff;
     display: flex; align-items: center; justify-content: center;
     font: bold clamp(40px, 10vw, 110px) 'Courier New', monospace; letter-spacing: 0.08em;
+    text-align: center; padding: 20px;
     opacity: 0; transition: opacity 0.8s;
   }
   #bye-text.show { opacity: 1; }
+  #bye-text.long { font-size: clamp(22px, 4.5vw, 46px); letter-spacing: 0.02em; line-height: 1.35; }
 
   /* Name tags over other players */
   #nametags { position: fixed; inset: 0; pointer-events: none; z-index: 11; overflow: hidden; }
@@ -870,6 +895,13 @@
 <div id="sleep-overlay" class="hidden"><div id="sleep-text">Sleeping...</div><div id="sleep-hint">Move to get up</div></div>
 <div id="achievement"><div class="ach-icon"></div><div><div class="ach-title">Recipe Discovered!</div><div class="ach-name"></div></div></div>
 <div id="nametags"></div>
+<div id="play-timer" title="Play time left today">⏱ 60:00</div>
+<div id="wait-screen" class="hidden">
+  <h2>Waiting for another player…</h2>
+  <p id="wait-count">The game starts when 2 players are on.</p>
+  <p>The play timer is paused. Press T to chat.</p>
+  <button class="mc-btn" id="btn-wait-leave">⏏ Leave Server</button>
+</div>
 <div id="chat">
   <div id="chat-log"></div>
   <input id="chat-input" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Say something... (Enter to send, Esc to cancel)">
@@ -1102,7 +1134,7 @@
   // The game is always played on a server: open it from the address the
   // server window shows (http://...), then join the shared world.
   // =========================================================================
-  const NET_PROTOCOL = 9; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 10; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -1130,6 +1162,10 @@
     sinceSent: 0,
     chatOpen: false,
     listTimer: 0,
+    waiting: false,   // fewer than 2 players on: the game is on hold
+    clockLeft: 3600,  // seconds of play left today, as the server last said
+    clockAt: 0,       // performance.now() when it said so
+    clockRunning: false,
 
     send(msg) {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
@@ -1583,7 +1619,72 @@
       this.send({ t: 'drop', x: d.x, y: d.y, z: d.z, vy: d.vy, age: d.age, itemId: d.itemId, count: d.count });
     },
 
+    // The server's play clock: seconds left today and whether it's counting.
+    applyClock(msg) {
+      this.clockLeft = msg.left;
+      this.clockAt = performance.now();
+      this.clockRunning = !!msg.running;
+      document.getElementById('wait-count').textContent =
+        `The game starts when ${msg.need} players are on (${msg.count}/${msg.need} here now).`;
+      if (this.inWorld) this.setWaiting(!msg.running);
+      this.drawClock();
+    },
+
+    drawClock() {
+      const el = document.getElementById('play-timer');
+      let left = this.clockLeft;
+      if (this.clockRunning) left -= (performance.now() - this.clockAt) / 1000;
+      left = Math.max(0, Math.ceil(left));
+      const text = `${this.clockRunning ? '⏱' : '⏸'} ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      if (el.textContent !== text) el.textContent = text;
+      el.classList.toggle('low', left <= 300);
+      el.classList.toggle('paused', !this.clockRunning);
+    },
+
+    // On hold until a second player joins: nothing moves, nothing counts.
+    setWaiting(on) {
+      if (on === this.waiting) return;
+      this.waiting = on;
+      document.getElementById('wait-screen').classList.toggle('hidden', !on);
+      document.body.classList.toggle('waiting', on);
+      if (on) {
+        // Put away any open panel first (crafting items go back, chest and
+        // furnace changes are sent), then let go of the mouse.
+        if (game.invOpen || game.openChest || game.openFurnace) closeInventoryModal();
+        document.getElementById('pause-modal').classList.add('hidden');
+        game.paused = true;
+        lmbHeld = false;
+        cancelBow();
+        cancelMining();
+        exitLockSafe();
+      } else if (this.inWorld) {
+        game.paused = false;
+        document.getElementById('pause-modal').classList.add('hidden');
+        sfx.quest();
+        showToast('Two players are on: the game is running! Click to play.');
+      }
+    },
+
+    // Save this player's game right now and stop playing (the server is
+    // closing, or sending us home).
+    saveAndStop() {
+      if (this.inWorld) {
+        this.checkOpenFurnace();
+        this.checkOpenChest();
+        this.saveProfile(true);
+      }
+      this.leaving = true; // the server is about to close; no error message
+      this.inWorld = false;
+      this.setWaiting(false);
+      if (this.chatOpen) this.closeChat(false);
+      game.paused = true;
+      cancelBow();
+      cancelMining();
+      exitLockSafe();
+    },
+
     showTitle() {
+      this.setWaiting(false);
       this.clearRemotes();
       this.clearMobs();
       drops.length = 0;
@@ -1640,6 +1741,7 @@
           renderHotbar();
           this.saveProfile(true); // put new players on record
         }
+        if (msg.clock) this.applyClock(msg.clock);
         this.addChatLine(null, `You joined as ${msg.name}. Press T to chat, hold Tab to see who's on.`);
         const others = this.players.filter(n => n !== msg.name);
         showToast(`${msg.profile ? 'Welcome back' : 'Welcome'}, ${msg.name}!` +
@@ -1648,6 +1750,10 @@
 
       reject(msg) {
         this.closeReason = msg.reason;
+        if (msg.screen) {
+          this.leaving = true;
+          showEndScreen(msg.reason);
+        }
       },
 
       shutdown() {
@@ -1656,19 +1762,18 @@
 
       // Bedtime: save everything right now, then dissolve the screen away.
       bye() {
-        if (this.inWorld) {
-          this.checkOpenFurnace();
-          this.checkOpenChest();
-          this.saveProfile(true);
-        }
-        this.leaving = true; // the server is about to close; no error message
-        this.inWorld = false;
-        if (this.chatOpen) this.closeChat(false);
-        game.paused = true;
-        cancelBow();
-        cancelMining();
-        exitLockSafe();
+        this.saveAndStop();
         playByeDissolve();
+      },
+
+      // Time's up for today (or it's a weekday before 3 pm): save and go.
+      end(msg) {
+        this.saveAndStop();
+        showEndScreen(msg.text);
+      },
+
+      clock(msg) {
+        this.applyClock(msg);
       },
 
       blocks(msg) {
@@ -7095,7 +7200,7 @@
       e.preventDefault();
     }
 
-    if (!game.started || game.dead) return;
+    if (!game.started || game.dead || net.waiting) return;
 
     // Quick-Save F5
     if (e.code === 'F5') {
@@ -7500,6 +7605,7 @@
   });
 
   document.getElementById('btn-back-title').addEventListener('click', () => net.leave());
+  document.getElementById('btn-wait-leave').addEventListener('click', () => net.leave());
 
   document.getElementById('btn-respawn').addEventListener('click', () => {
     respawnPlayer();
@@ -7549,13 +7655,22 @@
         requestAnimationFrame(step);
         return;
       }
-      const end = document.createElement('div');
-      end.id = 'bye-text';
-      end.textContent = 'bye bye';
-      document.body.appendChild(end);
-      requestAnimationFrame(() => end.classList.add('show'));
+      showEndScreen('bye bye');
     };
     requestAnimationFrame(step);
+  }
+
+  // A final screen, white on black, with no menu. It stays until the page closes.
+  function showEndScreen(text) {
+    let end = document.getElementById('bye-text');
+    if (!end) {
+      end = document.createElement('div');
+      end.id = 'bye-text';
+      document.body.appendChild(end);
+    }
+    end.textContent = text;
+    end.classList.toggle('long', text.length > 12);
+    requestAnimationFrame(() => end.classList.add('show'));
   }
 
   // =========================================================================
@@ -7582,6 +7697,7 @@
 
     if (!game.paused) streamChunks(4);
     net.tick(dt);
+    if (net.inWorld) net.drawClock();
     renderScene();
     requestAnimationFrame(gameLoop);
   }

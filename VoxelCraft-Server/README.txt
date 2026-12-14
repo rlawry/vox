@@ -16,6 +16,12 @@ JOINING (any PC on the same Wi-Fi / network, including the host)
   2. Type your name and press Join.
      Use the same name each time to keep your inventory and position.
 
+PLAY TIME RULES
+  The game runs only while 2 or more players are on (one player alone waits).
+  1 hour of play a day, shared by everyone, counted only while the game runs;
+  it starts again at midnight. Monday-Friday nobody can join before 3 pm.
+  Uses this PC's clock. Today's used time is kept in worlds\playtime.json.
+
 SAVES
   worlds\world1\world.json        the shared world (seed + every block change)
   worlds\world1\players\*.json    each player's inventory, health and position

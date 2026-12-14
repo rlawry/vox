@@ -108,6 +108,20 @@ PART 2: JOIN THE GAME (everyone, including the host)
 
 
 =====================================================================
+PLAY TIME RULES
+=====================================================================
+  * The game only runs when at least 2 players are on. If you're the
+    only one, you'll see "Waiting for another player..." and the world
+    stays frozen until someone else joins. So play together!
+  * You get 1 hour of play a day, shared by everyone. The clock in the
+    bottom-left corner counts down while the game is running and stops
+    whenever it's waiting for a second player.
+  * When the hour is used up, your game is saved and you'll see
+    "come back again tomorrow". A new hour starts at midnight.
+  * Monday to Friday, the server only lets you in from 3 pm.
+
+
+=====================================================================
 CONTROLS
 =====================================================================
   W A S D ............ walk

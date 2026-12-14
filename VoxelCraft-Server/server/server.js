@@ -12,7 +12,7 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 9;
+const PROTOCOL = 10;
 
 const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');
 const V = require('../public/shared/voxel-shared.js');
@@ -206,6 +206,106 @@ function onlineNames() {
 }
 
 // ---------------------------------------------------------------------------
+// House rules: one shared hour of play a day, only with two or more players
+// on, and not before 3 pm on weekdays. "Butt" is exempt from all of it.
+// The day and the hours come from this PC's clock.
+// ---------------------------------------------------------------------------
+const PLAY_LIMIT_MS = 60 * 60 * 1000;
+const PLAYERS_TO_START = 2;
+const WEEKDAY_OPEN_HOUR = 15; // 3 pm
+const PLAYTIME_FILE = path.join(ROOT, 'worlds', 'playtime.json'); // shared by every world
+const TIME_UP_TEXT = 'Your work is saved, come back again tomorrow.';
+const CLOSED_TEXT = 'Your work is saved. On weekdays the server opens at 3 pm.';
+const CLOSED_JOIN_TEXT = 'On weekdays (Monday to Friday) the server opens at 3 pm. Come back then!';
+
+const isButt = (name) => nameKey(name) === 'butt';
+
+function localDay(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function closedHours(d = new Date()) {
+  const wd = d.getDay(); // 0 Sunday .. 6 Saturday
+  return wd >= 1 && wd <= 5 && d.getHours() < WEEKDAY_OPEN_HOUR;
+}
+
+let playtime = readJson(PLAYTIME_FILE);
+if (!playtime || typeof playtime.usedMs !== 'number') playtime = { day: localDay(), usedMs: 0 };
+let playtimeDirty = false;
+function rollPlayDay() {
+  const day = localDay();
+  if (playtime.day === day) return;
+  playtime = { day, usedMs: 0 }; // midnight: a fresh hour
+  playtimeDirty = true;
+  log('A new day: the play timer is back to 1 hour.');
+}
+function savePlaytime() {
+  if (!playtimeDirty) return;
+  try {
+    writeJson(PLAYTIME_FILE, playtime);
+    playtimeDirty = false;
+  } catch (e) {
+    log(`!! Could not save the play timer: ${e.message}`);
+  }
+}
+const timeLeftMs = () => Math.max(0, PLAY_LIMIT_MS - playtime.usedMs);
+
+// Players still counted (not on their way out).
+function activePlayers() {
+  return Array.from(clients.values()).filter(c => !c.ending);
+}
+const gameRunning = () => activePlayers().length >= PLAYERS_TO_START;
+// Butt's comings and goings are only noted when someone else is on.
+const othersThanButtOn = () => activePlayers().some(c => !isButt(c.name));
+
+function clockMsg() {
+  return { t: 'clock', left: Math.ceil(timeLeftMs() / 1000), running: gameRunning(),
+    count: activePlayers().length, need: PLAYERS_TO_START };
+}
+
+// Save the player and show them a final screen; their game sends its last
+// state when it sees this, and the connection is closed a moment later.
+function sendAway(ws, text) {
+  const c = clients.get(ws);
+  if (!c || c.ending) return;
+  c.ending = true;
+  send(ws, { t: 'end', text });
+  setTimeout(() => { try { ws.close(); } catch (e) {} }, 1500);
+}
+
+let wasRunning = false;
+let lastPlayTick = Date.now();
+setInterval(() => {
+  const now = Date.now();
+  const dt = now - lastPlayTick;
+  lastPlayTick = now;
+  rollPlayDay();
+  const running = gameRunning();
+  if (running !== wasRunning) {
+    wasRunning = running;
+    log(running
+      ? `Game running (${activePlayers().length} players on): play timer counting, ${Math.ceil(timeLeftMs() / 60000)} min left today.`
+      : 'Game paused: waiting for a second player. Play timer stopped.');
+  }
+  if (running) {
+    playtime.usedMs = Math.min(PLAY_LIMIT_MS, playtime.usedMs + dt);
+    playtimeDirty = true;
+    if (playtime.usedMs >= PLAY_LIMIT_MS) {
+      log("Time's up for today: saving everyone and sending them home.");
+      savePlaytime();
+      for (const [ws, c] of clients) if (!isButt(c.name)) sendAway(ws, TIME_UP_TEXT);
+    }
+  }
+  if (closedHours()) {
+    for (const [ws, c] of clients) {
+      if (isButt(c.name) || c.ending) continue;
+      log(`${c.name} was sent home: weekday before 3 pm.`);
+      sendAway(ws, CLOSED_TEXT);
+    }
+  }
+  broadcast(clockMsg());
+}, 1000);
+
+// ---------------------------------------------------------------------------
 // Beds: the night is skipped only when everyone online is in bed.
 // ---------------------------------------------------------------------------
 const DAWN_TIME = 0.975; // just after night ends, with the sun coming up
@@ -281,6 +381,19 @@ const handlers = {
     }
     const name = msg.name.trim();
     const key = nameKey(name);
+    if (!isButt(name)) {
+      rollPlayDay();
+      if (closedHours()) {
+        send(ws, { t: 'reject', reason: CLOSED_JOIN_TEXT });
+        ws.close();
+        return;
+      }
+      if (timeLeftMs() <= 0) {
+        send(ws, { t: 'reject', reason: TIME_UP_TEXT, screen: true });
+        ws.close();
+        return;
+      }
+    }
     // Same name already connected: almost always that player's own old tab
     // (a refresh, or a dropped Wi-Fi link the server hasn't noticed yet).
     // The new connection takes over quietly.
@@ -290,7 +403,7 @@ const handlers = {
         send(oldWs, { t: 'reject', reason: 'You joined from another window, so this one was disconnected.' });
         oldWs.terminate();
         broadcast({ t: 'leave', name: c.name, players: onlineNames() });
-        log(`${c.name} reconnected (replacing an old connection)`);
+        if (!isButt(c.name) || othersThanButtOn()) log(`${c.name} reconnected (replacing an old connection)`);
       }
     }
 
@@ -314,10 +427,12 @@ const handlers = {
       profile,
       players: onlineNames(),
       others,
-      ...sim.joinState()
+      ...sim.joinState(),
+      clock: clockMsg()
     });
     broadcast({ t: 'join', name, color, players: onlineNames() }, ws);
-    log(`${name} joined${profile ? '' : ' for the first time'} (${clients.size} online)`);
+    if (!isButt(name) || othersThanButtOn()) log(`${name} joined${profile ? '' : ' for the first time'} (${clients.size} online)`);
+    broadcast(clockMsg());
   },
 
   // Block edits arrive batched: [[x, y, z, id], ...]
@@ -521,7 +636,8 @@ wss.on('connection', (ws, req) => {
     if (!c) return;
     clients.delete(ws);
     broadcast({ t: 'leave', name: c.name, players: onlineNames() });
-    log(`${c.name} left (${clients.size} online)`);
+    if (!isButt(c.name) || othersThanButtOn()) log(`${c.name} left (${clients.size} online)`);
+    broadcast(clockMsg());
     // Whoever is left might all be in bed now.
     if (sleepers().length) {
       announceSleepers();
@@ -546,6 +662,7 @@ setInterval(() => {
   const now = Date.now();
   const dt = Math.min(0.2, (now - lastSimTick) / 1000);
   lastSimTick = now;
+  if (!gameRunning()) return; // the world waits for a second player
   try {
     sim.tick(dt);
   } catch (e) {
@@ -566,7 +683,7 @@ setInterval(() => {
 }, 15000);
 
 // ---------------------------------------------------------------------------
-// World clock: runs while anyone is online, frozen while the server is empty.
+// World clock: runs while the game is running (2+ players), frozen otherwise.
 // ---------------------------------------------------------------------------
 let lastTick = Date.now();
 let timeSyncTimer = 0;
@@ -574,7 +691,7 @@ setInterval(() => {
   const now = Date.now();
   const dt = (now - lastTick) / 1000;
   lastTick = now;
-  if (clients.size === 0) return;
+  if (!gameRunning()) return;
   world.timeOfDay += dt / DAY_LENGTH_SECONDS;
   if (world.timeOfDay >= 1) {
     world.timeOfDay -= 1;
@@ -592,7 +709,7 @@ setInterval(() => {
   }
 }, 250);
 
-setInterval(saveWorld, AUTOSAVE_SECONDS * 1000);
+setInterval(() => { saveWorld(); savePlaytime(); }, AUTOSAVE_SECONDS * 1000);
 
 // A bug in the server shouldn't cost anyone their world: log it, save, and
 // keep going.
@@ -611,6 +728,7 @@ function shutdown(reason) {
   log(`Shutting down (${reason}), saving world...`);
   broadcast({ t: 'shutdown' });
   saveWorld();
+  savePlaytime();
   log('World saved. Bye!');
   process.exit(0);
 }
