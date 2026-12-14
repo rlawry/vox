@@ -12,7 +12,7 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 8;
+const PROTOCOL = 9;
 
 const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');
 const V = require('../public/shared/voxel-shared.js');
@@ -36,6 +36,18 @@ const PUBLIC_DIR = path.join(ROOT, 'public');
 const WORLD_DIR = path.join(ROOT, 'worlds', WORLD_NAME);
 const PLAYERS_DIR = path.join(WORLD_DIR, 'players');
 const WORLD_FILE = path.join(WORLD_DIR, 'world.json');
+
+// House secrets (the bedtime word, Butt's password) are kept in secrets.json
+// next to "Start Server.bat". Git ignores that file, so they never go online.
+const SECRETS_FILE = path.join(ROOT, 'secrets.json');
+const SECRETS = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(SECRETS_FILE, 'utf8'));
+  } catch (e) {
+    console.log('  (No secrets.json found: the bedtime word is off and nobody can join as Butt.)');
+    return {};
+  }
+})();
 
 // A world made by an older terrain generator would come out scrambled (its
 // edits no longer match the land), so it is moved aside, not deleted, and a
@@ -362,6 +374,11 @@ const handlers = {
     if (typeof msg.text !== 'string') return;
     const text = msg.text.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 200);
     if (!text) return;
+    // The secret bedtime word: never shown or logged; saves and stops the server.
+    if (BEDTIME_WORD && text.toLowerCase() === BEDTIME_WORD) {
+      bedtime();
+      return;
+    }
     log(`<${c.name}> ${text}`);
     broadcast({ t: 'chat', name: c.name, text });
   },
@@ -596,6 +613,17 @@ function shutdown(reason) {
   saveWorld();
   log('World saved. Bye!');
   process.exit(0);
+}
+// Bedtime: every client sends its latest state and dissolves to "bye bye";
+// a moment later (once those saves are in) the world is saved and the
+// server stops, the same as Ctrl+C.
+const BEDTIME_WORD = String(SECRETS.bedtimeWord || '').toLowerCase();
+const BEDTIME_SAVE_WAIT_MS = 1500;
+function bedtime() {
+  if (shuttingDown) return;
+  log('Bedtime! Saving everyone and shutting down...');
+  broadcast({ t: 'bye' });
+  setTimeout(() => shutdown('bedtime'), BEDTIME_SAVE_WAIT_MS);
 }
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) {
   process.on(sig, () => shutdown(sig));

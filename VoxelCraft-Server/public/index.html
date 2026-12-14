@@ -651,6 +651,16 @@
   #join-status { font-size: 12.5px; min-height: 1.4em; text-align: center; }
   #join-status.error { color: #b91c1c; font-weight: bold; }
 
+  /* Bedtime: pixel dissolve, then "bye bye" */
+  #bye-screen { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 20000; pointer-events: all; }
+  #bye-text {
+    position: fixed; inset: 0; z-index: 20001; background: #000; color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font: bold clamp(40px, 10vw, 110px) 'Courier New', monospace; letter-spacing: 0.08em;
+    opacity: 0; transition: opacity 0.8s;
+  }
+  #bye-text.show { opacity: 1; }
+
   /* Name tags over other players */
   #nametags { position: fixed; inset: 0; pointer-events: none; z-index: 11; overflow: hidden; }
   .nametag {
@@ -1092,7 +1102,7 @@
   // The game is always played on a server: open it from the address the
   // server window shows (http://...), then join the shared world.
   // =========================================================================
-  const NET_PROTOCOL = 8; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 9; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -1642,6 +1652,23 @@
 
       shutdown() {
         this.closeReason = 'The server was shut down.';
+      },
+
+      // Bedtime: save everything right now, then dissolve the screen away.
+      bye() {
+        if (this.inWorld) {
+          this.checkOpenFurnace();
+          this.checkOpenChest();
+          this.saveProfile(true);
+        }
+        this.leaving = true; // the server is about to close; no error message
+        this.inWorld = false;
+        if (this.chatOpen) this.closeChat(false);
+        game.paused = true;
+        cancelBow();
+        cancelMining();
+        exitLockSafe();
+        playByeDissolve();
       },
 
       blocks(msg) {
@@ -7491,6 +7518,45 @@
     renderInventoryModal();
     renderHotbar();
   });
+
+  // Bedtime screen: the picture breaks up into black squares in random order,
+  // then "bye bye" fades in, white on black. It stays until the page closes.
+  function playByeDissolve() {
+    if (document.getElementById('bye-screen')) return;
+    const cv = document.createElement('canvas');
+    cv.id = 'bye-screen';
+    cv.width = window.innerWidth;
+    cv.height = window.innerHeight;
+    document.body.appendChild(cv);
+    const ctx = cv.getContext('2d');
+    const CELL = 12, DURATION = 1600;
+    const cols = Math.ceil(cv.width / CELL), rows = Math.ceil(cv.height / CELL);
+    const order = Array.from({ length: cols * rows }, (_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    const start = performance.now();
+    let done = 0;
+    ctx.fillStyle = '#000';
+    const step = (now) => {
+      const upTo = Math.min(order.length, Math.floor(order.length * (now - start) / DURATION));
+      for (; done < upTo; done++) {
+        const c = order[done];
+        ctx.fillRect((c % cols) * CELL, Math.floor(c / cols) * CELL, CELL, CELL);
+      }
+      if (done < order.length) {
+        requestAnimationFrame(step);
+        return;
+      }
+      const end = document.createElement('div');
+      end.id = 'bye-text';
+      end.textContent = 'bye bye';
+      document.body.appendChild(end);
+      requestAnimationFrame(() => end.classList.add('show'));
+    };
+    requestAnimationFrame(step);
+  }
 
   // =========================================================================
   // 13. INITIAL BOOT & MAIN RENDER LOOP
