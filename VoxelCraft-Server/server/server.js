@@ -207,7 +207,8 @@ function onlineNames() {
 
 // ---------------------------------------------------------------------------
 // House rules: one shared hour of play a day, only with two or more players
-// on, and not before 3 pm on weekdays. "Butt" is exempt from all of it.
+// on, and not before 3 pm on weekdays. "Butt" is exempt from all of it, and
+// with Butt on the game runs whatever the player count.
 // The day and the hours come from this PC's clock.
 // ---------------------------------------------------------------------------
 const PLAY_LIMIT_MS = 60 * 60 * 1000;
@@ -255,13 +256,16 @@ const timeLeftMs = () => Math.max(0, PLAY_LIMIT_MS - playtime.usedMs);
 function activePlayers() {
   return Array.from(clients.values()).filter(c => !c.ending);
 }
-const gameRunning = () => activePlayers().length >= PLAYERS_TO_START;
 // Butt's comings and goings are only noted when someone else is on.
 const othersThanButtOn = () => activePlayers().some(c => !isButt(c.name));
+const buttOn = () => activePlayers().some(c => isButt(c.name));
+const gameRunning = () => buttOn() || activePlayers().length >= PLAYERS_TO_START;
+// The shared hour is only used up while someone other than Butt is playing.
+const clockCounting = () => gameRunning() && othersThanButtOn();
 
 function clockMsg() {
   return { t: 'clock', left: Math.ceil(timeLeftMs() / 1000), running: gameRunning(),
-    count: activePlayers().length, need: PLAYERS_TO_START };
+    counting: clockCounting(), count: activePlayers().length, need: PLAYERS_TO_START };
 }
 
 // Save the player and show them a final screen; their game sends its last
@@ -285,10 +289,10 @@ setInterval(() => {
   if (running !== wasRunning) {
     wasRunning = running;
     log(running
-      ? `Game running (${activePlayers().length} players on): play timer counting, ${Math.ceil(timeLeftMs() / 60000)} min left today.`
+      ? `Game running (${activePlayers().length} players on${buttOn() ? ', Butt among them' : ''}), ${Math.ceil(timeLeftMs() / 60000)} min left today.`
       : 'Game paused: waiting for a second player. Play timer stopped.');
   }
-  if (running) {
+  if (clockCounting()) {
     playtime.usedMs = Math.min(PLAY_LIMIT_MS, playtime.usedMs + dt);
     playtimeDirty = true;
     if (playtime.usedMs >= PLAY_LIMIT_MS) {

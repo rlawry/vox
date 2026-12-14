@@ -1635,7 +1635,8 @@
     applyClock(msg) {
       this.clockLeft = msg.left;
       this.clockAt = performance.now();
-      this.clockRunning = !!msg.running;
+      // Older servers sent only `running`; the timer then ticked whenever the game ran.
+      this.clockRunning = !!(msg.counting !== undefined ? msg.counting : msg.running);
       document.getElementById('wait-count').textContent =
         `The game starts when ${msg.need} players are on (${msg.count}/${msg.need} here now).`;
       if (this.inWorld) this.setWaiting(!msg.running);
@@ -1673,7 +1674,7 @@
         game.paused = false;
         document.getElementById('pause-modal').classList.add('hidden');
         sfx.quest();
-        showToast('Two players are on: the game is running! Click to play.');
+        showToast('The game is running! Click to play.');
       }
     },
 
