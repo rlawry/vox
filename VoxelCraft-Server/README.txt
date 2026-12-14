@@ -47,3 +47,5 @@ TROUBLESHOOTING
 
 The runtime\ folder holds a copy of Node.js (node.exe), so nothing needs to be
 installed. Copy the whole VoxelCraft-Server folder to move it to another PC.
+secrets.json (next to "Start Server.bat") holds private house settings. It is
+never uploaded to GitHub, so copy it by hand when moving the server.
