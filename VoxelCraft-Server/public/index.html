@@ -639,7 +639,7 @@
     align-items: center;
   }
   #join-panel .join-row { display: flex; gap: 8px; width: 100%; max-width: 380px; }
-  #join-name {
+  #join-name, #join-pass {
     flex: 1 1 auto;
     font: inherit;
     font-size: 16px;
@@ -960,6 +960,9 @@
         <input id="join-name" type="text" maxlength="16" placeholder="Your name" autocomplete="off" spellcheck="false">
         <button class="mc-btn mc-btn-green" id="btn-join">▶ Join</button>
       </div>
+      <div class="join-row hidden" id="join-pass-row">
+        <input id="join-pass" type="password" maxlength="64" placeholder="Password" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
       <div id="join-status"></div>
     </div>
 
@@ -1134,7 +1137,7 @@
   // The game is always played on a server: open it from the address the
   // server window shows (http://...), then join the shared world.
   // =========================================================================
-  const NET_PROTOCOL = 10; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 11; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -1207,6 +1210,12 @@
         if (e.key === 'Enter') this.join();
       });
       input.addEventListener('keyup', (e) => e.stopPropagation());
+      const pass = document.getElementById('join-pass');
+      pass.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') this.join();
+      });
+      pass.addEventListener('keyup', (e) => e.stopPropagation());
       setTimeout(() => input.focus(), 50);
       window.addEventListener('beforeunload', () => {
         if (this.inWorld) this.saveProfile(true);
@@ -1483,7 +1492,10 @@
 
       const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
       this.ws = ws;
-      ws.onopen = () => this.send({ t: 'hello', protocol: NET_PROTOCOL, name });
+      // A password goes along only once the server has asked for one.
+      const passRow = document.getElementById('join-pass-row');
+      const password = passRow.classList.contains('hidden') ? undefined : document.getElementById('join-pass').value;
+      ws.onopen = () => this.send({ t: 'hello', protocol: NET_PROTOCOL, name, password });
       ws.onmessage = (ev) => {
         if (this.ws !== ws) return;
         let msg;
@@ -1710,6 +1722,8 @@
 
     handlers: {
       welcome(msg) {
+        document.getElementById('join-pass').value = ''; // don't leave it lying in the box
+        document.getElementById('join-pass-row').classList.add('hidden');
         this.inWorld = true;
         this.players = msg.players || [];
         this.setStatus('');
@@ -1750,6 +1764,12 @@
 
       reject(msg) {
         this.closeReason = msg.reason;
+        if (msg.needPassword) {
+          const pass = document.getElementById('join-pass');
+          document.getElementById('join-pass-row').classList.remove('hidden');
+          pass.value = '';
+          setTimeout(() => pass.focus(), 50);
+        }
         if (msg.screen) {
           this.leaving = true;
           showEndScreen(msg.reason);

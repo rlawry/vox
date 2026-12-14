@@ -12,7 +12,7 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 10;
+const PROTOCOL = 11;
 
 const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');
 const V = require('../public/shared/voxel-shared.js');
@@ -219,6 +219,8 @@ const CLOSED_TEXT = 'Your work is saved. On weekdays the server opens at 3 pm.';
 const CLOSED_JOIN_TEXT = 'On weekdays (Monday to Friday) the server opens at 3 pm. Come back then!';
 
 const isButt = (name) => nameKey(name) === 'butt';
+// Only the real Butt knows the password, so the name can't be borrowed to dodge the rules.
+const BUTT_PASSWORD = SECRETS.buttPassword || '';
 
 function localDay(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -381,6 +383,13 @@ const handlers = {
     }
     const name = msg.name.trim();
     const key = nameKey(name);
+    // Some names need a password: the page then shows a password box.
+    if (isButt(name) && (!BUTT_PASSWORD || msg.password !== BUTT_PASSWORD)) {
+      send(ws, { t: 'reject', needPassword: true,
+        reason: msg.password ? 'Wrong password.' : 'This name needs a password.' });
+      ws.close();
+      return;
+    }
     if (!isButt(name)) {
       rollPlayDay();
       if (closedHours()) {
@@ -740,6 +749,9 @@ const BEDTIME_SAVE_WAIT_MS = 1500;
 function bedtime() {
   if (shuttingDown) return;
   log('Bedtime! Saving everyone and shutting down...');
+  rollPlayDay();
+  playtime.usedMs = PLAY_LIMIT_MS; // no more play today
+  playtimeDirty = true;
   broadcast({ t: 'bye' });
   setTimeout(() => shutdown('bedtime'), BEDTIME_SAVE_WAIT_MS);
 }
