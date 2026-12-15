@@ -2645,18 +2645,19 @@
       const burn = 3 + Math.floor(rand() * 3);
       rect(45, x, 16 - burn, 1, burn, rand() < 0.2 ? '#f97316' : '#1c1410');
     }
-    // 46: Flame: tongues of fire, white-hot inside; the rest is see-through
-    {
-      const [tx, ty] = tileXY(46);
+    // 46, 48, 49: Flame, three frames that the incubator flickers through:
+    // tongues of fire, white-hot inside; the rest is see-through
+    for (const [tile, phase] of [[46, 0], [48, 2.1], [49, 4.2]]) {
+      const [tx, ty] = tileXY(tile);
       ctx.clearRect(tx, ty, 16, 16);
       for (let x = 0; x < 16; x++) {
-        const tongue = 7 + Math.abs(Math.sin(x * 1.7)) * 5 + rand() * 3 - Math.abs(x - 7.5) * 0.6;
+        const tongue = 7 + Math.abs(Math.sin(x * 1.7 + phase)) * 5 + rand() * 3 - Math.abs(x - 7.5) * 0.6;
         for (let y = 0; y < 16; y++) {
           const up = 16 - y; // height above the bottom
           if (up > tongue) continue;
           const f = up / tongue;
-          const core = Math.abs(x - 7.5) < 3 && f < 0.55;
-          rect(46, x, y, 1, 1, core ? (f < 0.3 ? '#fffbe6' : '#fde68a') : f < 0.5 ? '#fbbf24' : f < 0.8 ? '#f97316' : '#dc2626');
+          const core = Math.abs(x - 7.5 - Math.sin(phase) * 1.2) < 3 && f < 0.55;
+          rect(tile, x, y, 1, 1, core ? (f < 0.3 ? '#fffbe6' : '#fde68a') : f < 0.5 ? '#fbbf24' : f < 0.8 ? '#f97316' : '#dc2626');
         }
       }
     }
@@ -3465,6 +3466,7 @@
       // Cache the chunk's own light column so entities and the viewmodel can be
       // shaded by the same values the terrain uses.
       const stored = new Uint16Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE);
+      const fires = []; // incubators: [x, y, z, id, sky], their flames drawn live
 
       const uStep = 1 / ATLAS_COLS;
       const vStep = 1 / ATLAS_ROWS;
@@ -3628,18 +3630,10 @@
               emitBox(wx + 0.16, y + 0.14, wz + 0.04, wx + 0.34, y + 0.31, wz + 0.96, 45, bl, skyN);
               emitBox(wx + 0.66, y + 0.14, wz + 0.04, wx + 0.84, y + 0.31, wz + 0.96, 45, bl, skyN);
               emitBox(wx + 0.36, y, wz + 0.36, wx + 0.64, y + 0.08, wz + 0.64, 47, 1.0, skyN);
-              const f = 0.012;
-              if (bId === INCUBATOR_ID) {
-                emitBox(wx + 0.18, y + 0.08, mz - f, wx + 0.82, y + 0.95, mz + f, 46, 1.0, skyN);
-                emitBox(mx - f, y + 0.08, wz + 0.18, mx + f, y + 0.95, wz + 0.82, 46, 1.0, skyN);
-              } else {
-                // The egg sits in the fire, ringed by four low walls of flame.
-                egg(mx, y + 0.09, mz, 0.85);
-                emitBox(wx + 0.22, y + 0.1, wz + 0.22 - f, wx + 0.78, y + 0.7, wz + 0.22 + f, 46, 1.0, skyN);
-                emitBox(wx + 0.22, y + 0.1, wz + 0.78 - f, wx + 0.78, y + 0.7, wz + 0.78 + f, 46, 1.0, skyN);
-                emitBox(wx + 0.22 - f, y + 0.1, wz + 0.22, wx + 0.22 + f, y + 0.7, wz + 0.78, 46, 1.0, skyN);
-                emitBox(wx + 0.78 - f, y + 0.1, wz + 0.22, wx + 0.78 + f, y + 0.7, wz + 0.78, 46, 1.0, skyN);
-              }
+              // The egg sits in the fire. The flames move, so they are drawn
+              // every frame (see appendFireFlames), not baked in here.
+              if (bId === INCUBATOR_EGG_ID) egg(mx, y + 0.09, mz, 0.85);
+              fires.push([wx, y, wz, bId, skyN]);
               continue;
             }
             if (bId === CHEST_ID) {
@@ -3768,7 +3762,8 @@
         opaqueBuf: createBuf(meshOpaque),
         opaqueCount: meshOpaque.n / VERTEX_FLOATS,
         waterBuf: createBuf(meshWater),
-        waterCount: meshWater.n / VERTEX_FLOATS
+        waterCount: meshWater.n / VERTEX_FLOATS,
+        fires
       });
     }
   }
@@ -5916,6 +5911,72 @@
     appendOrientedBox(arr, o, A, B, C, [0, -0.13, 0.01], [0.085, 0.085, 0.085], SKIN, sky, blk);
   }
 
+  // A textured box from (x0, y0, z0) to (x1, y1, z1), tile laid on each face
+  // the same way the chunk mesher does it (bottom of the tile at the bottom).
+  // xf (optional) maps a corner [x, y, z] somewhere else (to sway a flame).
+  function appendTexturedBox(arr, x0, y0, z0, x1, y1, z1, tile, blockLight, skyLight, xf) {
+    const tc = tile % ATLAS_COLS, tr = Math.floor(tile / ATLAS_COLS);
+    const uStep = 1 / ATLAS_COLS, vStep = 1 / ATLAS_ROWS, eps = 0.002;
+    const u0 = tc * uStep + eps, u1 = (tc + 1) * uStep - eps;
+    const v0 = tr * vStep + eps, v1 = (tr + 1) * vStep - eps;
+    for (let f = 0; f < 6; f++) {
+      const dir = FACE_DIRS[f];
+      for (const qi of QUAD_ORDER) {
+        const v = dir.verts[qi];
+        let p = [v[0] ? x1 : x0, v[1] ? y1 : y0, v[2] ? z1 : z0];
+        if (xf) p = xf(p);
+        arr.push(p[0], p[1], p[2], (qi === 0 || qi === 3) ? u0 : u1, (qi === 0 || qi === 1) ? v1 : v0,
+                 1, 1, 1, 1, blockLight, skyLight);
+      }
+    }
+  }
+
+  // Incubator flames: each one flicks between three pictures, grows and
+  // shrinks, and its tip sways, all a little out of step with the others;
+  // now and then a spark drifts up out of it.
+  const FLAME_TILES = [46, 48, 49];
+  let lastFlameAt = 0;
+  function appendFireFlames(arr, inRange) {
+    const now = performance.now() / 1000;
+    const dt = Math.min(0.1, now - lastFlameAt);
+    lastFlameAt = now;
+    for (const mesh of world.chunkMeshes.values()) {
+      if (!mesh.fires || !mesh.fires.length || !inRange(mesh)) continue;
+      for (const [wx, y, wz, id, skyN] of mesh.fires) {
+        const dist = Math.hypot(wx + 0.5 - player.x, wz + 0.5 - player.z);
+        if (dist > 96) continue;
+        const seed = (wx * 7.13 + wz * 3.71) % 6.283;
+        const withEgg = id === INCUBATOR_EGG_ID;
+        const mx = wx + 0.5, mz = wz + 0.5, f = 0.012;
+        // [x0, z0, x1, z1, base height, height]: a cross of two flames, or
+        // with the egg in, four low walls of flame around it.
+        const planes = withEgg
+          ? [[0.22, 0.22 - f, 0.78, 0.22 + f], [0.22, 0.78 - f, 0.78, 0.78 + f],
+             [0.22 - f, 0.22, 0.22 + f, 0.78], [0.78 - f, 0.22, 0.78 + f, 0.78]]
+          : [[0.18, 0.5 - f, 0.82, 0.5 + f], [0.5 - f, 0.18, 0.5 + f, 0.82]];
+        const base = y + (withEgg ? 0.1 : 0.08), tall = withEgg ? 0.6 : 0.87;
+        planes.forEach((pl, k) => {
+          const ph = seed + k * 1.9;
+          const frame = FLAME_TILES[Math.floor(now * 9 + ph * 3) % 3];
+          const h = tall * (0.82 + 0.12 * Math.sin(now * 13 + ph) + 0.06 * Math.sin(now * 31 + ph * 2));
+          const swayX = Math.sin(now * 3.1 + ph) * 0.06, swayZ = Math.cos(now * 2.7 + ph) * 0.06;
+          const xf = (p) => {
+            const t = (p[1] - base) / h; // 0 at the bottom, 1 at the tip
+            return [p[0] + swayX * t, p[1], p[2] + swayZ * t];
+          };
+          appendTexturedBox(arr, wx + pl[0], base, wz + pl[1], wx + pl[2], base + h, wz + pl[3], frame, 1.0, skyN, xf);
+        });
+        if (dist < 32 && Math.random() < dt * 2.5 && particles.length < 400) {
+          particles.push({
+            x: mx + (Math.random() - 0.5) * 0.3, y: y + 0.7, z: mz + (Math.random() - 0.5) * 0.3,
+            vx: (Math.random() - 0.5) * 0.4, vy: 1.2 + Math.random() * 0.8, vz: (Math.random() - 0.5) * 0.4,
+            r: 1, g: 0.55 + Math.random() * 0.35, b: 0.1, life: 0.6 + Math.random() * 0.5, grav: -0.6, size: 0.06, glow: true
+          });
+        }
+      }
+    }
+  }
+
   function appendTexturedCube(arr, cx, cy, cz, size, texTile, yaw = 0, blockLight = 0.0, skyLight = 1.0) {
     const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
     const uStep = 1 / ATLAS_COLS, vStep = 1 / ATLAS_ROWS, eps = 0.002;
@@ -6038,6 +6099,8 @@
       appendTexturedCube(dynTextured, d.x, d.y + bob, d.z, 0.28, tex, d.age * 2.2, emitNorm, dl.sky);
     }
 
+    appendFireFlames(dynTextured, inDrawRange);
+
     // 3. Dynamic Colored Entities (Mobs, Particles, Target Wireframe, Hand/Tool Viewmodel)
     const dynColored = [];
 
@@ -6136,8 +6199,12 @@
 
     // Particles
     for (const p of particles) {
-      setDynLight(p.x, p.y, p.z);
-      appendColoredBox(dynColored, p.x, p.y, p.z, 0.12, 0.12, 0.12, p.r, p.g, p.b, 1, 0);
+      const sz = p.size || 0.12;
+      if (p.glow) appendColoredBox(dynColored, p.x, p.y, p.z, sz, sz, sz, p.r, p.g, p.b, 1, 0, 1.0, 1.0);
+      else {
+        setDynLight(p.x, p.y, p.z);
+        appendColoredBox(dynColored, p.x, p.y, p.z, sz, sz, sz, p.r, p.g, p.b, 1, 0);
+      }
     }
 
     // Arrows: a shaft pointing along the flight path, grey head, white feathers
