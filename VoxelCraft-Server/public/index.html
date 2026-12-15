@@ -6089,6 +6089,7 @@
 
     // 2. Dynamic Textured Entities (Drops, Held Block Viewmodel)
     const dynTextured = [];
+    const dynSprites = []; // dropped items drawn as pictures (item sprite sheet)
     for (const d of drops) {
       // Blink during the last 10 seconds before it vanishes.
       if (d.age > DROP_LIFETIME - 10 && Math.floor(d.age * 6) % 2 === 0) continue;
@@ -6096,7 +6097,8 @@
       const tex = ITEMS[d.itemId]?.tex ?? 3;
       const dl = world.getEntityLight(d.x, d.y, d.z);
       const emitNorm = Math.max(dl.block, (ITEMS[d.itemId]?.lightLevel || 0) / BLOCK_LIGHT_MAX);
-      appendTexturedCube(dynTextured, d.x, d.y + bob, d.z, 0.28, tex, d.age * 2.2, emitNorm, dl.sky);
+      if (usesItemSprite(d.itemId)) appendItemSprite(dynSprites, d.itemId, d.x, d.y + bob + 0.08, d.z, 0.46, d.age * 2.2, emitNorm, dl.sky);
+      else appendTexturedCube(dynTextured, d.x, d.y + bob, d.z, 0.28, tex, d.age * 2.2, emitNorm, dl.sky);
     }
 
     appendFireFlames(dynTextured, inDrawRange);
@@ -6251,6 +6253,15 @@
       bindVertexLayout(dynTexBuf);
       gl.drawArrays(gl.TRIANGLES, 0, dynTextured.length / VERTEX_FLOATS);
     }
+    if (dynSprites.length > 0) {
+      gl.uniform1f(uUseTexLoc, 1.0);
+      gl.bindTexture(gl.TEXTURE_2D, getItemSpriteTexture());
+      gl.bindBuffer(gl.ARRAY_BUFFER, dynTexBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(dynSprites), gl.DYNAMIC_DRAW);
+      bindVertexLayout(dynTexBuf);
+      gl.drawArrays(gl.TRIANGLES, 0, dynSprites.length / VERTEX_FLOATS);
+      gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
+    }
 
     if (dynColored.length > 0) {
       gl.uniform1f(uUseTexLoc, 0.0);
@@ -6365,7 +6376,95 @@
     }
     const url = c.toDataURL();
     toolIconCache.set(id, url);
+    toolCanvasCache.set(id, c);
     return url;
+  }
+  const toolCanvasCache = new Map();
+
+  // ---- Dropped-item pictures ---------------------------------------------------
+  // Items that aren't plain blocks (tools, food, ingots, torches, the egg...)
+  // drop as a flat picture of their inventory icon, spinning on the spot,
+  // instead of a cube. The pictures live on their own texture sheet, one
+  // 32px cell per item id (16 x 16 cells).
+  const ITEM_CELL = 32, ITEM_SHEET_COLS = 16;
+  const usesItemSprite = (id) => !!ITEMS[id] && (!ITEMS[id].isBlock || !!ITEMS[id].swatchClass);
+  function buildItemSpriteSheet() {
+    const c = document.createElement('canvas');
+    c.width = c.height = ITEM_CELL * ITEM_SHEET_COLS;
+    const g = c.getContext('2d');
+    for (const [key, def] of Object.entries(ITEMS)) {
+      const id = Number(key);
+      if (!usesItemSprite(id)) continue;
+      g.save();
+      g.translate((id % ITEM_SHEET_COLS) * ITEM_CELL, Math.floor(id / ITEM_SHEET_COLS) * ITEM_CELL);
+      g.beginPath(); g.rect(0, 0, ITEM_CELL, ITEM_CELL); g.clip();
+      const box = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+      if (TOOL_ART[id]) {
+        toolIconURL(id);
+        g.drawImage(toolCanvasCache.get(id), 0, 0, ITEM_CELL, ITEM_CELL);
+      } else if (id === TORCH_ID || IS_TORCH[id]) {
+        box(14, 11, 4, 19, '#5b3d1f'); box(15, 11, 1, 19, '#8a6136');
+        const glow = g.createRadialGradient(16, 8, 1, 16, 8, 8);
+        glow.addColorStop(0, '#fffbe6'); glow.addColorStop(0.45, '#fcd34d'); glow.addColorStop(1, 'rgba(251,191,36,0)');
+        g.fillStyle = glow; g.fillRect(6, 0, 20, 17);
+      } else if (id === LADDER_ID) {
+        box(6, 1, 4, 30, '#5b3d1f'); box(22, 1, 4, 30, '#5b3d1f');
+        for (const y of [5, 13, 21, 28]) box(10, y, 12, 3, '#b8945f');
+      } else if (id === ROPE_ID) {
+        for (let y = 1; y < 25; y += 3) { box(13, y, 6, 3, '#b08d57'); box(13 + (y % 2 ? 0 : 3), y, 3, 2, '#7d5f35'); }
+        g.fillStyle = '#8a6a3e'; g.beginPath(); g.arc(16, 27, 4.5, 0, Math.PI * 2); g.fill();
+      } else if (id === EGG_ID) {
+        g.beginPath(); g.ellipse(16, 17, 10, 13, 0, 0, Math.PI * 2); g.clip();
+        ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'].forEach((col, i) => box(0, 4 + i * 4.5, 32, 5, col));
+        g.fillStyle = 'rgba(255,255,255,0.7)'; g.beginPath(); g.ellipse(12, 11, 3, 4, -0.4, 0, Math.PI * 2); g.fill();
+      } else if (id === INCUBATOR_ID || id === INCUBATOR_EGG_ID) {
+        const fl = g.createRadialGradient(16, 20, 1, 16, 16, 12);
+        fl.addColorStop(0, '#fff7d6'); fl.addColorStop(0.4, '#fbbf24'); fl.addColorStop(0.75, '#f97316'); fl.addColorStop(1, 'rgba(220,38,38,0)');
+        g.fillStyle = fl; g.beginPath(); g.moveTo(16, 2); g.quadraticCurveTo(27, 16, 22, 25); g.lineTo(10, 25); g.quadraticCurveTo(5, 16, 16, 2); g.fill();
+        if (id === INCUBATOR_EGG_ID) {
+          g.save(); g.beginPath(); g.ellipse(16, 18, 6, 8, 0, 0, Math.PI * 2); g.clip();
+          ['#ef4444', '#facc15', '#22c55e', '#3b82f6', '#a855f7'].forEach((col, i) => box(0, 10 + i * 3.4, 32, 3.6, col));
+          g.restore();
+        }
+        box(2, 24, 28, 4, '#5b3d1f'); box(6, 27, 20, 4, '#7a5530');
+      } else {
+        // The emoji (or symbol) the inventory shows, in the item's colour.
+        g.font = '25px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillStyle = def.iconColor || '#ffffff';
+        g.fillText(def.icon || '✦', 16, 17);
+      }
+      g.restore();
+    }
+    return c;
+  }
+  let itemSpriteTexture = null;
+  function getItemSpriteTexture() {
+    if (itemSpriteTexture) return itemSpriteTexture;
+    itemSpriteTexture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, itemSpriteTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, buildItemSpriteSheet());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
+    return itemSpriteTexture;
+  }
+
+  // A flat picture of item `id`, standing upright at (cx, cy, cz) and turned
+  // by `yaw`. No face culling is on, so one quad shows from both sides.
+  function appendItemSprite(arr, id, cx, cy, cz, size, yaw, blockLight, skyLight) {
+    const span = 1 / ITEM_SHEET_COLS, e = 0.5 / (ITEM_CELL * ITEM_SHEET_COLS);
+    const u0 = (id % ITEM_SHEET_COLS) * span + e, u1 = u0 + span - 2 * e;
+    const v0 = Math.floor(id / ITEM_SHEET_COLS) * span + e, v1 = v0 + span - 2 * e;
+    const hx = Math.cos(yaw) * size / 2, hz = Math.sin(yaw) * size / 2, hh = size / 2;
+    const corners = [[-1, -1, u0, v1], [1, -1, u1, v1], [1, 1, u1, v0], [-1, 1, u0, v0]];
+    for (const qi of QUAD_ORDER) {
+      const [sx, sy, u, v] = corners[qi];
+      arr.push(cx + hx * sx, cy + hh * sy, cz + hz * sx, u, v, 1, 1, 1, 1, blockLight, skyLight);
+    }
   }
 
   function itemArtHTML(id) {
