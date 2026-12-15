@@ -12,7 +12,7 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 11;
+const PROTOCOL = 12;
 
 const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');
 const V = require('../public/shared/voxel-shared.js');
@@ -583,7 +583,7 @@ const handlers = {
     const c = clients.get(ws);
     const cause = typeof msg.cause === 'string' ? msg.cause : '';
     const other = cause.includes(':') ? cause.slice(cause.indexOf(':') + 1) : null;
-    const mobName = { zombie: 'a Zombie', skeleton: 'a Skeleton', cow: 'a Cow', pig: 'a Pig', sheep: 'a Sheep', wolf: 'a Wolf', fox: 'a Fox' };
+    const mobName = { zombie: 'a Zombie', skeleton: 'a Skeleton', cow: 'a Cow', pig: 'a Pig', sheep: 'a Sheep', wolf: 'a Wolf', fox: 'a Fox', StickPowMan: 'StickPowMan' };
     const text =
       cause.startsWith('player:') ? `${c.name} was slain by ${other}`
       : cause.startsWith('fall:') ? `${c.name} was knocked off a ledge by ${other}`

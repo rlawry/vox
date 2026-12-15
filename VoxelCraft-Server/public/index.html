@@ -387,6 +387,34 @@
       radial-gradient(circle, #8a6a3e 0 4px, transparent 5px) center 20px / 12px 12px no-repeat,
       repeating-linear-gradient(135deg, #b08d57 0 3px, #7d5f35 3px 5px) center 0 / 5px 22px no-repeat;
   }
+  /* Rainbow Egg: a speckled egg in rainbow bands */
+  .block-swatch.egg-swatch {
+    border: none;
+    box-shadow: none;
+    background:
+      radial-gradient(ellipse 30% 22% at 38% 30%, rgba(255,255,255,0.85), transparent 70%),
+      linear-gradient(#ef4444 0 17%, #f97316 17% 33%, #facc15 33% 50%, #22c55e 50% 67%, #3b82f6 67% 83%, #a855f7 83%) center 2px / 18px 23px no-repeat;
+    -webkit-mask: radial-gradient(ellipse 9px 11.5px at 50% 13.5px, #000 98%, transparent 100%);
+    mask: radial-gradient(ellipse 9px 11.5px at 50% 13.5px, #000 98%, transparent 100%);
+  }
+  /* Incubator: a little campfire of crossed logs */
+  .block-swatch.incubator-swatch {
+    border: none;
+    box-shadow: none;
+    background:
+      radial-gradient(ellipse 5px 9px at 50% 60%, #fff7d6 0 30%, #fbbf24 45%, #f97316 70%, transparent 100%) center 0 / 26px 20px no-repeat,
+      linear-gradient(#5b3d1f, #5b3d1f) center 19px / 22px 4px no-repeat,
+      linear-gradient(#7a5530, #7a5530) center 22px / 16px 4px no-repeat;
+  }
+  .block-swatch.incubator-egg-swatch {
+    border: none;
+    box-shadow: none;
+    background:
+      radial-gradient(ellipse 5px 7px at 50% 55%, #f472b6 0 30%, #60a5fa 55%, #facc15 80%, transparent 100%) center 0 / 26px 20px no-repeat,
+      radial-gradient(ellipse 11px 9px at 50% 60%, transparent 55%, #f97316 65%, transparent 100%) center 0 / 26px 20px no-repeat,
+      linear-gradient(#5b3d1f, #5b3d1f) center 19px / 22px 4px no-repeat,
+      linear-gradient(#7a5530, #7a5530) center 22px / 16px 4px no-repeat;
+  }
   #hud-menu-hint {
     margin-top: 2px;
     font-size: 11.5px;
@@ -1137,7 +1165,7 @@
   // The game is always played on a server: open it from the address the
   // server window shows (http://...), then join the shared world.
   // =========================================================================
-  const NET_PROTOCOL = 11; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 12; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -1927,7 +1955,8 @@
         damagePlayer(msg.amount, msg.by ? `player:${msg.by}` : msg.cause);
         player.knockX = msg.kx * 7;
         player.knockZ = msg.kz * 7;
-        if (player.onGround) player.vy = 5.2;
+        if (msg.up) player.vy = Math.max(player.vy, Number(msg.up) || 0); // thrown up, even mid-air
+        else if (player.onGround) player.vy = 5.2;
       },
 
       arrow(msg) {
@@ -2136,7 +2165,19 @@
     // Right-click still water to scoop it up; right-click again to pour it out.
     53: { name: 'Bucket',         isBlock: false, icon: '🪣', iconColor: '#d4d4d8' },
     54: { name: 'Water Bucket',   isBlock: false, icon: '💧', iconColor: '#2d6cdf' },
-    55: { name: 'String',         isBlock: false, icon: '🧵', iconColor: '#e7e5e4' }
+    55: { name: 'String',         isBlock: false, icon: '🧵', iconColor: '#e7e5e4' },
+    // StickPowMan drops one for each player on the server. It never stops
+    // smouldering: with coal and sticks it makes an Incubator.
+    56: { name: 'Everburning Biscuit', isBlock: false, icon: '🍪', iconColor: '#f59e0b', tex: 47 },
+    // Found inside the sky fortress. It can be set down like a block, or
+    // put in an Incubator (right-click the incubator while holding it).
+    57: { name: 'Rainbow Egg',    isBlock: true,  tex: 44, drop: 57, swatch: '#f472b6', lightLevel: 10, hardness: 1.0,
+          swatchClass: 'egg-swatch' },
+    58: { name: 'Incubator',      isBlock: true,  tex: 45, drop: 58, swatch: '#f97316', lightLevel: 20, hardness: 2.0, toolClass: 'axe',
+          swatchClass: 'incubator-swatch' },
+    // An incubator with the egg in it (right-click to take the egg back out).
+    59: { name: 'Incubator with Egg', isBlock: true, tex: 45, drop: 58, swatch: '#f97316', lightLevel: 20, hardness: 2.0, toolClass: 'axe',
+          swatchClass: 'incubator-egg-swatch' }
   };
   // Water running out of a source (see VoxelShared.WaterFlow). These are world
   // blocks only: they can't be mined, picked up or carried.
@@ -2150,6 +2191,7 @@
   const IS_WATER = VoxelShared.IS_WATER;
   const BUCKET_ID = 53, WATER_BUCKET_ID = 54;
   const BED_ID = 70;
+  const { BISCUIT_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID } = VoxelShared;
   const CHEST_ID = VoxelShared.CHEST_ID, CHEST_SLOTS = VoxelShared.CHEST_SLOTS;
   const BIRCH_LOG_ID = VoxelShared.BIRCH_LOG_ID, BIRCH_LEAVES_ID = VoxelShared.BIRCH_LEAVES_ID;
 
@@ -2192,7 +2234,8 @@
 
     { name: 'String (x4)',        ingredients: [{ id: 21, count: 1 }], output: { id: 55, count: 4 } },
     { name: 'Ladder (x4)',        ingredients: [{ id: 30, count: 4 }, { id: 55, count: 2 }], output: { id: 74, count: 4 } },
-    { name: 'Climbing Rope (x4)', ingredients: [{ id: 55, count: 8 }], output: { id: 75, count: 4 } }
+    { name: 'Climbing Rope (x4)', ingredients: [{ id: 55, count: 8 }], output: { id: 75, count: 4 } },
+    { name: 'Incubator',          ingredients: [{ id: 56, count: 1 }, { id: 31, count: 2 }, { id: 30, count: 2 }], output: { id: 58, count: 1 } }
   ];
 
   // ---- Furnace smelting & fuel tables -------------------------------------
@@ -2586,6 +2629,42 @@
         else if ((x + y * 2) % 6 === 3) rect(43, x, y, 1, 1, '#cfae76');
       }
     }
+    // 44: Rainbow Egg shell: wavy rainbow bands with pale speckles
+    {
+      const bands = ['#ef4444', '#f97316', '#facc15', '#4ade80', '#38bdf8', '#818cf8', '#e879f9', '#f472b6'];
+      for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 16; x++) {
+          const b = Math.floor((y + Math.sin(x * 0.8) * 1.3 + 16) / 2) % bands.length;
+          rect(44, x, y, 1, 1, rand() < 0.12 ? '#fffbeb' : bands[b]);
+        }
+      }
+    }
+    // 45: Incubator log: dark bark, charred black on its lower edge
+    fillNoise(45, '#5b3d1f', 12, '#3f2a14', 0.3);
+    for (let x = 0; x < 16; x++) {
+      const burn = 3 + Math.floor(rand() * 3);
+      rect(45, x, 16 - burn, 1, burn, rand() < 0.2 ? '#f97316' : '#1c1410');
+    }
+    // 46: Flame: tongues of fire, white-hot inside; the rest is see-through
+    {
+      const [tx, ty] = tileXY(46);
+      ctx.clearRect(tx, ty, 16, 16);
+      for (let x = 0; x < 16; x++) {
+        const tongue = 7 + Math.abs(Math.sin(x * 1.7)) * 5 + rand() * 3 - Math.abs(x - 7.5) * 0.6;
+        for (let y = 0; y < 16; y++) {
+          const up = 16 - y; // height above the bottom
+          if (up > tongue) continue;
+          const f = up / tongue;
+          const core = Math.abs(x - 7.5) < 3 && f < 0.55;
+          rect(46, x, y, 1, 1, core ? (f < 0.3 ? '#fffbe6' : '#fde68a') : f < 0.5 ? '#fbbf24' : f < 0.8 ? '#f97316' : '#dc2626');
+        }
+      }
+    }
+    // 47: Everburning Biscuit: golden dough with docking holes and ember cracks
+    fillNoise(47, '#d99a4e', 14, '#e9b76f', 0.25);
+    for (const [x, y] of [[3, 3], [8, 2], [12, 4], [4, 8], [10, 8], [3, 12], [8, 13], [12, 11]]) rect(47, x, y, 1, 1, '#8a5a24');
+    for (const [x, y, w] of [[5, 5, 3], [9, 10, 4], [2, 10, 2], [11, 6, 2]]) rect(47, x, y, w, 1, '#ff7a1a');
+    frame(47, '#a86a2c');
 
     return c;
   }
@@ -2835,6 +2914,7 @@
   LIGHT_PASSABLE[LADDER_ID] = 1;
   LIGHT_PASSABLE[ROPE_ID] = 1;
   LIGHT_PASSABLE[CHEST_ID] = 1; // a chest is a little smaller than its cell
+  LIGHT_PASSABLE[EGG_ID] = LIGHT_PASSABLE[INCUBATOR_ID] = LIGHT_PASSABLE[INCUBATOR_EGG_ID] = 1;
 
   // Blocks that do not hide the faces of the blocks next to them.
   const SEE_THROUGH = new Uint8Array(256);
@@ -2843,6 +2923,7 @@
   SEE_THROUGH[LADDER_ID] = 1;
   SEE_THROUGH[ROPE_ID] = 1;
   SEE_THROUGH[CHEST_ID] = 1;
+  SEE_THROUGH[EGG_ID] = SEE_THROUGH[INCUBATOR_ID] = SEE_THROUGH[INCUBATOR_EGG_ID] = 1;
 
   // Flat emission table for the hot lighting loop; id 13 (Furnace) is stateful
   // and handled separately via world.getEmitAt().
@@ -2920,6 +3001,7 @@
       this.chunkEmitters = new Map(); // key -> number of light-emitting blocks
       this.dirtyChunks = new Set();
       this.modifications = new Map(); // "x,y,z" -> blockId (compact delta storage!)
+      this.modsByChunk = new Map();   // chunk key -> [[x, y, z, id], ...] keyed by "x,y,z", to rebuild a dropped chunk
       this.furnaces = new Map();      // "x,y,z" -> { input, fuel, output, burn, burnMax, cook }
       this.chests = new Map();        // "x,y,z" -> array of CHEST_SLOTS stacks (or null)
     }
@@ -2962,9 +3044,37 @@
       return `${cx},${cz}`;
     }
 
+    recordMod(wx, y, wz, blockId) {
+      const ck = this.chunkKey(Math.floor(wx / CHUNK_SIZE), Math.floor(wz / CHUNK_SIZE));
+      let m = this.modsByChunk.get(ck);
+      if (!m) this.modsByChunk.set(ck, (m = new Map()));
+      m.set(`${wx},${y},${wz}`, [wx, y, wz, blockId]);
+    }
+
+    // Far chunks nobody can see are dropped to save memory; they are made
+    // again (with every edit) if the player comes back.
+    evictFarChunks(pcx, pcz, keep) {
+      for (const key of this.chunks.keys()) {
+        if (this.chunkMeshes.has(key)) continue;
+        const [cx, cz] = key.split(',').map(Number);
+        if (Math.max(Math.abs(cx - pcx), Math.abs(cz - pcz)) <= keep) continue;
+        this.chunks.delete(key);
+        this.chunkEmitters.delete(key);
+      }
+    }
+
     generateChunk(cx, cz) {
       const data = this.gen.generateChunkData(cx, cz);
       const key = this.chunkKey(cx, cz);
+      const mods = this.modsByChunk.get(key);
+      if (mods) {
+        for (const [wx, y, wz, id] of mods.values()) {
+          if (y < MIN_Y || y >= MAX_Y) continue;
+          const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+          const lz = ((wz % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+          data[((y - MIN_Y) * CHUNK_SIZE + lz) * CHUNK_SIZE + lx] = id;
+        }
+      }
       this.chunks.set(key, data);
       let emitters = 0;
       for (let i = 0; i < data.length; i++) if (MAY_EMIT[data[i]]) emitters++;
@@ -2984,15 +3094,19 @@
       return false;
     }
 
+    // Edits are filed by chunk and written in as each chunk is generated, so
+    // joining doesn't have to build every chunk anyone ever touched.
     applySavedModifications(modObj) {
       this.modifications.clear();
+      this.modsByChunk.clear();
       if (!modObj) return;
       for (const [coordKey, blockId] of Object.entries(modObj)) {
         const parts = coordKey.split(',').map(Number);
         if (parts.length !== 3) continue;
         const [wx, y, wz] = parts;
         this.modifications.set(coordKey, blockId);
-        this.setBlockRaw(wx, y, wz, blockId);
+        this.recordMod(wx, y, wz, blockId);
+        if (this.chunks.has(this.chunkKey(Math.floor(wx / CHUNK_SIZE), Math.floor(wz / CHUNK_SIZE)))) this.setBlockRaw(wx, y, wz, blockId);
       }
     }
 
@@ -3036,6 +3150,7 @@
       if (wx <= WORLD_MIN_BOUND || wx >= WORLD_MAX_BOUND || wz <= WORLD_MIN_BOUND || wz >= WORLD_MAX_BOUND) return;
       const prevId = this.getBlock(wx, y, wz);
       this.modifications.set(`${wx},${y},${wz}`, blockId);
+      this.recordMod(wx, y, wz, blockId);
       this.setBlockRaw(wx, y, wz, blockId);
       if (!net.applyingRemote) net.queueBlock(wx, y, wz, blockId);
 
@@ -3063,6 +3178,10 @@
           this.furnaces.delete(`${wx},${y},${wz}`);
           if (game.openFurnace === `${wx},${y},${wz}`) closeFurnaceModal();
         }
+      }
+      // An incubator broken with the egg in it drops the egg too.
+      if (prevId === INCUBATOR_EGG_ID && blockId !== INCUBATOR_EGG_ID && blockId !== INCUBATOR_ID && !net.applyingRemote) {
+        spawnDrop(wx, y, wz, EGG_ID, 1);
       }
       // A broken chest spills its contents the same way.
       if (prevId === CHEST_ID && blockId !== CHEST_ID) {
@@ -3488,6 +3607,41 @@
               if (belowId !== ROPE_ID) emitBox(mx - 0.12, y, mz - 0.12, mx + 0.12, y + 0.16, mz + 0.12, 43, bl, skyN);
               continue;
             }
+            if (bId === EGG_ID || bId === INCUBATOR_ID || bId === INCUBATOR_EGG_ID) {
+              const bl = light[padIdx] / BLOCK_LIGHT_MAX, skyN = sky[padIdx] / MAX_LIGHT;
+              // The egg: rounded layers, widest a little below the middle.
+              const egg = (bx, by, bz, k) => {
+                const glow = Math.max(bl, STATIC_EMIT[EGG_ID] / BLOCK_LIGHT_MAX);
+                let yy = by;
+                for (const [w, h] of [[0.34, 0.07], [0.5, 0.1], [0.6, 0.2], [0.56, 0.13], [0.46, 0.11], [0.32, 0.08], [0.16, 0.04]]) {
+                  const hw = w * k / 2;
+                  emitBox(bx - hw, yy, bz - hw, bx + hw, yy + h * k, bz + hw, 44, glow, skyN);
+                  yy += h * k;
+                }
+              };
+              const mx = wx + 0.5, mz = wz + 0.5;
+              if (bId === EGG_ID) { egg(mx, y, mz, 1); continue; }
+              // A campfire: two logs, two more crossed on top, a biscuit
+              // smouldering in the middle and flames rising from it.
+              emitBox(wx + 0.04, y, wz + 0.16, wx + 0.96, y + 0.17, wz + 0.34, 45, bl, skyN);
+              emitBox(wx + 0.04, y, wz + 0.66, wx + 0.96, y + 0.17, wz + 0.84, 45, bl, skyN);
+              emitBox(wx + 0.16, y + 0.14, wz + 0.04, wx + 0.34, y + 0.31, wz + 0.96, 45, bl, skyN);
+              emitBox(wx + 0.66, y + 0.14, wz + 0.04, wx + 0.84, y + 0.31, wz + 0.96, 45, bl, skyN);
+              emitBox(wx + 0.36, y, wz + 0.36, wx + 0.64, y + 0.08, wz + 0.64, 47, 1.0, skyN);
+              const f = 0.012;
+              if (bId === INCUBATOR_ID) {
+                emitBox(wx + 0.18, y + 0.08, mz - f, wx + 0.82, y + 0.95, mz + f, 46, 1.0, skyN);
+                emitBox(mx - f, y + 0.08, wz + 0.18, mx + f, y + 0.95, wz + 0.82, 46, 1.0, skyN);
+              } else {
+                // The egg sits in the fire, ringed by four low walls of flame.
+                egg(mx, y + 0.09, mz, 0.85);
+                emitBox(wx + 0.22, y + 0.1, wz + 0.22 - f, wx + 0.78, y + 0.7, wz + 0.22 + f, 46, 1.0, skyN);
+                emitBox(wx + 0.22, y + 0.1, wz + 0.78 - f, wx + 0.78, y + 0.7, wz + 0.78 + f, 46, 1.0, skyN);
+                emitBox(wx + 0.22 - f, y + 0.1, wz + 0.22, wx + 0.22 + f, y + 0.7, wz + 0.78, 46, 1.0, skyN);
+                emitBox(wx + 0.78 - f, y + 0.1, wz + 0.22, wx + 0.78 + f, y + 0.7, wz + 0.78, 46, 1.0, skyN);
+              }
+              continue;
+            }
             if (bId === CHEST_ID) {
               // A box a little narrower and lower than a full block.
               const c = 1 / 16;
@@ -3675,8 +3829,8 @@
 
   // Chunk streaming: keep the chunks within VIEW_RADIUS_CHUNKS of the player
   // meshed (nearest first, within a per-frame time budget) and free meshes
-  // that fall behind UNLOAD_RADIUS_CHUNKS. Block data is kept once generated,
-  // since edits are written straight into it.
+  // that fall behind UNLOAD_RADIUS_CHUNKS. Block data well beyond that is
+  // dropped too, and rebuilt from the generator plus the edits if needed.
   let streamCenter = null;
   let streamQueue = [];
 
@@ -3701,6 +3855,7 @@
       const dx = mesh.cx - pcx, dz = mesh.cz - pcz;
       if (dx * dx + dz * dz > ur2) world.unloadChunkMesh(key);
     }
+    world.evictFarChunks(pcx, pcz, UNLOAD_RADIUS_CHUNKS + 6);
   }
 
   function streamChunks(budgetMs) {
@@ -4045,8 +4200,9 @@
     const targets = mobs.concat(Array.from(net.remotes.values()).filter(r => !r.d));
     for (const m of targets) {
       const tall = m.isPlayer || !!HOSTILE_TYPES[m.type];
-      const hw = (tall ? 0.42 : 0.62) + PAD; // animals: body plus the head sticking out front
-      const h = (tall ? 1.95 : 1.15) + PAD;
+      const boss = m.type === VoxelShared.STICKPOWMAN;
+      const hw = (boss ? 0.8 : tall ? 0.42 : 0.62) + PAD; // animals: body plus the head sticking out front
+      const h = (boss ? VoxelShared.STICKPOWMAN_HEIGHT : tall ? 1.95 : 1.15) + PAD;
       const d = rayBoxDistance(player.x, eyeY, player.z, dir,
         m.x - hw, m.y - 0.05, m.z - hw, m.x + hw, m.y + h, m.z + hw);
       if (d < bestDist) {
@@ -4483,7 +4639,8 @@
     const held = game.inventory[game.selectedSlot];
     const t = raycastBlock(PLAYER_REACH);
 
-    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || t.blockId === BED_ID || t.blockId === CHEST_ID);
+    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || t.blockId === BED_ID || t.blockId === CHEST_ID ||
+                         t.blockId === INCUBATOR_ID || t.blockId === INCUBATOR_EGG_ID);
     if (held && (held.id === BUCKET_ID || held.id === WATER_BUCKET_ID) && !usable) {
       useBucket(held, t);
       return;
@@ -4508,6 +4665,27 @@
       }
       if (t.blockId === BED_ID && !player.crouching) { // sneak to place blocks against a bed
         trySleep(t);
+        return;
+      }
+      // The egg goes into an incubator, and can be taken back out.
+      if (t.blockId === INCUBATOR_ID && held && held.id === EGG_ID && !player.crouching) {
+        world.setBlock(t.x, t.y, t.z, INCUBATOR_EGG_ID);
+        sfx.blockPlace();
+        held.count--;
+        if (held.count <= 0) game.inventory[game.selectedSlot] = null;
+        renderHotbar();
+        showToast('The Rainbow Egg is warm in the incubator.');
+        return;
+      }
+      if (t.blockId === INCUBATOR_EGG_ID && !player.crouching) {
+        if (addItemToInventory(EGG_ID, 1)) {
+          world.setBlock(t.x, t.y, t.z, INCUBATOR_ID);
+          sfx.pickup();
+          renderHotbar();
+          showToast('You took the Rainbow Egg out of the incubator.');
+        } else {
+          showToast('Your inventory is full.');
+        }
         return;
       }
       if (held && ITEMS[held.id]?.isBlock) {
@@ -5088,7 +5266,7 @@
 
   const MOB_NAMES = {
     zombie: 'a Zombie', skeleton: 'a Skeleton', cow: 'a Cow', pig: 'a Pig',
-    sheep: 'a Sheep', wolf: 'a Wolf', fox: 'a Fox'
+    sheep: 'a Sheep', wolf: 'a Wolf', fox: 'a Fox', StickPowMan: 'StickPowMan'
   };
 
   // Death stops the world and waits for the player to choose to respawn.
@@ -5284,6 +5462,83 @@
       const o = [m.x + R[0] * piv[0] + F[0] * piv[2], m.y + piv[1], m.z + R[2] * piv[0] + F[2] * piv[2]];
       appendOrientedBox(arr, o, R1, B, C, c, sz, glow ? col : tint(col), sky, glow ? 1.0 : blk);
     };
+  }
+
+  // StickPowMan: a three-block spinning totem of mismatched lumps, each one
+  // turning its own way, bristling with sticks, ringed with glaring eyes and
+  // topped with a wobbling crown of spikes. Its shapes and colours are
+  // shuffled from a fixed seed, so it looks equally odd on every screen.
+  const STICKPOWMAN_LOOK = (() => {
+    let sd = 7331;
+    const rnd = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
+    const palette = ['#ff2d95', '#00e5ff', '#c6ff00', '#ff9100', '#7c4dff', '#00e676', '#ffea00', '#ff1744', '#18ffff', '#d500f9'].map(hexRgb);
+    const pick = () => palette[Math.floor(rnd() * palette.length)];
+    const segs = [];
+    let y = 0;
+    while (y < 2.45) {
+      const h = 0.22 + rnd() * 0.32;
+      segs.push({ y: y + h / 2, h, w: 0.45 + rnd() * 0.75, d: 0.45 + rnd() * 0.75, c1: pick(), c2: pick(),
+                  spin: (rnd() < 0.5 ? -1 : 1) * (0.6 + rnd() * 2.6), off: rnd() * 6.28, tilt: (rnd() - 0.5) * 0.5 });
+      y += h * 0.92;
+    }
+    const sticks = [];
+    for (let i = 0; i < 9; i++) sticks.push({ seg: 1 + Math.floor(rnd() * (segs.length - 1)), a: rnd() * 6.28, len: 0.5 + rnd() * 0.9,
+                                              lift: (rnd() - 0.4) * 0.9, knob: pick() });
+    const eyes = [];
+    for (let i = 0; i < 7; i++) eyes.push({ a: (i / 7) * 6.28 + rnd() * 0.4, y: 2.0 + rnd() * 0.5, s: 0.08 + rnd() * 0.1 });
+    return { segs, sticks, eyes, crown: pick(), top: y };
+  })();
+
+  function appendStickPowMan(arr, m) {
+    const L = STICKPOWMAN_LOOK;
+    const now = performance.now() / 1000;
+    const hurt = m.hurtTimer > 0;
+    const tint = (c) => hurt ? [1, 0.25, 0.25] : c;
+    const sky = dynSkyLight, blk = dynBlockLight;
+    const spinBase = now * 2.4 + m.id;
+    const box = (cx, cy, cz, yaw, pitch, c, s, col, glow) => {
+      const cyw = Math.cos(yaw), syw = Math.sin(yaw);
+      const A = [cyw, 0, -syw], F = [-syw, 0, -cyw];
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const B = [-F[0] * sp, cp, -F[2] * sp];
+      const C = [F[0] * cp, sp, F[2] * cp];
+      appendOrientedBox(arr, [cx, cy, cz], A, B, C, c, s, glow ? col : tint(col), sky, glow ? 1.0 : blk);
+    };
+    // A stubby tripod it is bolted down with.
+    for (let k = 0; k < 3; k++) {
+      const a = k * 2.094;
+      box(m.x + Math.cos(a) * 0.45, m.y + 0.12, m.z + Math.sin(a) * 0.45, -a, 0.6, [0, 0, 0], [0.12, 0.3, 0.12], [0.15, 0.15, 0.18]);
+    }
+    // The lumps, each in two colours (a band around its middle).
+    L.segs.forEach((g, i) => {
+      const yaw = spinBase * g.spin * 0.5 + g.off;
+      const wob = Math.sin(now * 3 + i) * 0.04;
+      box(m.x, m.y + g.y, m.z, yaw, g.tilt * 0.3, [0, 0, 0], [g.w, g.h, g.d], g.c1);
+      box(m.x, m.y + g.y, m.z, yaw, g.tilt * 0.3, [0, wob, 0], [g.w + 0.04, g.h * 0.3, g.d + 0.04], g.c2);
+    });
+    // Sticks poking out, swinging round with the whole body, knobs glowing.
+    for (const st of L.sticks) {
+      const g = L.segs[st.seg];
+      const a = st.a + spinBase;
+      const dx = Math.cos(a), dz = Math.sin(a);
+      const r = 0.25 + st.len / 2;
+      box(m.x + dx * r, m.y + g.y + st.lift * 0.3, m.z + dz * r, -a + Math.PI / 2, 0, [0, 0, 0], [0.07, 0.07, st.len], WOOD);
+      const rk = 0.25 + st.len;
+      box(m.x + dx * rk, m.y + g.y + st.lift * 0.3, m.z + dz * rk, -a, 0, [0, 0, 0], [0.16, 0.16, 0.16], st.knob, true);
+    }
+    // A ring of eyes that turns the other way; red when it has a target.
+    const eyeCol = m.aggro ? [1, 0.1, 0.05] : [1, 1, 0.9];
+    for (const e of L.eyes) {
+      const a = e.a - spinBase * 0.7;
+      box(m.x + Math.cos(a) * 0.42, m.y + e.y, m.z + Math.sin(a) * 0.42, -a, 0, [0, 0, 0], [e.s * 1.4, e.s * 1.4, e.s * 1.4], [0.05, 0.05, 0.05]);
+      box(m.x + Math.cos(a) * 0.5, m.y + e.y, m.z + Math.sin(a) * 0.5, -a, 0, [0, 0, 0], [e.s, e.s, e.s], eyeCol, true);
+    }
+    // The crown: spikes that bob up and down out of step.
+    for (let k = 0; k < 6; k++) {
+      const a = k * 1.047 + spinBase * 0.3;
+      const bob = Math.max(0, Math.sin(now * 5 + k * 1.3)) * 0.12;
+      box(m.x + Math.cos(a) * 0.2, m.y + Math.min(2.85, L.top) + 0.12 + bob, m.z + Math.sin(a) * 0.2, -a, 0.25, [0, 0, 0], [0.08, 0.3, 0.08], L.crown, true);
+    }
   }
 
   // Zombies and skeletons.
@@ -5835,7 +6090,9 @@
       // place a mob's parts (forward = -sin/-cos of yaw); this angle lines the
       // boxes up with it, so bodies, arms and legs point where the mob faces.
       const boxYaw = Math.PI - m.yaw;
-      if (m.type === 'zombie' || m.type === 'skeleton') {
+      if (m.type === VoxelShared.STICKPOWMAN) {
+        appendStickPowMan(dynColored, m);
+      } else if (m.type === 'zombie' || m.type === 'skeleton') {
         appendBipedMob(dynColored, m, anim);
       } else if (m.type === 'sheep') {
         // A fluffy wool body with tufts, a dark face and legs, a wool cap

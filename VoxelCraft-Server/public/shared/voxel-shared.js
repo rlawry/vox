@@ -6,7 +6,11 @@
   'use strict';
 
   const CHUNK_SIZE = 16;
-  const WORLD_RADIUS_CHUNKS = 40; // 81x81 chunks = 1296x1296 blocks
+  // The world was 81x81 chunks (about 1300 blocks across). It was then grown
+  // by about 1000 blocks on every side: the old land is kept exactly as it
+  // was, and the new ring around it is flatter, with deeper oceans.
+  const WORLD_RADIUS_CHUNKS = 103; // 207x207 chunks = 3312x3312 blocks
+  const OLD_RADIUS_CHUNKS = 40;
   const MIN_Y = -64;
   const MAX_Y = 80; // room for the corner mountain's peak
   const CHUNK_HEIGHT = MAX_Y - MIN_Y;
@@ -18,6 +22,28 @@
   // A river across the middle of the world, from the west wall to the east.
   const WORLD_MIN_BOUND = -WORLD_RADIUS_CHUNKS * CHUNK_SIZE + 1;
   const WORLD_MAX_BOUND = (WORLD_RADIUS_CHUNKS + 1) * CHUNK_SIZE - 2;
+  // Where the edge of the world used to be. Inside these, terrain is made by
+  // the original recipe, so every block players already changed still fits.
+  const OLD_MIN_BOUND = -OLD_RADIUS_CHUNKS * CHUNK_SIZE + 1;
+  const OLD_MAX_BOUND = (OLD_RADIUS_CHUNKS + 1) * CHUNK_SIZE - 2;
+
+  // ---- The sky fortress -----------------------------------------------------
+  // A hunk of rock floating high over the north-east corner, hollow inside,
+  // with a Rainbow Egg in the hollow and StickPowMan spinning on its top.
+  const SKY_FORTRESS = { x: 1400, z: -1400, top: 66, cavityY: 54 };
+  const BISCUIT_ID = 56;        // Everburning Biscuit (StickPowMan's drop)
+  const EGG_ID = 57;            // Rainbow Egg
+  const INCUBATOR_ID = 58;      // a campfire that keeps an egg warm
+  const INCUBATOR_EGG_ID = 59;  // an incubator with the egg sitting in it
+  const STICKPOWMAN = 'StickPowMan';
+  const STICKPOWMAN_HP = 300;
+  const STICKPOWMAN_HEIGHT = 3;
+  const STICKPOWMAN_RANGE = 40;      // shoots at players this close (and in sight)
+  const STICKPOWMAN_VOLLEY = 1.0;    // seconds between volleys
+  const STICKPOWMAN_ARROWS = 3;      // arrows per player per volley
+  const STICKPOWMAN_ARROW_DAMAGE = 2;
+  const STICKPOWMAN_KNOCKBACK = 2.6; // times a normal hit's shove
+  const STICKPOWMAN_LIFT = 7.5;      // and it throws you up off your feet
 
   const TORCH_ID = 25;
   const WATER_ID = 9;
@@ -100,7 +126,7 @@
   // ---- Mobs ---------------------------------------------------------------
   const PASSIVE_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox'];
   const HOSTILE_TYPES = { zombie: true, skeleton: true };
-  const MOB_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox', 'zombie', 'skeleton'];
+  const MOB_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox', 'zombie', 'skeleton', 'StickPowMan'];
   // The world is too big to populate everywhere, so mobs live in a ring
   // around the player and are moved back into it when left far behind.
   const MOB_SPAWN_MIN = 16;
@@ -287,6 +313,9 @@
   const FURNACE_LIGHT = 22;     // a burning furnace
   const EMIT = new Uint8Array(256);
   EMIT[24] = 28;                // glow lantern
+  EMIT[EGG_ID] = 10;            // the egg glows a little
+  EMIT[INCUBATOR_ID] = 20;
+  EMIT[INCUBATOR_EGG_ID] = 20;
   for (let id = 0; id < 256; id++) if (IS_TORCH[id]) EMIT[id] = 24;
   const LIGHT_THRU = new Uint8Array(256); // light spreads through these
   const SUN_THRU = new Uint8Array(256);   // and the sun shines down through these
@@ -300,6 +329,7 @@
       }
     }
     LIGHT_THRU[71] = 1; // a chest is smaller than its cell
+    LIGHT_THRU[EGG_ID] = LIGHT_THRU[INCUBATOR_ID] = LIGHT_THRU[INCUBATOR_EGG_ID] = 1;
     thruReady = true;
   }
 
@@ -755,6 +785,12 @@
     [0.56, SEA_LEVEL + 7], [0.66, SEA_LEVEL + 14], [0.80, SEA_LEVEL + 22]
   ];
 
+  // The new outer land: deep sea, a short coast, then low and level ground.
+  const OUTER_CURVE = [
+    [0.22, SEA_LEVEL - 44], [0.32, SEA_LEVEL - 36], [0.40, SEA_LEVEL - 20], [0.45, SEA_LEVEL - 4],
+    [0.48, SEA_LEVEL + 1], [0.58, SEA_LEVEL + 3], [0.70, SEA_LEVEL + 6], [0.85, SEA_LEVEL + 10]
+  ];
+
   // How the version 2 world is built:
   //  * Shape: a large, domain-warped "continent" map decides sea, coast,
   //    lowland and highland; gentle noise makes hills; ridged noise raises
@@ -814,7 +850,14 @@
       let c = this.heightCache.get(key);
       if (c) return c;
       if (this.heightCache.size > 60000) this.heightCache.clear();
+      const inside = wx > OLD_MIN_BOUND && wx < OLD_MAX_BOUND && wz > OLD_MIN_BOUND && wz < OLD_MAX_BOUND;
+      c = inside ? this.innerColumn(wx, wz) : this.outerColumn(wx, wz);
+      this.heightCache.set(key, c);
+      return c;
+    }
 
+    // The original world (inside the old edge), unchanged.
+    innerColumn(wx, wz) {
       // Domain warp: bends every large feature so nothing is a round blob.
       const qx = wx + (this.fbmN(wx, wz, 0.007, 3, 11) - 0.5) * 90;
       const qz = wz + (this.fbmN(wx, wz, 0.007, 3, 71) - 0.5) * 90;
@@ -824,7 +867,7 @@
       // Land around spawn; sea towards the world's edge, so the barrier is
       // out past an ocean rather than across a field.
       cont = lerp(cont, Math.max(cont, 0.6), smooth(160, 50, Math.hypot(wx, wz)));
-      cont -= 0.45 * smooth(WORLD_MAX_BOUND - 70, WORLD_MAX_BOUND - 12, Math.max(Math.abs(wx), Math.abs(wz)));
+      cont -= 0.45 * smooth(OLD_MAX_BOUND - 70, OLD_MAX_BOUND - 12, Math.max(Math.abs(wx), Math.abs(wz)));
 
       const temp = 0.5 + (this.fbmN(qx, qz, 0.006, 3, 301) - 0.5) * 2.2;
       const moist = 0.5 + (this.fbmN(qx, qz, 0.0065, 3, 607) - 0.5) * 2.2;
@@ -878,9 +921,69 @@
       else if (moist > 0.55) biome = 'Forest';
       else biome = 'Plains';
 
-      c = { height, biome, cont, desertness, mountain: mtn, river, temp, moist };
-      this.heightCache.set(key, c);
-      return c;
+      return { height, biome, cont, desertness, mountain: mtn, river, temp, moist, outer: 0, vast: 0 };
+    }
+
+    // The new land beyond the old edge: wide, flat country with gentle
+    // swells (no mountain ranges), and oceans two or three times as deep.
+    // A belt of deep sea runs right round the old world first, starting from
+    // the old edge's own sea floor so there is no seam.
+    outerColumn(wx, wz) {
+      const out = Math.max(OLD_MIN_BOUND - wx, wx - OLD_MAX_BOUND, OLD_MIN_BOUND - wz, wz - OLD_MAX_BOUND);
+      const seam = this.column(Math.max(OLD_MIN_BOUND + 1, Math.min(OLD_MAX_BOUND - 1, wx)),
+                               Math.max(OLD_MIN_BOUND + 1, Math.min(OLD_MAX_BOUND - 1, wz)));
+
+      const qx = wx + (this.fbmN(wx, wz, 0.006, 3, 2011) - 0.5) * 120;
+      const qz = wz + (this.fbmN(wx, wz, 0.006, 3, 2077) - 0.5) * 120;
+      let cont = this.fbmN(qx, qz, 0.0032, 4, 2203);
+      cont = 0.5 + (cont - 0.5) * 2.0 + 0.08;
+      cont -= 0.35 * smooth(150, 30, out); // the deep belt around the old world
+      cont -= 0.5 * smooth(WORLD_MAX_BOUND - 90, WORLD_MAX_BOUND - 15, Math.max(Math.abs(wx), Math.abs(wz)));
+
+      // Same climate noise as the old world, so biomes carry on across the sea.
+      const temp = 0.5 + (this.fbmN(qx, qz, 0.006, 3, 301) - 0.5) * 2.2;
+      const moist = 0.5 + (this.fbmN(qx, qz, 0.0065, 3, 607) - 0.5) * 2.2;
+      const desertness = smooth(0.66, 0.74, temp);
+
+      let h = spline(OUTER_CURVE, cont);
+      const landness = smooth(0.43, 0.5, cont);
+      const rough = 0.5 + (this.fbmN(wx, wz, 0.006, 2, 2311) - 0.5) * 2;
+      const swell = this.fbmN(wx, wz, 0.011, 3, 2333) - 0.5;
+      // Low swells on land; a rolling sea floor (bigger there) under the water.
+      h += swell * lerp(14, 3 + 4 * smooth(0.3, 0.8, rough), landness);
+
+      let river = 0;
+      if (cont > 0.45) {
+        const rv = Math.abs(this.fbmN(qx, qz, 0.004, 3, 2477) - 0.5);
+        const width = 0.011, bank = 0.04;
+        if (rv < width) {
+          river = 1;
+          h = Math.min(h, SEA_LEVEL - 2 - 3 * (1 - rv / width));
+        } else if (rv < bank && h > SEA_LEVEL) {
+          const t = smooth(width, bank, rv);
+          river = 1 - t;
+          h = SEA_LEVEL + (h - SEA_LEVEL) * t;
+        }
+      }
+
+      // Ease out from the old edge's sea floor over the first 60 blocks.
+      h = lerp(seam.height, h, smooth(0, 60, out));
+
+      const height = Math.max(MIN_Y + 10, Math.min(MAX_Y - 4, Math.floor(h)));
+      let biome;
+      if (height < SEA_LEVEL - 1 && river > 0.9) biome = 'River';
+      else if (height < SEA_LEVEL - 22) biome = 'Deep Ocean';
+      else if (height < SEA_LEVEL - 1) biome = 'Ocean';
+      else if (desertness > 0.5) biome = 'Desert';
+      else if (temp < 0.36) biome = 'Snow Taiga';
+      else if (moist > 0.55) biome = 'Forest';
+      else biome = 'Plains';
+
+      // Caves out here are one of two kinds, in big regions: vast caverns, or
+      // narrow winding passages and cracks. They fade in past the old edge.
+      const vast = smooth(0.44, 0.56, this.noise2D(wx * 0.0045 + 17.3, wz * 0.0045 - 61.9));
+      return { height, biome, cont, desertness, mountain: 0, river, temp, moist,
+               outer: smooth(0, 48, out), vast };
     }
 
     getSurfaceHeight(wx, wz) {
@@ -1014,9 +1117,20 @@
             if (y <= caveTop && y > MIN_Y + 3) {
               const t = sample(tun, lx, y, lz);
               const deep = smooth(10, -40, y);
-              const tunnelR = 0.052 + 0.018 * deep;
+              let tunnelR = 0.052 + 0.018 * deep;
+              let cavernAt = 0.745 - 0.05 * deep;
+              let crack = 0;
+              if (col.outer > 0) {
+                const narrow = col.outer * (1 - col.vast), vast = col.outer * col.vast;
+                tunnelR *= 1 - 0.4 * narrow;           // thinner tubes...
+                crack = 0.013 * narrow;                // ...plus tall thin cracks
+                cavernAt += 0.25 * narrow - 0.075 * vast * (0.4 + 0.6 * deep); // no caverns / huge ones
+              }
               let open = t < tunnelR;
-              if (!open && !entrance) open = sample(cav, lx, y, lz) > 0.745 - 0.05 * deep;
+              if (!open && !entrance) {
+                const cv = sample(cav, lx, y, lz);
+                open = cv > cavernAt || (crack > 0 && Math.abs(cv - 0.5) < crack && y < top - 8);
+              }
               if (open) { data[i] = 0; continue; }
             }
             if (y === top) { data[i] = surf; continue; }
@@ -1045,7 +1159,68 @@
 
       this.carveStructures(data, cx, cz);
       this.growPlants(data, cx, cz, colAt);
+      this.buildSkyFortress(data, cx, cz);
       return data;
+    }
+
+    // The floating rock (see SKY_FORTRESS): a lumpy disc with a flattish
+    // top, tapering underneath to a ragged point, hollowed out inside. The
+    // hollow is lit by two lanterns set in its wall and holds the egg.
+    buildSkyFortress(data, cx, cz) {
+      const F = SKY_FORTRESS, S = CHUNK_SIZE, R = 17;
+      const x0 = cx * S, z0 = cz * S;
+      if (x0 + S <= F.x - R || x0 > F.x + R || z0 + S <= F.z - R || z0 > F.z + R) return;
+      const idx = (lx, y, lz) => ((y - MIN_Y) * S + lz) * S + lx;
+      // The rock's outline in one column: [bottom, top], or null outside it.
+      const span = (wx, wz) => {
+        const r = Math.hypot(wx - F.x, wz - F.z);
+        const edge = 11.5 + this.noise2D(wx * 0.17 + 3.1, wz * 0.17 - 7.7) * 4.5;
+        if (r > edge) return null;
+        const t = r / edge;
+        const lump = r < 3 ? 0 : Math.floor(this.noise2D(wx * 0.3, wz * 0.3) * 2);
+        const drip = Math.floor(this.hash2(wx * 1.3, wz * 0.7) * 4);
+        return [F.top - 5 - Math.floor(Math.pow(1 - t, 0.8) * 26) + drip, F.top - Math.floor(t * t * 5) + lump];
+      };
+      const rock = (wx, y, wz) => { const sp = span(wx, wz); return !!sp && y >= sp[0] && y <= sp[1]; };
+      // The hollow: a wobbly egg-shaped room, but never closer than 3 blocks
+      // to the outside, so the shell has no holes.
+      const SHELL = [[3, 0, 0], [-3, 0, 0], [0, 3, 0], [0, -3, 0], [0, 0, 3], [0, 0, -3],
+                     [2, 2, 0], [-2, 2, 0], [2, -2, 0], [-2, -2, 0], [0, 2, 2], [0, 2, -2], [0, -2, 2], [0, -2, -2],
+                     [2, 0, 2], [2, 0, -2], [-2, 0, 2], [-2, 0, -2]];
+      const hollow = (wx, y, wz) => {
+        const dx = wx - F.x, dz = wz - F.z, dy = y - F.cavityY;
+        const wob = Math.hypot(dx, dz) > 2 ? (this.noise3D(wx * 0.25, y * 0.25, wz * 0.25, 777) - 0.5) * 0.35 : 0;
+        if ((dx * dx + dz * dz) / 64 + (dy * dy) / 25 >= 1 + wob) return false;
+        return SHELL.every(([ox, oy, oz]) => rock(wx + ox, y + oy, wz + oz));
+      };
+      for (let lz = 0; lz < S; lz++) {
+        for (let lx = 0; lx < S; lx++) {
+          const wx = x0 + lx, wz = z0 + lz;
+          const sp = span(wx, wz);
+          if (!sp) continue;
+          const [bottom, top] = sp;
+          for (let y = bottom; y <= top; y++) {
+            let id = 0;
+            if (!hollow(wx, y, wz)) {
+              const roll = this.hash3(wx, y, wz, 91);
+              id = y === top ? (roll < 0.25 ? GRAVEL_ID : 3)
+                 : y < bottom + 3 ? (roll < 0.5 ? SCORCHED_STONE_ID : 22)
+                 : roll < 0.012 ? 18 : roll < 0.04 ? 17 : roll < 0.1 ? 4 : 3;
+            }
+            data[idx(lx, y, lz)] = id;
+          }
+        }
+      }
+      // The egg on a stone floor in the middle of the hollow, and the lamps.
+      const put = (wx, y, wz, id) => {
+        const lx = wx - x0, lz = wz - z0;
+        if (lx >= 0 && lx < S && lz >= 0 && lz < S) data[idx(lx, y, lz)] = id;
+      };
+      const floor = F.cavityY - 4;
+      for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) put(F.x + ox, floor - 1, F.z + oz, 3);
+      put(F.x, floor, F.z, EGG_ID);
+      put(F.x + 8, F.cavityY, F.z, 24);
+      put(F.x - 8, F.cavityY, F.z, 24);
     }
 
     // Trees, pines and cacti. Trees grow in groves: a slow "grove" noise
@@ -1147,6 +1322,10 @@
 
   const api = {
     SCORCHED_STONE_ID, GRAVEL_ID, CACTUS_ID, CLAY_ID, CURRENT_GEN,
+    OLD_RADIUS_CHUNKS, OLD_MIN_BOUND, OLD_MAX_BOUND, SKY_FORTRESS,
+    BISCUIT_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID,
+    STICKPOWMAN, STICKPOWMAN_HP, STICKPOWMAN_HEIGHT, STICKPOWMAN_RANGE, STICKPOWMAN_VOLLEY,
+    STICKPOWMAN_ARROWS, STICKPOWMAN_ARROW_DAMAGE, STICKPOWMAN_KNOCKBACK, STICKPOWMAN_LIFT,
     CHEST_ID, BIRCH_LOG_ID, BIRCH_LEAVES_ID, CHEST_SLOTS,
     CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
     STONE_LINE, SNOW_LINE, WORLD_MIN_BOUND, WORLD_MAX_BOUND,

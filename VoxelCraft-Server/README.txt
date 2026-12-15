@@ -29,6 +29,9 @@ SAVES
   A world made before the terrain update is moved to a folder named
   worlds\world1-old-terrain-<date> the first time the server starts,
   and a fresh world is made in its place.
+  The world reaches about 1650 blocks out from spawn in every direction.
+  Everything inside the old edge (about 650 blocks out) is unchanged, so
+  existing worlds keep their builds; the new land past it appears by itself.
   To keep several worlds:  "Start Server.bat" --world castle
 
 OPTIONS (run from a Command Prompt in this folder)

@@ -18,6 +18,10 @@ const PVP_DAMAGE_SCALE = 0.28; // must match the client
 const PASSIVE_PER_PLAYER = 30;   // animals kept within MOB_SPAWN_MAX of each player
 const SNAPSHOT_RANGE = 150;      // mobs sent to a player within this many blocks
 const DROP_LIFETIME = 300;       // seconds before an untouched item vanishes
+const CHUNK_KEEP = 20;           // server keeps generated chunks this many chunks from someone
+const BOSS_SPIN = 2.4;           // StickPowMan turns this many radians a second
+const BOSS_ARROW_SPEED = 26;
+const BOSS_AIM_ERROR = 0.09;
 const MOB_TYPE_INDEX = Object.fromEntries(MOB_TYPES.map((t, i) => [t, i]));
 
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -84,6 +88,17 @@ class ServerWorld {
     const id = this.getBlock(x, y, z);
     return id !== 0 && !V.IS_WATER[id] && !V.PASSABLE[id];
   }
+
+  // The world is big: forget generated chunks nobody is near (they are
+  // rebuilt, edits and all, the next time something touches them).
+  evictFar(players) {
+    for (const ck of this.chunks.keys()) {
+      const [cx, cz] = ck.split(',').map(Number);
+      const near = players.some(p => Math.max(Math.abs(Math.floor(p.s.x / CHUNK_SIZE) - cx),
+        Math.abs(Math.floor(p.s.z / CHUNK_SIZE) - cz)) <= CHUNK_KEEP);
+      if (!near) this.chunks.delete(ck);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -122,6 +137,63 @@ class Sim {
     );
     // Water that was still on the move when the server last stopped.
     for (const c of state.flow || []) if (Array.isArray(c) && c.length === 3) this.flow.schedule(c[0], c[1], c[2]);
+    this.evictTimer = 30;
+    this.spawnStickPowMan();
+  }
+
+  // ---- StickPowMan ------------------------------------------------------------
+  // The turret on top of the sky fortress. It never moves; it spins, and
+  // every second it sends a fan of arrows at each player near enough to see.
+  // Once beaten it is gone for good (the world remembers).
+  spawnStickPowMan() {
+    if (this.state.stickPowManDefeated) return;
+    const F = V.SKY_FORTRESS;
+    const m = {
+      id: this.nextId++, type: V.STICKPOWMAN, boss: true,
+      x: F.x + 0.5, y: F.top + 1, z: F.z + 0.5, vx: 0, vy: 0, vz: 0, yaw: 0,
+      hp: V.STICKPOWMAN_HP, hurtTimer: 0, alertTimer: 0, volleyCd: V.STICKPOWMAN_VOLLEY,
+      aggro: false, target: null, onGround: true
+    };
+    this.mobs.set(m.id, m);
+  }
+
+  updateStickPowMan(m, dt, players) {
+    if (m.hurtTimer > 0) m.hurtTimer -= dt;
+    m.yaw = (m.yaw + BOSS_SPIN * dt) % (Math.PI * 2);
+    const eyeY = m.y + 2.4;
+    const targets = players.filter(p => this.canBeTargeted(p) &&
+      Math.hypot(p.s.x - m.x, p.s.z - m.z) < V.STICKPOWMAN_RANGE && Math.abs(p.s.y - m.y) < 32 &&
+      this.lineClear(m.x, eyeY, m.z, p.s.x, p.s.y + 1.4, p.s.z));
+    m.aggro = targets.length > 0;
+    if (!m.aggro) { m.volleyCd = Math.min(m.volleyCd, 0.5); return; }
+    m.volleyCd -= dt;
+    if (m.volleyCd > 0) return;
+    m.volleyCd = V.STICKPOWMAN_VOLLEY;
+    for (const p of targets) {
+      for (let k = 0; k < V.STICKPOWMAN_ARROWS; k++) {
+        // Each arrow leaves from a different stick of the spinning body.
+        const a = m.yaw + k * (Math.PI * 2 / V.STICKPOWMAN_ARROWS);
+        const x = m.x + Math.cos(a) * 0.8, z = m.z + Math.sin(a) * 0.8, y = eyeY - 0.3 * k;
+        const v = V.aimArrow(x, y, z, p.s.x, p.s.y + 1.1, p.s.z, BOSS_ARROW_SPEED, BOSS_AIM_ERROR);
+        this.addArrow({ x, y, z, ...v, dmg: V.STICKPOWMAN_ARROW_DAMAGE, ownerMob: m.id, owner: null, boss: true });
+      }
+    }
+  }
+
+  // Nothing solid on the straight line between two points?
+  lineClear(sx, sy, sz, ex, ey, ez) {
+    const steps = Math.ceil(Math.hypot(ex - sx, ey - sy, ez - sz) / 0.5);
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      if (this.world.isSolidAt(Math.floor(sx + (ex - sx) * t), Math.floor(sy + (ey - sy) * t), Math.floor(sz + (ez - sz) * t))) return false;
+    }
+    return true;
+  }
+
+  // Is (x, y, z) inside mob m's body?
+  hitsMob(m, x, y, z) {
+    if (m.boss) return Math.abs(x - m.x) < 0.8 && Math.abs(z - m.z) < 0.8 && y > m.y - 0.05 && y < m.y + V.STICKPOWMAN_HEIGHT + 0.1;
+    return V.insideBody(x, y, z, m.x, m.y, m.z, !!HOSTILE_TYPES[m.type]);
   }
 
   // ---- players ------------------------------------------------------------
@@ -188,13 +260,13 @@ class Sim {
     const night = V.isNightTime(this.state.timeOfDay);
 
     for (const m of Array.from(this.mobs.values())) {
-      if (this.nearestPlayerDist(m.x, m.z, players) > MOB_LEASH) this.mobs.delete(m.id);
+      if (!m.boss && this.nearestPlayerDist(m.x, m.z, players) > MOB_LEASH) this.mobs.delete(m.id);
     }
 
     for (const p of players) {
       let passive = 0, hostile = 0;
       for (const m of this.mobs.values()) {
-        if (Math.hypot(m.x - p.s.x, m.z - p.s.z) > MOB_SPAWN_MAX) continue;
+        if (m.boss || Math.hypot(m.x - p.s.x, m.z - p.s.z) > MOB_SPAWN_MAX) continue;
         if (HOSTILE_TYPES[m.type]) hostile++;
         else passive++;
       }
@@ -379,6 +451,20 @@ class Sim {
   }
 
   killMob(m, byName) {
+    if (m.boss) {
+      // One Everburning Biscuit for every player on the server.
+      const n = Math.max(1, this.net.players().length);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        this.addDrop({ x: m.x + Math.cos(a) * 0.6, y: m.y + 1.2, z: m.z + Math.sin(a) * 0.6, vy: 3.5, age: 0, itemId: V.BISCUIT_ID, count: 1 });
+      }
+      this.state.stickPowManDefeated = true;
+      this.dirty = true;
+      this.removeMob(m, 'killed', byName);
+      this.net.broadcast({ t: 'chat', system: true,
+        text: `⚔ StickPowMan was defeated${byName ? ' by ' + byName : ''}! It dropped ${n} Everburning Biscuit${n > 1 ? 's' : ''}.` });
+      return;
+    }
     for (const [id, n] of V.rollMobDrops(m.type)) this.spawnDrop(m.x - 0.5, m.y, m.z - 0.5, id, n);
     this.removeMob(m, 'killed', byName);
   }
@@ -390,6 +476,11 @@ class Sim {
     from = from || p.s;
     m.hp -= Math.max(0, Math.min(100, dmg | 0));
     m.hurtTimer = 0.3;
+    if (m.boss) {
+      if (m.hp <= 0) this.killMob(m, p.name);
+      else this.net.send(p.ws, { t: 'mobHit', id, hp: m.hp, type: m.type });
+      return;
+    }
     m.vy = 4.6;
     if (HOSTILE_TYPES[m.type] && !p.s.m) {
       if (!m.aggro) m.alertTimer = 0.9;
@@ -413,6 +504,10 @@ class Sim {
       if (dmg <= 0) continue;
       m.hp -= dmg;
       m.hurtTimer = 0.3;
+      if (m.boss) {
+        if (m.hp <= 0) this.killMob(m, p.name);
+        continue;
+      }
       m.vy = 4.6;
       const dx = m.x - cx, dz = m.z - cz;
       const len = Math.hypot(dx, dz) || 1;
@@ -505,7 +600,7 @@ class Sim {
       const result = V.stepArrow(a, dt, (x, y, z) => this.world.isSolidAt(x, y, z), (x, y, z) => {
         for (const m of this.mobs.values()) {
           if (m.id === a.ownerMob) continue;
-          if (V.insideBody(x, y, z, m.x, m.y, m.z, !!HOSTILE_TYPES[m.type])) return { mob: m };
+          if (this.hitsMob(m, x, y, z)) return { mob: m };
         }
         for (const p of players) {
           if (p.name === a.owner || p.s.d || p.s.m) continue;
@@ -532,10 +627,12 @@ class Sim {
         const p = result.player;
         const len = Math.hypot(a.vx, a.vz) || 1;
         const amount = a.owner ? Math.max(1, Math.round(a.dmg * PVP_DAMAGE_SCALE)) : a.dmg;
-        const skeleton = a.ownerMob ? 'skeleton' : 'arrow';
+        const cause = a.boss ? V.STICKPOWMAN : a.ownerMob ? 'skeleton' : 'arrow';
+        // StickPowMan's arrows shove hard and throw you up off your feet.
+        const kb = a.boss ? V.STICKPOWMAN_KNOCKBACK : 0.6;
         this.net.send(p.ws, {
-          t: 'hurt', amount, cause: skeleton, by: a.owner || undefined,
-          kx: r2(a.vx / len * 0.6), kz: r2(a.vz / len * 0.6)
+          t: 'hurt', amount, cause, by: a.owner || undefined,
+          kx: r2(a.vx / len * kb), kz: r2(a.vz / len * kb), up: a.boss ? V.STICKPOWMAN_LIFT : undefined
         });
         this.endArrow(a, 'hit');
       }
@@ -603,7 +700,15 @@ class Sim {
       this.updatePopulation(0.25 - this.populationTimer, players);
       this.populationTimer = 0.25;
     }
-    for (const m of Array.from(this.mobs.values())) this.updateMob(m, dt, players);
+    for (const m of Array.from(this.mobs.values())) {
+      if (m.boss) this.updateStickPowMan(m, dt, players);
+      else this.updateMob(m, dt, players);
+    }
+    this.evictTimer -= dt;
+    if (this.evictTimer <= 0) {
+      this.evictTimer = 30;
+      this.world.evictFar(players);
+    }
     this.updateArrows(dt, players);
     if (this.flow.step(dt) > 0) {
       this.net.broadcast({ t: 'blocks', list: this.flowEdits });
