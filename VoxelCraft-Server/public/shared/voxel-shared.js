@@ -77,7 +77,9 @@
     8:  { out: 10, count: 1 },   // Sand          -> Glass
     4:  { out: 3,  count: 1 },   // Cobblestone   -> Stone
     5:  { out: 31, count: 1 },   // Oak Log       -> Coal (charcoal)
-    29: { out: 14, count: 1 }    // Clay          -> Brick Block
+    29: { out: 14, count: 1 },   // Clay          -> Brick Block
+    80: { out: 34, count: 1 },   // Raw Porkchop  -> Cooked Porkchop
+    81: { out: 38, count: 1 }    // Raw Steak     -> Cooked Steak
   };
   // Burn seconds granted per single fuel item consumed.
   const FUEL_VALUES = { 31: 80, 5: 15, 72: 15, 6: 15, 12: 15, 71: 15, 30: 5 };
@@ -175,7 +177,9 @@
     skeleton: { chaseSpeed: 3.7, damage: 2, attackEvery: 0.8 }
   };
   // What each mob drops when killed: item id (1-2 of them; skeletons 1-3 arrows).
-  const MOB_DROPS = { pig: 34, cow: 38, sheep: 21, wolf: 36, fox: 39, zombie: 31, skeleton: 37 };
+  // Pigs and cows drop raw meat; a furnace cooks it.
+  const RAW_PORKCHOP_ID = 80, RAW_STEAK_ID = 81;
+  const MOB_DROPS = { pig: RAW_PORKCHOP_ID, cow: RAW_STEAK_ID, sheep: 21, wolf: 36, fox: 39, zombie: 31, skeleton: 37 };
   const ARROW_ID = 37;
   const BOW_ID = 52;
   const BONE_ID = 36;
@@ -1323,7 +1327,7 @@
   const api = {
     SCORCHED_STONE_ID, GRAVEL_ID, CACTUS_ID, CLAY_ID, CURRENT_GEN,
     OLD_RADIUS_CHUNKS, OLD_MIN_BOUND, OLD_MAX_BOUND, SKY_FORTRESS,
-    BISCUIT_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID,
+    BISCUIT_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID, RAW_PORKCHOP_ID, RAW_STEAK_ID,
     STICKPOWMAN, STICKPOWMAN_HP, STICKPOWMAN_HEIGHT, STICKPOWMAN_RANGE, STICKPOWMAN_VOLLEY,
     STICKPOWMAN_ARROWS, STICKPOWMAN_ARROW_DAMAGE, STICKPOWMAN_KNOCKBACK, STICKPOWMAN_LIFT,
     CHEST_ID, BIRCH_LOG_ID, BIRCH_LEAVES_ID, CHEST_SLOTS,

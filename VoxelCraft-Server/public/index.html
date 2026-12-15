@@ -195,6 +195,15 @@
     100% { transform: rotate(0deg) scale(1); }
   }
   #hearts-bar.hurt { animation: hearts-shake 0.4s; }
+  #hunger-bar span { display: inline-block; }
+  #hunger-bar.hungry span { animation: hunger-jiggle 0.9s ease-in-out infinite; }
+  @keyframes hunger-jiggle {
+    0%, 60%, 100% { transform: translate(0, 0) rotate(0); }
+    68% { transform: translate(-1px, -1px) rotate(-12deg); }
+    76% { transform: translate(1px, 0) rotate(10deg); }
+    84% { transform: translate(-1px, 1px) rotate(-7deg); }
+    92% { transform: translate(0, 0) rotate(4deg); }
+  }
   @keyframes hearts-shake {
     0%, 100% { transform: translate(0, 0); filter: none; }
     20% { transform: translate(-3px, -2px); filter: brightness(2.2); }
@@ -2140,11 +2149,11 @@
     31: { name: 'Coal',           isBlock: false, icon: '🪨', iconColor: '#262626' },
     32: { name: 'Diamond',        isBlock: false, icon: '💎', iconColor: '#3ad4de' },
     33: { name: 'Diamond Sword',  isBlock: false, icon: '🗡️', damage: 25, iconColor: '#3ad4de' },
-    34: { name: 'Cooked Porkchop',isBlock: false, icon: '🍖', food: 8, iconColor: '#d97b66' },
+    34: { name: 'Cooked Porkchop',isBlock: false, icon: '🍖', food: 8, heal: 4, iconColor: '#d97b66' },
     35: { name: 'Diamond Pickaxe',isBlock: false, icon: '⛏️', damage: 14, iconColor: '#3ad4de', toolClass: 'pickaxe', toolSpeed: 12 },
     36: { name: 'Bone',           isBlock: false, icon: '🦴', iconColor: '#f0efe9' },
     37: { name: 'Arrow',          isBlock: false, icon: '➶', iconColor: '#9c7850' },
-    38: { name: 'Cooked Steak',   isBlock: false, icon: '🥩', food: 8, iconColor: '#b53b3b' },
+    38: { name: 'Cooked Steak',   isBlock: false, icon: '🥩', food: 8, heal: 4, iconColor: '#b53b3b' },
     39: { name: 'Emerald Gem',    isBlock: false, icon: '❇️', iconColor: '#22c55e' },
 
     // Smelted metals (Furnace output) & the full tool progression
@@ -2166,6 +2175,12 @@
     53: { name: 'Bucket',         isBlock: false, icon: '🪣', iconColor: '#d4d4d8' },
     54: { name: 'Water Bucket',   isBlock: false, icon: '💧', iconColor: '#2d6cdf' },
     55: { name: 'String',         isBlock: false, icon: '🧵', iconColor: '#e7e5e4' },
+    // Raw meat from pigs and cows: it fills you a little; cook it in a
+    // furnace for the real thing. Same pictures as cooked, but pinker.
+    80: { name: 'Raw Porkchop',   isBlock: false, icon: '🍖', food: 3, heal: 1, iconColor: '#f4a0a0',
+          iconFilter: 'hue-rotate(-25deg) saturate(1.7) brightness(1.25)' },
+    81: { name: 'Raw Steak',      isBlock: false, icon: '🥩', food: 3, heal: 1, iconColor: '#f87171',
+          iconFilter: 'saturate(1.25) brightness(1.2)' },
     // StickPowMan drops one for each player on the server. It never stops
     // smouldering: with coal and sticks it makes an Incubator.
     56: { name: 'Everburning Biscuit', isBlock: false, icon: '🍪', iconColor: '#f59e0b', tex: 47 },
@@ -3781,6 +3796,7 @@
     mode: 'survival',
     health: 20,
     hunger: 20,
+    stomach: 0,
     selectedSlot: 0,
     craftSlots: new Array(9).fill(null),
     cursorItem: null,
@@ -3928,6 +3944,7 @@
       mode: game.mode,
       health: game.health,
       hunger: game.hunger,
+      stomach: game.stomach || 0,
       selectedSlot: game.selectedSlot,
       player: {
         x: Number(player.x.toFixed(2)),
@@ -3955,6 +3972,7 @@
     game.dayCount = data.dayCount || 1;
     game.health = typeof data.health === 'number' && data.health > 0 ? data.health : 20;
     game.hunger = typeof data.hunger === 'number' ? data.hunger : 20;
+    game.stomach = typeof data.stomach === 'number' ? Math.max(0, Math.min(STOMACH_MAX, data.stomach)) : 0;
     game.selectedSlot = data.selectedSlot || 0;
     game.minedCount = data.minedCount || 0;
     game.killedCount = data.killedCount || 0;
@@ -4724,15 +4742,28 @@
       return;
     }
 
-    if (held && ITEMS[held.id]?.food && game.mode === 'survival' && (game.hunger < 20 || game.health < 20)) {
+    if (held && ITEMS[held.id]?.food && game.mode === 'survival') {
+      const def = ITEMS[held.id];
+      if (game.hunger >= 20 && game.health >= 20 && (game.stomach || 0) >= STOMACH_MAX) {
+        showToast("You're too stuffed to eat any more!");
+        return;
+      }
       sfx.eat();
-      game.hunger = Math.min(20, game.hunger + ITEMS[held.id].food);
-      game.health = Math.min(20, game.health + 4);
+      const total = game.hunger + def.food;
+      game.hunger = Math.min(20, total);
+      game.health = Math.min(20, game.health + (def.heal || 0));
+      // Eating past full (hunger and health both) fills the stomach.
+      const extra = game.health >= 20 ? total - 20 : 0;
+      let note = `Ate ${def.name}!`;
+      if (extra > 0) {
+        game.stomach = Math.min(STOMACH_MAX, (game.stomach || 0) + extra);
+        note = game.stomach >= STOMACH_MAX ? `Ate ${def.name}. You're stuffed!` : `Ate ${def.name}. You feel full.`;
+      }
       held.count--;
       if (held.count <= 0) game.inventory[game.selectedSlot] = null;
       renderHotbar();
       renderStatusBars();
-      showToast(`Ate ${ITEMS[held.id].name}!`);
+      showToast(note);
       return;
     }
 
@@ -4857,12 +4888,19 @@
   let exhaustion = 0;
   let regenTimer = 0;
 
+  // The stomach (hidden): food eaten past full hunger and full health is
+  // stored here, up to STOMACH_MAX points, and is burned off first, so a
+  // big meal keeps hunger from dropping for a while.
+  const STOMACH_MAX = 12;
   function addExhaustion(amount) {
     if (game.mode !== 'survival') return;
     exhaustion += amount;
     while (exhaustion >= EXHAUSTION_PER_POINT) {
       exhaustion -= EXHAUSTION_PER_POINT;
-      if (game.hunger > 0) {
+      // A stuffed stomach is used up before hunger starts to drop.
+      if (game.stomach > 0) {
+        game.stomach--;
+      } else if (game.hunger > 0) {
         game.hunger--;
         renderStatusBars();
       }
@@ -5305,6 +5343,7 @@
     }
     game.health = 20;
     game.hunger = 20;
+    game.stomach = 0;
     game.hurtCooldown = 1.5; // brief grace so a mob at spawn can't chain-kill
     player.flying = false;
     wakeUp(false);
@@ -5862,7 +5901,7 @@
       case 32: case 39:                                          // Gems
         return [[[0, 0, 0], [0.11, 0.11, 0.06], mat], [[0, 0.075, 0], [0.06, 0.04, 0.05], mat],
                 [[0, -0.075, 0], [0.06, 0.04, 0.05], dark]];
-      case 34: case 38:                                          // Cooked meat
+      case 34: case 38: case 80: case 81:                        // Meat (raw is pinker, via iconColor)
         return [[[0, 0, 0], [0.17, 0.12, 0.08], mat], [[0.1, 0.07, 0], [0.05, 0.08, 0.05], hexRgb('#f0efe9')]];
       default:                                                   // Coal & anything else
         return [[[0, 0, 0], [0.12, 0.12, 0.1], mat]];
@@ -6433,6 +6472,7 @@
         g.textAlign = 'center';
         g.textBaseline = 'middle';
         g.fillStyle = def.iconColor || '#ffffff';
+        if (def.iconFilter) g.filter = def.iconFilter;
         g.fillText(def.icon || '✦', 16, 17);
       }
       g.restore();
@@ -6472,7 +6512,7 @@
     if (TOOL_ART[id]) return `<div class="block-swatch item-art" style="background-image:url(${toolIconURL(id)})"></div>`;
     if (def.isBlock && !def.swatchClass) return `<div class="block-swatch iso" style="background-image:url(${blockIconURL(id)})"></div>`;
     if (def.isBlock) return `<div class="block-swatch ${def.swatchClass}"></div>`;
-    return `<span>${def.icon || '✦'}</span>`;
+    return `<span${def.iconFilter ? ` style="filter:${def.iconFilter}"` : ''}>${def.icon || '✦'}</span>`;
   }
 
   function checkRecipeDiscovery(silent) {
@@ -6577,6 +6617,7 @@
     } else {
       const ic = document.createElement('span');
       ic.textContent = def.icon || '✦';
+      if (def.iconFilter) ic.style.filter = def.iconFilter;
       el.appendChild(ic);
     }
     if (stack.count > 1) {
@@ -6647,7 +6688,16 @@
     const fullHearts = Math.ceil(game.health / 2);
     const fullHunger = Math.ceil(game.hunger / 2);
     document.getElementById('hearts-bar').textContent = '❤️'.repeat(fullHearts) + '🖤'.repeat(Math.max(0, 10 - fullHearts));
-    document.getElementById('hunger-bar').textContent = '🍗'.repeat(fullHunger) + '🦴'.repeat(Math.max(0, 10 - fullHunger));
+    // Hungry (3 drumsticks or fewer): the icons jiggle, each a little out of step.
+    const hungerBar = document.getElementById('hunger-bar');
+    const icons = '🍗'.repeat(fullHunger) + '🦴'.repeat(Math.max(0, 10 - fullHunger));
+    const hungry = game.started && !game.dead && game.hunger <= 6;
+    const key = icons + hungry;
+    if (hungerBar.dataset.key !== key) {
+      hungerBar.dataset.key = key;
+      hungerBar.classList.toggle('hungry', hungry);
+      hungerBar.innerHTML = Array.from(icons, (ch, i) => `<span style="animation-delay:${(-i * 0.13).toFixed(2)}s">${ch}</span>`).join('');
+    }
   }
 
   function updatePauseInfo() {
