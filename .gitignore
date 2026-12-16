@@ -4,3 +4,6 @@ VoxelCraft-Server/runtime/
 VoxelCraft-Server/worlds/
 # House secrets (bedtime word, passwords): never commit
 VoxelCraft-Server/secrets.json
+# Exe build: tools, temp files and the built exe
+VoxelCraft-Server/.build/
+VoxelCraft-Server/dist/

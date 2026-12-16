@@ -1,15 +1,17 @@
 'use strict';
 // House secrets: the bedtime word and Butt's password.
 // Only salted scrypt hashes are stored, so opening the file shows nothing
-// useful. The file lives outside the game folder, in the Windows user's
-// local app data, and is written by `Start Server.bat --set-secrets`.
+// useful. The file lives in the Windows user's local app data (with the
+// saves), and is written by `"VoxelCraft Server.exe" --set-secrets`.
 
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const DIR = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), '.local', 'share'), 'VoxelCraft');
+// VOXELCRAFT_DATA points tests at a scratch folder.
+const DIR = process.env.VOXELCRAFT_DATA ||
+  path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), '.local', 'share'), 'VoxelCraft');
 const FILE = path.join(DIR, 'house.json');
 const SCRYPT = { N: 16384, r: 8, p: 1 };
 const KEYLEN = 32;
@@ -50,7 +52,7 @@ function checkBedtimeWord(text, cb) {
   crypto.scrypt(word, Buffer.from(entry.salt, 'base64'), KEYLEN, SCRYPT, (err, got) => cb(!err && sameHash(entry, got)));
 }
 
-// ---- `Start Server.bat --set-secrets`: asks with hidden typing ----
+// ---- `--set-secrets`: asks with hidden typing ----
 let pending = ''; // typed ahead (or piped) but not yet asked for
 function askHidden(question) {
   return new Promise((resolve) => {
@@ -116,12 +118,13 @@ async function setupInteractive(rootDir) {
   fs.writeFileSync(FILE, JSON.stringify({ v: 1, butt: makeHash(pass), bedtime: makeHash(word) }, null, 2));
   current = load();
   // The old plain-text file gave the secrets away: remove it.
-  const old = path.join(rootDir, 'secrets.json');
-  if (fs.existsSync(old)) { fs.unlinkSync(old); console.log('\n  Deleted the old secrets.json.'); }
-  console.log(`\n  Saved (scrambled, outside the game folder). Start the server normally now.\n`);
+  const old = rootDir && path.join(rootDir, 'secrets.json');
+  if (old && fs.existsSync(old)) { fs.unlinkSync(old); console.log('\n  Deleted the old secrets.json.'); }
+  console.log(`\n  Saved (scrambled). Start the server normally now.\n`);
 }
 
 module.exports = {
+  DATA_DIR: DIR,
   FILE,
   hasButtPassword: () => !!current.butt,
   hasBedtimeWord: () => !!current.bedtime,

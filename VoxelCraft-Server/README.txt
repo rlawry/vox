@@ -2,8 +2,8 @@ VOXELCRAFT LAN SERVER
 =====================
 
 HOSTING (the PC that runs the world)
-  1. Double-click "Start Server.bat".
-  2. The first time, Windows Firewall asks whether to allow "node.exe".
+  1. Double-click "VoxelCraft Server.exe".
+  2. The first time, Windows Firewall asks whether to allow it.
      Tick "Private networks" and click Allow. (If you click Cancel by mistake,
      the others can't join: see TROUBLESHOOTING below.)
   3. The window shows the address to join, for example:
@@ -20,35 +20,28 @@ PLAY TIME RULES
   The game runs only while 2 or more players are on (one player alone waits).
   1 hour of play a day, shared by everyone, counted only while the game runs;
   it starts again at midnight. Monday-Friday nobody can join before 3 pm.
-  Uses this PC's clock. Today's used time is kept in worlds\playtime.json.
+  Uses this PC's clock.
 
 SAVES
-  worlds\world1\world.json        the shared world (seed + every block change)
-  worlds\world1\players\*.json    each player's inventory, health and position
-  To start a fresh world, stop the server and rename or delete worlds\world1.
-  A world made before the terrain update is moved to a folder named
-  worlds\world1-old-terrain-<date> the first time the server starts,
-  and a fresh world is made in its place.
+  The world and everyone's inventory are saved automatically on the host PC.
   The world reaches about 1650 blocks out from spawn in every direction.
   Everything inside the old edge (about 650 blocks out) is unchanged, so
   existing worlds keep their builds; the new land past it appears by itself.
-  To keep several worlds:  "Start Server.bat" --world castle
+  To keep several worlds:  "VoxelCraft Server.exe" --world castle
 
-OPTIONS (run from a Command Prompt in this folder)
-  "Start Server.bat" --port 8081     use a different port
-  "Start Server.bat" --world NAME    play a different world folder
+OPTIONS (run from a Command Prompt in the exe's folder)
+  "VoxelCraft Server.exe" --port 8081     use a different port
+  "VoxelCraft Server.exe" --world NAME    play a different world
 
 TROUBLESHOOTING
   * Others can't connect but the host can (http://localhost:8080 works):
     Windows Firewall is blocking it. Open "Windows Defender Firewall" >
-    "Allow an app through firewall", find node.exe (from this folder's
-    runtime\ folder) and tick "Private". Also make sure Windows calls this
+    "Allow an app through firewall", find VoxelCraft Server.exe and tick
+    "Private". Also make sure Windows calls this
     network "Private", not "Public" (Settings > Network > your Wi-Fi > Private).
   * "Port 8080 is already in use": the server is already running in another
     window, or use --port 8081.
   * "The game page is out of date": press Ctrl+F5 in the browser.
 
-The runtime\ folder holds a copy of Node.js (node.exe), so nothing needs to be
-installed. Copy the whole VoxelCraft-Server folder to move it to another PC.
-Private house settings are stored scrambled, outside this folder, and are not
-copied with it: set them again on a new PC with  Start Server.bat --set-secrets
+"VoxelCraft Server.exe" holds everything the server needs, so nothing needs to
+be installed and it can live in any folder.

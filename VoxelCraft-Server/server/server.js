@@ -22,7 +22,7 @@ const SHIRT_COLORS = 8; // must match PLAYER_SHIRTS in the client
 const TIME_SYNC_SECONDS = 5;
 
 // ---------------------------------------------------------------------------
-// Settings: `Start Server.bat --port 8080 --world world1`
+// Settings: `"VoxelCraft Server.exe" --port 8080 --world world1`
 // ---------------------------------------------------------------------------
 function argValue(flag, fallback) {
   const i = process.argv.indexOf(flag);
@@ -31,20 +31,26 @@ function argValue(flag, fallback) {
 const PORT = Number(argValue('--port', process.env.PORT || 8080));
 const WORLD_NAME = String(argValue('--world', 'world1')).replace(/[^A-Za-z0-9_-]/g, '_');
 
+// Built into "VoxelCraft Server.exe" (see build-exe.js), the game page comes
+// from inside the exe; run from source, it comes from public/.
+const BUNDLED = typeof __VC_ASSETS__ !== 'undefined';
 const ROOT = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
-const WORLD_DIR = path.join(ROOT, 'worlds', WORLD_NAME);
+const LAUNCH = BUNDLED ? `"${path.basename(process.execPath)}"` : 'runtime\\node.exe server\\server.js';
+// Saves, play time and secrets live in local app data, not next to the exe.
+const SECRETS = require('./secrets');
+const WORLDS_DIR = path.join(SECRETS.DATA_DIR, 'worlds');
+const WORLD_DIR = path.join(WORLDS_DIR, WORLD_NAME);
 const PLAYERS_DIR = path.join(WORLD_DIR, 'players');
 const WORLD_FILE = path.join(WORLD_DIR, 'world.json');
 
-// House secrets (the bedtime word, Butt's password): only scrambled hashes,
-// kept outside the game folder. Set them with `Start Server.bat --set-secrets`.
-const SECRETS = require('./secrets');
+// House secrets (the bedtime word, Butt's password): only scrambled hashes.
+// Set them with `"VoxelCraft Server.exe" --set-secrets`.
 if (process.argv.includes('--set-secrets')) {
-  SECRETS.setupInteractive(ROOT).then(() => process.exit(0));
+  SECRETS.setupInteractive(BUNDLED ? null : ROOT).then(() => process.exit(0));
   return;
 }
-if (fs.existsSync(path.join(ROOT, 'secrets.json'))) {
+if (!BUNDLED && fs.existsSync(path.join(ROOT, 'secrets.json'))) {
   console.log('  !! secrets.json is no longer used and shows the secrets to anyone. Run --set-secrets to replace it.');
 }
 if (!SECRETS.hasButtPassword()) {
@@ -163,7 +169,13 @@ const httpServer = http.createServer((req, res) => {
     res.writeHead(403).end('Forbidden');
     return;
   }
-  fs.readFile(file, (err, data) => {
+  const readPublic = BUNDLED
+    ? (cb) => {
+        const b64 = __VC_ASSETS__[path.relative(PUBLIC_DIR, file).split(path.sep).join('/')];
+        b64 === undefined ? cb(new Error('missing')) : cb(null, Buffer.from(b64, 'base64'));
+      }
+    : (cb) => fs.readFile(file, cb);
+  readPublic((err, data) => {
     if (err) {
       res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
       return;
@@ -216,7 +228,7 @@ function onlineNames() {
 const PLAY_LIMIT_MS = 60 * 60 * 1000;
 const PLAYERS_TO_START = 2;
 const WEEKDAY_OPEN_HOUR = 15; // 3 pm
-const PLAYTIME_FILE = path.join(ROOT, 'worlds', 'playtime.json'); // shared by every world
+const PLAYTIME_FILE = path.join(WORLDS_DIR, 'playtime.json'); // shared by every world
 const TIME_UP_TEXT = 'Your work is saved, come back again tomorrow.';
 const CLOSED_TEXT = 'Your work is saved. On weekdays the server opens at 3 pm.';
 const CLOSED_JOIN_TEXT = 'On weekdays (Monday to Friday) the server opens at 3 pm. Come back then!';
@@ -783,12 +795,18 @@ function lanAddresses() {
 httpServer.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
     console.error(`\n  Port ${PORT} is already in use. Is the server already running in another window?`);
-    console.error(`  To use another port, run:  "Start Server.bat" --port 8081\n`);
+    console.error(`  To use another port, run:  ${LAUNCH} --port 8081\n`);
   } else {
     console.error('\n  Server failed to start:', err.message, '\n');
   }
-  process.exit(1);
+  exitAfterEnter(1);
 });
+// Double-clicked, the window would vanish before the message could be read.
+function exitAfterEnter(code) {
+  if (!BUNDLED || !process.stdin.isTTY) process.exit(code);
+  console.error('  Press Enter to close this window.');
+  process.stdin.once('data', () => process.exit(code)).resume();
+}
 
 httpServer.listen(PORT, '0.0.0.0', () => {
   const addrs = lanAddresses();
@@ -809,7 +827,6 @@ httpServer.listen(PORT, '0.0.0.0', () => {
   console.log('');
   console.log(`  World: ${WORLD_NAME} (seed ${world.seed})${isNewWorld ? ' - brand new' : ''}`);
   if (archivedOldWorld) console.log(`  (The old-terrain world was kept in ${archivedOldWorld})`);
-  console.log(`  Saves: ${WORLD_DIR}`);
   console.log('  To stop: press Ctrl+C or close this window (the world is saved).');
   console.log(line);
   saveWorld();
