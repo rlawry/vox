@@ -12,7 +12,7 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 12;
+const PROTOCOL = 13;
 
 const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');
 const V = require('../public/shared/voxel-shared.js');
@@ -373,7 +373,9 @@ function cleanState(m) {
     m: false,            // creative mode: never on the server
     d: !!m.d,            // dead
     hu: !!m.hu,          // just got hurt (red flash)
-    h: Number.isInteger(m.h) && m.h >= 0 && m.h < 256 ? m.h : 0 // held item id
+    h: Number.isInteger(m.h) && m.h >= 0 && m.h < 256 ? m.h : 0, // held item id
+    // worn armor ids: helmet, chestplate, leggings, boots (0 = none)
+    a: [0, 1, 2, 3].map(i => (Array.isArray(m.a) && Number.isInteger(m.a[i]) && m.a[i] >= 0 && m.a[i] < 256 ? m.a[i] : 0))
   };
 }
 

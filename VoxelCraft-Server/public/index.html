@@ -195,6 +195,39 @@
     100% { transform: rotate(0deg) scale(1); }
   }
   #hearts-bar.hurt { animation: hearts-shake 0.4s; }
+  /* Armor shields sit above the hearts; each icon is 2 armor points. */
+  #armor-bar {
+    width: 100%;
+    padding: 0 4px;
+    font-size: 13px;
+    text-shadow: 1px 1px 0 #000;
+  }
+  #armor-bar span { display: inline-block; }
+  #armor-bar .half { opacity: 0.55; }
+  #armor-bar .empty { filter: grayscale(1); opacity: 0.25; }
+  /* The backpack: the last slot on the hotbar, opens the inventory. */
+  #hotbar .backpack-slot {
+    margin-left: 6px;
+    background: #8a6a45;
+    border-top-color: #4a3519;
+    border-left-color: #4a3519;
+    border-right-color: #d9b98a;
+    border-bottom-color: #d9b98a;
+  }
+  #hotbar .backpack-slot:hover { filter: brightness(1.12); }
+  /* Armor: a figure of you with a slot for each piece beside it. */
+  .armor-panel { display: flex; gap: 8px; align-items: center; justify-content: center; }
+  #armor-figure {
+    background: linear-gradient(#5b6b80, #3b4655);
+    border: 2px solid #373737;
+    border-radius: 4px;
+    image-rendering: pixelated;
+  }
+  .armor-slots { display: flex; flex-direction: column; gap: 6px; }
+  .armor-slot .armor-ghost { opacity: 0.22; filter: grayscale(1) brightness(1.6); }
+  .armor-col { width: 190px; }
+  .armor-points { font-size: 11px; font-weight: bold; margin-top: 6px; min-height: 14px; }
+  .armor-note { font-size: 10.5px; margin-top: 4px; }
   #hunger-bar span { display: inline-block; }
   #hunger-bar.hungry span { animation: hunger-jiggle 0.9s ease-in-out infinite; }
   @keyframes hunger-jiggle {
@@ -512,8 +545,12 @@
   /* Inventory & Crafting Layout */
   .inv-layout {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: auto auto auto;
+    justify-content: center;
     gap: 14px;
+  }
+  @media (max-width: 1040px) {
+    .inv-layout { grid-template-columns: auto auto; }
   }
   @media (max-width: 680px) {
     .inv-layout { grid-template-columns: 1fr; }
@@ -958,6 +995,7 @@
 <!-- Bottom Health/Hunger & 9-Slot Hotbar -->
 <div id="hud-bottom">
   <div id="held-name"></div>
+  <div id="armor-bar" style="display:none"></div>
   <div id="status-bars">
     <div id="hearts-bar">❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️</div>
     <div id="hunger-bar">🍗🍗🍗🍗🍗🍗🍗🍗🍗🍗</div>
@@ -977,7 +1015,6 @@
   <button class="touch-btn" id="tbtn-sneak" aria-label="Sneak">&#9660;</button>
   <div id="touch-top">
     <button class="touch-btn" id="tbtn-pause" title="Menu">&#9208;</button>
-    <button class="touch-btn" id="tbtn-inv" title="Inventory">&#127890;</button>
     <button class="touch-btn" id="tbtn-drop" title="Drop one">&#11015;</button>
     <button class="touch-btn" id="tbtn-chat" title="Chat">&#128172;</button>
     <button class="touch-btn" id="tbtn-full" title="Full screen">&#9974;</button>
@@ -1062,7 +1099,7 @@
 
 <!-- INVENTORY & 3x3 CRAFTING MODAL -->
 <div id="inv-modal" class="modal-backdrop hidden">
-  <div class="mc-panel" style="max-width:740px;">
+  <div class="mc-panel" style="max-width:1000px;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
       <strong style="font-size:16px;">INVENTORY &amp; CRAFTING (Press E or Esc to Close)</strong>
       <button class="mc-btn mc-btn-red" id="btn-close-inv" style="padding:4px 10px;">✕ Close</button>
@@ -1092,6 +1129,16 @@
         <div class="inv-grid" id="backpack-grid" style="margin-bottom:10px;"></div>
         <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">Active Hotbar (Slots 1–9)</div>
         <div class="inv-grid" id="inv-hotbar-grid"></div>
+      </div>
+
+      <div class="armor-col">
+        <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">Armor</div>
+        <div class="armor-panel">
+          <canvas id="armor-figure" width="128" height="208"></canvas>
+          <div class="armor-slots" id="armor-slots"></div>
+        </div>
+        <div class="armor-points" id="armor-points"></div>
+        <div class="armor-note">Drag armor onto its slot (or click it) to wear it. Click a worn piece to take it off.</div>
       </div>
     </div>
   </div>
@@ -1180,7 +1227,7 @@
   // The game is always played on a server: open it from the address the
   // server window shows (http://...), then join the shared world.
   // =========================================================================
-  const NET_PROTOCOL = 12; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 13; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -1313,6 +1360,7 @@
           s: !!player.swinging,
           f: !!player.flying,
           h: held ? held.id : 0,
+          a: game.armor.map(st => (st ? st.id : 0)),
           m: game.mode === 'creative',
           d: !!game.dead,
           hu: game.hurtCooldown > 0.5 && !game.dead // just took a hit: others see a red flash
@@ -1394,6 +1442,7 @@
       r.tyaw = st.yaw; r.tpitch = st.pitch;
       r.c = !!st.c; r.s = !!st.s; r.f = !!st.f; r.h = st.h | 0;
       r.m = !!st.m; r.d = !!st.d; r.hu = !!st.hu;
+      r.a = Array.isArray(st.a) ? st.a : null;
     },
 
     removeRemote(name) {
@@ -1643,7 +1692,7 @@
 
     // We died: everything we carry falls where we stood, for anyone to grab.
     onDeath(cause) {
-      const stacks = [...game.inventory, ...game.craftSlots, game.cursorItem].filter(st => st && st.count > 0);
+      const stacks = [...game.inventory, ...game.armor, ...game.craftSlots, game.cursorItem].filter(st => st && st.count > 0);
       for (const st of stacks) {
         this.sendDrop({
           x: player.x + (Math.random() - 0.5) * 1.2,
@@ -1656,9 +1705,11 @@
         });
       }
       game.inventory.fill(null);
+      game.armor.fill(null);
       game.craftSlots.fill(null);
       game.cursorItem = null;
       renderHotbar();
+      renderStatusBars();
       this.send({ t: 'died', cause });
       this.saveProfile(true); // so a refresh can't bring the items back
     },
@@ -2209,6 +2260,23 @@
   // Torches on the side of a block (see VoxelShared.WALL_TORCH_BASE): world
   // blocks only; breaking one gives back a normal Glow Torch.
   for (let i = 0; i < 4; i++) ITEMS[VoxelShared.WALL_TORCH_BASE + i] = { ...ITEMS[25], drop: 25 };
+  // Armor: four pieces in three tiers. Each piece adds armor points (shown as
+  // shields over the hearts; 20 = all ten). Full wood = 7, iron = 15,
+  // diamond = 20. Each point blocks 4% of a hit, so full diamond blocks 80%.
+  const ARMOR_SLOT_NAMES = ['Helmet', 'Chestplate', 'Leggings', 'Boots'];
+  const ARMOR_TIERS = [
+    { name: 'Wooden',  base: 82, color: '#a67c46', points: [1, 3, 2, 1], mat: 6, extra: { id: 55, count: 1 } },
+    { name: 'Iron',    base: 86, color: '#e4e4e7', points: [2, 6, 5, 2], mat: 40 },
+    { name: 'Diamond', base: 90, color: '#3ad4de', points: [3, 8, 6, 3], mat: 32 }
+  ];
+  const ARMOR_MAT_COUNTS = [5, 8, 7, 4];
+  const ARMOR_MAX = 20, ARMOR_BLOCK_PER_POINT = 0.04;
+  for (const tier of ARMOR_TIERS) {
+    for (let slot = 0; slot < 4; slot++) {
+      ITEMS[tier.base + slot] = { name: `${tier.name} ${ARMOR_SLOT_NAMES[slot]}`, isBlock: false, icon: '🛡️',
+                                  iconColor: tier.color, armor: tier.points[slot], armorSlot: slot };
+    }
+  }
   const IS_WATER = VoxelShared.IS_WATER;
   const BUCKET_ID = 53, WATER_BUCKET_ID = 54;
   const BED_ID = 70;
@@ -2258,6 +2326,16 @@
     { name: 'Climbing Rope (x4)', ingredients: [{ id: 55, count: 8 }], output: { id: 75, count: 4 } },
     { name: 'Incubator',          ingredients: [{ id: 56, count: 1 }, { id: 31, count: 2 }, { id: 30, count: 2 }], output: { id: 58, count: 1 } }
   ];
+  // Armor: helmet 5, chestplate 8, leggings 7, boots 4 of the material.
+  // Wooden armor is laced with a String, so it can't clash with the
+  // Crafting Table (4 planks) or the Chest (8 planks).
+  for (const tier of ARMOR_TIERS) {
+    for (let slot = 0; slot < 4; slot++) {
+      const ingredients = [{ id: tier.mat, count: ARMOR_MAT_COUNTS[slot] }];
+      if (tier.extra) ingredients.push({ ...tier.extra });
+      RECIPES.push({ name: ITEMS[tier.base + slot].name, ingredients, output: { id: tier.base + slot, count: 1 } });
+    }
+  }
 
   // ---- Furnace smelting & fuel tables -------------------------------------
   const { SMELT_RECIPES, FUEL_VALUES, SMELT_SECONDS } = VoxelShared;
@@ -3836,8 +3914,15 @@
     mining: { key: null, x: 0, y: 0, z: 0, blockId: 0, progress: 0, total: 0, soundTimer: 0 },
     visitedLandmarks: new Set(),
     claimedQuests: new Set(),
-    inventory: new Array(36).fill(null)
+    inventory: new Array(36).fill(null),
+    armor: [null, null, null, null] // helmet, chestplate, leggings, boots
   };
+
+  function armorPoints() {
+    let pts = 0;
+    for (const st of game.armor) if (st && ITEMS[st.id]?.armor) pts += ITEMS[st.id].armor;
+    return Math.min(ARMOR_MAX, pts);
+  }
 
   const player = {
     x: 0.5, y: 24, z: 0.5,
@@ -3973,6 +4058,7 @@
         flying: game.mode === 'creative' ? player.flying : false
       },
       inventory: game.inventory,
+      armor: game.armor,
       minedCount: game.minedCount,
       killedCount: game.killedCount,
       visitedLandmarks: Array.from(game.visitedLandmarks),
@@ -4025,6 +4111,11 @@
     } else {
       setDefaultStarterInventory();
     }
+    // Only a piece that belongs in a slot is worn there.
+    game.armor = [0, 1, 2, 3].map(slot => {
+      const st = Array.isArray(data.armor) ? data.armor[slot] : null;
+      return st && ITEMS[st.id]?.armorSlot === slot ? { id: st.id, count: 1 } : null;
+    });
     // Saves from before recipe discovery: unlock what they already carry, quietly.
     checkRecipeDiscovery(true);
 
@@ -4760,6 +4851,13 @@
       return;
     }
 
+    // Right-click an armor piece to put it on.
+    if (held && ITEMS[held.id]?.armorSlot !== undefined) {
+      const name = ITEMS[held.id].name;
+      if (equipArmorFromInv(game.selectedSlot)) showToast(`You put on the ${name}.`);
+      return;
+    }
+
     if (held && ITEMS[held.id]?.food && game.mode === 'survival') {
       const def = ITEMS[held.id];
       if (game.hunger >= 20 && game.health >= 20 && (game.stomach || 0) >= STOMACH_MAX) {
@@ -5307,6 +5405,12 @@
     if (game.mode === 'creative' || game.dead) return; // Creative is invulnerable
     if (game.sleeping) wakeUp(true);
     game.hurtCooldown = 0.85;
+    // Armor softens hits from mobs, players, arrows and TNT, not falls or hunger.
+    const pts = armorPoints();
+    const unarmored = cause === 'fall' || cause === 'starve' || (typeof cause === 'string' && cause.startsWith('fall:'));
+    if (pts > 0 && amount > 0 && !unarmored) {
+      amount = Math.max(0.5, Math.round(amount * (1 - pts * ARMOR_BLOCK_PER_POINT) * 2) / 2);
+    }
     game.health = Math.max(0, game.health - amount);
     sfx.hurt();
     renderStatusBars();
@@ -5785,6 +5889,31 @@
     }
   }
 
+  // Armor worn over the player model. Each entry is [part, centre, size,
+  // colour]: the centre is relative to the part's pivot (the neck for the
+  // head, the hip for the body, the shoulder for an arm, the top of a leg).
+  function armorParts(ids, dims) {
+    const { legLen, bodyH, head } = dims;
+    const out = [];
+    if (!ids) return out;
+    const colOf = (id, k) => {
+      const def = ITEMS[id];
+      return def && def.armorSlot !== undefined ? hexRgb(def.iconColor).map(v => v * k) : null;
+    };
+    const helm = colOf(ids[0], 1), chest = colOf(ids[1], 1), legs = colOf(ids[2], 0.9), boots = colOf(ids[3], 0.8);
+    if (helm) {
+      out.push(['head', [0, head * 0.86, 0], [head + 0.08, head * 0.4 + 0.02, head + 0.08], helm]);   // cap
+      out.push(['head', [0, head * 0.52, -0.05], [head + 0.08, head * 0.5, head * 0.78], helm]);    // sides and back
+    }
+    if (chest) {
+      out.push(['body', [0, bodyH * 0.52, 0], [0.56, bodyH * 0.92, 0.33], chest]);
+      out.push(['arm', [0, -0.1, 0], [0.27, 0.24, 0.29], chest]);                                  // shoulder pads
+    }
+    if (legs) out.push(['leg', [0, -legLen * 0.34, 0], [0.28, legLen * 0.68, 0.3], legs]);
+    if (boots) out.push(['leg', [0, -legLen + 0.1, 0.015], [0.29, 0.21, 0.31], boots]);
+    return out;
+  }
+
   function appendPlayerModel(arr, r) {
     setDynLight(r.x, r.y + 1, r.z);
     const sky = dynSkyLight, blk = dynBlockLight;
@@ -5820,8 +5949,19 @@
       appendOrientedBox(arr, add(hip, R, 0.125 * side), R, B, C, [0, -legLen / 2, 0], [0.24, legLen, 0.26], PANTS, sky, blk);
     }
 
+    const armor = armorParts(r.a, { legLen, bodyH, head });
+    const tint = (col) => (hurt ? RED : col);
+    for (const [part, c, sz, col] of armor) {
+      if (part !== 'leg') continue;
+      for (const side of [-1, 1]) {
+        const [B, C] = axes(walk * side);
+        appendOrientedBox(arr, add(hip, R, 0.125 * side), R, B, C, c, sz, tint(col), sky, blk);
+      }
+    }
+
     // Body, leaning forward while sneaking
     const [Bt, Ct] = axes(-0.45 * crouch);
+    for (const [part, c, sz, col] of armor) if (part === 'body') appendOrientedBox(arr, hip, R, Bt, Ct, c, sz, tint(col), sky, blk);
     appendOrientedBox(arr, hip, R, Bt, Ct, [0, bodyH / 2, 0], [0.5, bodyH, 0.27], shirt, sky, blk);
     const neck = add(hip, Bt, bodyH);
 
@@ -5833,6 +5973,7 @@
     for (const side of [-1, 1]) {
       appendOrientedBox(arr, neck, R, Bh, Ch, [0.1 * side, head * 0.55, head / 2 + 0.01], [0.09, 0.07, 0.02], EYES, sky, blk);
     }
+    for (const [part, c, sz, col] of armor) if (part === 'head') appendOrientedBox(arr, neck, R, Bh, Ch, c, sz, tint(col), sky, blk);
 
     // Arms: swing opposite the legs; the right arm chops while mining/attacking
     for (const side of [-1, 1]) {
@@ -5842,6 +5983,7 @@
       const shoulder = add(add(neck, Bt, -0.08), R, 0.36 * side);
       appendOrientedBox(arr, shoulder, R, B, C, [0, -0.33, 0], [0.2, 0.66, 0.22], SKIN, sky, blk);
       appendOrientedBox(arr, shoulder, R, B, C, [0, -0.13, 0], [0.22, 0.28, 0.24], shirt, sky, blk);
+      for (const [part, c, sz, col] of armor) if (part === 'arm') appendOrientedBox(arr, shoulder, R, B, C, c, sz, tint(col), sky, blk);
 
       // What they're holding, in the right hand
       if (side === 1 && r.h && ITEMS[r.h]) {
@@ -5892,6 +6034,9 @@
       return [handle(0.5),
               [[0.07, 0.16, 0], [0.12, 0.15, 0.045], mat],
               [[0.145, 0.16, 0], [0.04, 0.22, 0.045], dark]];
+    }
+    if (def.armorSlot !== undefined) {
+      return [[[0, 0, 0], [0.2, 0.17, 0.07], mat], [[0, 0.07, 0], [0.21, 0.04, 0.075], dark]];
     }
     if (/Sword/.test(def.name)) {
       return [[[0, -0.2, 0], [0.05, 0.05, 0.05], dark],          // pommel
@@ -6388,6 +6533,9 @@
     45: 'axe', 46: 'axe', 47: 'axe', 48: 'axe',
     49: 'sword', 50: 'sword', 51: 'sword', 33: 'sword'
   };
+  for (const tier of ARMOR_TIERS) {
+    ['helmet', 'chestplate', 'leggings', 'boots'].forEach((kind, slot) => { TOOL_ART[tier.base + slot] = kind; });
+  }
   const TIER_COLORS = { // [main, light edge, dark edge]
     '#a67c46': ['#b98c52', '#dcb57c', '#6e4c22'], // wood
     '#8a8a8a': ['#8c8c8c', '#bdbdbd', '#4f4f4f'], // stone
@@ -6432,6 +6580,23 @@
       poly([15, 8, 21, 3, 28, 6, 29, 14, 25, 20, 19, 15], main);
       line([22, 4.5, 27.4, 7, 27.6, 13], 1.4, light);
       line([18, 13.5, 22, 17], 1.4, dark);
+    } else if (kind === 'helmet') {
+      poly([5, 25, 5, 14, 8, 8, 16, 5, 24, 8, 27, 14, 27, 25, 21, 25, 21, 17, 11, 17, 11, 25], main);
+      line([8, 14, 10, 9.5, 16, 7.5], 1.6, light);
+      line([12, 15, 20, 15], 1.4, dark);
+    } else if (kind === 'chestplate') {
+      poly([4, 9, 11, 5, 14, 8, 18, 8, 21, 5, 28, 9, 26, 16, 23, 15, 23, 27, 9, 27, 9, 15, 6, 16], main);
+      line([11, 11, 11, 25], 1.4, light);
+      line([16, 11, 16, 25], 1.2, dark);
+    } else if (kind === 'leggings') {
+      poly([8, 5, 24, 5, 25, 28, 18, 28, 16, 13, 14, 28, 7, 28], main);
+      line([8.5, 9, 23.5, 9], 1.6, dark);
+      line([10, 11, 9.4, 26], 1.4, light);
+    } else if (kind === 'boots') {
+      poly([4, 13, 11, 13, 11, 22, 15, 22, 15, 28, 4, 28], main);
+      poly([17, 11, 24, 11, 24, 20, 28, 20, 28, 26, 17, 26], main);
+      line([5.5, 15, 5.5, 26], 1.3, light);
+      line([18.5, 13, 18.5, 24], 1.3, light);
     } else {
       line([8, 24, 26, 6], 7, OUT);
       line([8, 24, 26, 6], 4.4, main);
@@ -6590,7 +6755,7 @@
   // hand over part of the stack and leave the source intact — duplicating it.
   // With dryRun, only reports whether it would all fit.
   function addItemToInventory(itemId, count = 1, dryRun = false) {
-    const maxStack = ITEMS[itemId]?.damage ? 1 : 64;
+    const maxStack = maxStackFor(itemId);
     const topUps = [];   // [slotIndex, amount] merged into existing stacks
     const newSlots = []; // [slotIndex, amount] placed into empty slots
     let remaining = count;
@@ -6700,6 +6865,15 @@
       });
       hb.appendChild(div);
     }
+    // The backpack, at the far right: opens the inventory (same as E).
+    const bag = document.createElement('div');
+    bag.className = 'slot backpack-slot';
+    bag.title = 'Backpack (E)';
+    bag.innerHTML = '<span>🎒</span>';
+    bag.addEventListener('click', () => {
+      if (game.started && !game.paused && !game.invOpen && !game.dead) openInventoryModal();
+    });
+    hb.appendChild(bag);
   }
 
   function renderStatusBars() {
@@ -6708,9 +6882,20 @@
     const bars = document.getElementById('status-bars');
     if (game.mode === 'creative') {
       bars.style.visibility = 'hidden';
+      document.getElementById('armor-bar').style.display = 'none';
       return;
     }
     bars.style.visibility = 'visible';
+    const armorBar = document.getElementById('armor-bar');
+    const pts = armorPoints();
+    if (armorBar.dataset.key !== String(pts)) {
+      armorBar.dataset.key = String(pts);
+      armorBar.style.display = pts > 0 ? '' : 'none';
+      armorBar.innerHTML = Array.from({ length: 10 }, (_, i) => {
+        const v = pts - i * 2;
+        return `<span class="${v >= 2 ? 'full' : v === 1 ? 'half' : 'empty'}">🛡️</span>`;
+      }).join('');
+    }
     const fullHearts = Math.ceil(game.health / 2);
     const fullHunger = Math.ceil(game.hunger / 2);
     document.getElementById('hearts-bar').textContent = '❤️'.repeat(fullHearts) + '🖤'.repeat(Math.max(0, 10 - fullHearts));
@@ -6935,6 +7120,7 @@
       bindDragSlot(div, `inv:${i}`);
       div.addEventListener('click', () => {
         if (!game.inventory[i]) return;
+        if (equipArmorFromInv(i)) return;
         // Move to the crafting grid, or else swap into the selected hotbar slot
         if (!sendToCraftGrid(i)) {
           const tmp = game.inventory[game.selectedSlot];
@@ -6957,6 +7143,7 @@
       bindDragSlot(div, `inv:${i}`);
       div.addEventListener('click', () => {
         if (!game.inventory[i]) return;
+        if (equipArmorFromInv(i)) return;
         if (sendToCraftGrid(i)) {
           renderInventoryModal();
           renderHotbar();
@@ -6964,6 +7151,140 @@
       });
       ihb.appendChild(div);
     }
+    renderArmorPanel();
+  }
+
+  // ---- Armor slots and the figure beside them ----------------------------------
+  // Wear an armor piece from an inventory slot (swapping out what was worn).
+  function equipArmorFromInv(i) {
+    const st = game.inventory[i];
+    const slot = st ? ITEMS[st.id]?.armorSlot : undefined;
+    if (slot === undefined) return false;
+    game.inventory[i] = game.armor[slot];
+    game.armor[slot] = { id: st.id, count: 1 };
+    sfx.pickup();
+    renderStatusBars();
+    if (game.invOpen) renderInventoryModal();
+    renderHotbar();
+    return true;
+  }
+
+  function unequipArmor(slot) {
+    if (!game.armor[slot]) return;
+    let free = -1;
+    for (let i = 9; i < 36 && free < 0; i++) if (!game.inventory[i]) free = i;
+    for (let i = 0; i < 9 && free < 0; i++) if (!game.inventory[i]) free = i;
+    if (free < 0) { showToast('No room in your backpack.'); return; }
+    game.inventory[free] = game.armor[slot];
+    game.armor[slot] = null;
+    sfx.pickup();
+    renderStatusBars();
+    renderInventoryModal();
+    renderHotbar();
+  }
+
+  function renderArmorPanel() {
+    const box = document.getElementById('armor-slots');
+    box.innerHTML = '';
+    for (let slot = 0; slot < 4; slot++) {
+      const div = document.createElement('div');
+      div.className = 'slot armor-slot';
+      renderSlotVisual(div, game.armor[slot]);
+      if (!game.armor[slot]) {
+        div.title = ARMOR_SLOT_NAMES[slot];
+        const ghost = document.createElement('div');
+        ghost.className = 'block-swatch item-art armor-ghost';
+        ghost.style.backgroundImage = `url(${toolIconURL(ARMOR_TIERS[0].base + slot)})`;
+        div.appendChild(ghost);
+      }
+      bindDragSlot(div, `armor:${slot}`);
+      div.addEventListener('click', () => unequipArmor(slot));
+      box.appendChild(div);
+    }
+    const pts = armorPoints();
+    document.getElementById('armor-points').textContent =
+      pts ? `🛡️ ${pts}/${ARMOR_MAX}: blocks ${Math.round(pts * ARMOR_BLOCK_PER_POINT * 100)}% of each hit` : 'No armor on';
+    renderStatusBars();
+    drawArmorFigure();
+  }
+
+  // A small flat-shaded drawing of you, turned a little to one side, wearing
+  // what is in the armor slots. Same proportions as the 3D player model.
+  function figureBoxes(armorIds, shirt) {
+    const legLen = 0.7, bodyH = 0.66, head = 0.46;
+    const neckY = legLen + bodyH, shoulderY = neckY - 0.08;
+    const out = [];
+    const box = (c, sz, col) => out.push({ c, s: sz, col });
+    for (const side of [-1, 1]) box([0.125 * side, legLen / 2, 0], [0.24, legLen, 0.26], PANTS_COL);
+    box([0, legLen + bodyH / 2, 0], [0.5, bodyH, 0.27], shirt);
+    box([0, neckY + head / 2, 0], [head, head, head], SKIN_COL);
+    box([0, neckY + head - 0.05, -0.01], [head + 0.03, 0.12, head + 0.03], HAIR);
+    box([0, neckY + head * 0.6, -head / 2 + 0.03], [head + 0.03, head * 0.75, 0.1], HAIR);
+    for (const side of [-1, 1]) box([0.1 * side, neckY + head * 0.55, head / 2 + 0.01], [0.09, 0.07, 0.02], EYES);
+    for (const side of [-1, 1]) {
+      box([0.36 * side, shoulderY - 0.33, 0], [0.2, 0.66, 0.22], SKIN_COL);
+      box([0.36 * side, shoulderY - 0.13, 0], [0.22, 0.28, 0.24], shirt);
+    }
+    for (const [part, c, sz, col] of armorParts(armorIds, { legLen, bodyH, head })) {
+      if (part === 'head') box([c[0], neckY + c[1], c[2]], sz, col);
+      else if (part === 'body') box([c[0], legLen + c[1], c[2]], sz, col);
+      else if (part === 'arm') for (const side of [-1, 1]) box([0.36 * side + c[0], shoulderY + c[1], c[2]], sz, col);
+      else for (const side of [-1, 1]) box([0.125 * side + c[0], legLen + c[1], c[2]], sz, col); // legs
+    }
+    return out;
+  }
+
+  let figureSpinRaf = 0;
+  function drawArmorFigure() {
+    const cv = document.getElementById('armor-figure');
+    if (!cv) return;
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, cv.width, cv.height);
+    const ids = game.armor.map(st => (st ? st.id : 0));
+    const boxes = figureBoxes(ids, shirtFor(net.name || ''));
+    // Gentle turn back and forth while the inventory is open.
+    const yaw = -0.55 + Math.sin(performance.now() / 1400) * 0.35;
+    const tilt = 0.22;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), ct = Math.cos(tilt), st = Math.sin(tilt);
+    const scale = 98, ox = cv.width / 2, oy = cv.height - 14;
+    const xf = (x, y, z) => {
+      const xr = x * cy + z * sy, zr = -x * sy + z * cy;
+      return [xr, y * ct - zr * st, zr * ct + y * st]; // screen x, screen up, depth toward us
+    };
+    const light = [0.35, 0.8, 0.5];
+    const faces = [];
+    const FACE_DEFS = [ // normal, then the 4 corner signs
+      [[1, 0, 0], [[1, -1, -1], [1, 1, -1], [1, 1, 1], [1, -1, 1]]],
+      [[-1, 0, 0], [[-1, -1, 1], [-1, 1, 1], [-1, 1, -1], [-1, -1, -1]]],
+      [[0, 1, 0], [[-1, 1, -1], [-1, 1, 1], [1, 1, 1], [1, 1, -1]]],
+      [[0, -1, 0], [[-1, -1, 1], [-1, -1, -1], [1, -1, -1], [1, -1, 1]]],
+      [[0, 0, 1], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]]],
+      [[0, 0, -1], [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]]]
+    ];
+    for (const b of boxes) {
+      for (const [n, corners] of FACE_DEFS) {
+        const nt = xf(n[0], n[1], n[2]);
+        if (nt[2] <= 0.001) continue; // facing away
+        const pts = corners.map(([a, bb, c]) => xf(b.c[0] + a * b.s[0] / 2, b.c[1] + bb * b.s[1] / 2, b.c[2] + c * b.s[2] / 2));
+        const depth = pts.reduce((d, p) => d + p[2], 0) / 4;
+        const lit = 0.55 + 0.45 * Math.max(0, nt[0] * light[0] + nt[1] * light[1] + nt[2] * light[2]);
+        faces.push({ pts, depth, col: b.col, lit });
+      }
+    }
+    faces.sort((a, b) => a.depth - b.depth);
+    for (const f of faces) {
+      const [r, gg, bl] = f.col.map(v => Math.round(Math.min(1, v * f.lit) * 255));
+      g.beginPath();
+      f.pts.forEach((p, i) => (i ? g.lineTo : g.moveTo).call(g, ox + p[0] * scale, oy - p[1] * scale));
+      g.closePath();
+      g.fillStyle = `rgb(${r},${gg},${bl})`;
+      g.fill();
+      g.strokeStyle = `rgba(0,0,0,0.25)`;
+      g.lineWidth = 0.8;
+      g.stroke();
+    }
+    cancelAnimationFrame(figureSpinRaf);
+    if (game.invOpen && !game.openFurnace && !game.openChest) figureSpinRaf = requestAnimationFrame(drawArmorFigure);
   }
 
   // =========================================================================
@@ -7321,7 +7642,7 @@
   let suppressSlotClickUntil = 0;
 
   function maxStackFor(id) {
-    return ITEMS[id]?.damage ? 1 : 64;
+    return ITEMS[id]?.damage || ITEMS[id]?.armor ? 1 : 64;
   }
 
   function parseDragRef(key) {
@@ -7332,6 +7653,7 @@
   function getRefStack(ref) {
     switch (ref.kind) {
       case 'inv': return game.inventory[ref.arg] || null;
+      case 'armor': return game.armor[ref.arg] || null;
       case 'craft': return game.craftSlots[ref.arg] || null;
       case 'furnace': {
         const f = world.furnaces.get(game.openFurnace);
@@ -7352,6 +7674,7 @@
 
   function setRefStack(ref, stack) {
     if (ref.kind === 'inv') game.inventory[ref.arg] = stack;
+    else if (ref.kind === 'armor') game.armor[ref.arg] = stack;
     else if (ref.kind === 'craft') game.craftSlots[ref.arg] = stack;
     else if (ref.kind === 'furnace') {
       const f = world.furnaces.get(game.openFurnace);
@@ -7366,6 +7689,7 @@
   // are take-only; Smelt and Fuel only take what the furnace can use there.
   function refAccepts(ref, id) {
     if (ref.kind === 'inv' || ref.kind === 'craft' || ref.kind === 'chest') return true;
+    if (ref.kind === 'armor') return ITEMS[id]?.armorSlot === ref.arg; // only its own kind of piece
     if (ref.kind === 'furnace') {
       if (ref.arg === 'input') return !!SMELT_RECIPES[id];
       if (ref.arg === 'fuel') return !!FUEL_VALUES[id];
@@ -8039,7 +8363,6 @@
     document.getElementById('tbtn-sneak').classList.toggle('on', touchUI.sneakOn);
   });
   touchButton('tbtn-pause', () => { if (!game.paused) openPauseMenu(); });
-  touchButton('tbtn-inv', () => { if (!game.paused && !game.invOpen) openInventoryModal(); });
   touchButton('tbtn-drop', () => dropSelectedItem());
   touchButton('tbtn-chat', () => { if (!net.chatOpen) net.openChat(); });
   touchButton('tbtn-full', () => {

@@ -42,6 +42,12 @@ WHAT YOU CAN DO TOGETHER
   * Make swords, pickaxes, bows and arrows, buckets for water,
     furnaces and more. New recipes unlock as you pick up new
     materials.
+  * Wear armor: a helmet, chestplate, leggings and boots, made of
+    wood (planks + 1 string), iron or diamond. Open your backpack
+    (E, or the backpack slot at the right end of the hotbar) and put
+    each piece in its slot next to the picture of you. Armor shows
+    as shields above your hearts and makes hits hurt less. A full
+    diamond set fills all the shields. Falling still hurts!
 
 
 =====================================================================
@@ -134,7 +140,7 @@ CONTROLS
   Right mouse ........ place blocks, use things, eat, sleep in a bed,
                        shoot a bow (hold, then let go)
   1 to 9 / scroll .... pick what you're holding
-  E .................. inventory and crafting
+  E .................. backpack: inventory, crafting, armor
   Q .................. drop what you're holding
   T .................. chat (Enter to send)
   Tab (hold) ......... see who's playing
