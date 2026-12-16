@@ -37,17 +37,19 @@ const WORLD_DIR = path.join(ROOT, 'worlds', WORLD_NAME);
 const PLAYERS_DIR = path.join(WORLD_DIR, 'players');
 const WORLD_FILE = path.join(WORLD_DIR, 'world.json');
 
-// House secrets (the bedtime word, Butt's password) are kept in secrets.json
-// next to "Start Server.bat". Git ignores that file, so they never go online.
-const SECRETS_FILE = path.join(ROOT, 'secrets.json');
-const SECRETS = (() => {
-  try {
-    return JSON.parse(fs.readFileSync(SECRETS_FILE, 'utf8'));
-  } catch (e) {
-    console.log('  (No secrets.json found: the bedtime word is off and nobody can join as Butt.)');
-    return {};
-  }
-})();
+// House secrets (the bedtime word, Butt's password): only scrambled hashes,
+// kept outside the game folder. Set them with `Start Server.bat --set-secrets`.
+const SECRETS = require('./secrets');
+if (process.argv.includes('--set-secrets')) {
+  SECRETS.setupInteractive(ROOT).then(() => process.exit(0));
+  return;
+}
+if (fs.existsSync(path.join(ROOT, 'secrets.json'))) {
+  console.log('  !! secrets.json is no longer used and shows the secrets to anyone. Run --set-secrets to replace it.');
+}
+if (!SECRETS.hasButtPassword()) {
+  console.log('  (No house secrets set: the bedtime word is off and nobody can join as Butt.)');
+}
 
 // A world made by an older terrain generator would come out scrambled (its
 // edits no longer match the land), so it is moved aside, not deleted, and a
@@ -221,7 +223,6 @@ const CLOSED_JOIN_TEXT = 'On weekdays (Monday to Friday) the server opens at 3 p
 
 const isButt = (name) => nameKey(name) === 'butt';
 // Only the real Butt knows the password, so the name can't be borrowed to dodge the rules.
-const BUTT_PASSWORD = SECRETS.buttPassword || '';
 
 function localDay(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -388,7 +389,7 @@ const handlers = {
     const name = msg.name.trim();
     const key = nameKey(name);
     // Some names need a password: the page then shows a password box.
-    if (isButt(name) && (!BUTT_PASSWORD || msg.password !== BUTT_PASSWORD)) {
+    if (isButt(name) && !SECRETS.checkButtPassword(msg.password)) {
       send(ws, { t: 'reject', needPassword: true,
         reason: msg.password ? 'Wrong password.' : 'This name needs a password.' });
       ws.close();
@@ -503,12 +504,12 @@ const handlers = {
     const text = msg.text.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 200);
     if (!text) return;
     // The secret bedtime word: never shown or logged; saves and stops the server.
-    if (BEDTIME_WORD && text.toLowerCase() === BEDTIME_WORD) {
-      bedtime();
-      return;
-    }
-    log(`<${c.name}> ${text}`);
-    broadcast({ t: 'chat', name: c.name, text });
+    SECRETS.checkBedtimeWord(text, (isBedtime) => {
+      if (isBedtime) return bedtime();
+      if (!clients.has(ws)) return;
+      log(`<${c.name}> ${text}`);
+      broadcast({ t: 'chat', name: c.name, text });
+    });
   },
 
   save(ws, msg) {
@@ -748,7 +749,6 @@ function shutdown(reason) {
 // Bedtime: every client sends its latest state and dissolves to "bye bye";
 // a moment later (once those saves are in) the world is saved and the
 // server stops, the same as Ctrl+C.
-const BEDTIME_WORD = String(SECRETS.bedtimeWord || '').toLowerCase();
 const BEDTIME_SAVE_WAIT_MS = 1500;
 function bedtime() {
   if (shuttingDown) return;
