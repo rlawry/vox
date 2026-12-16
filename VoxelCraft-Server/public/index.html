@@ -2100,8 +2100,8 @@
   const ITEMS = {
     1:  { name: 'Grass Block',    isBlock: true,  tex: 0,  drop: 2,  swatch: '#4ea832', hardness: 0.9,  toolClass: 'shovel' },
     2:  { name: 'Dirt',           isBlock: true,  tex: 2,  drop: 2,  swatch: '#866043', hardness: 0.9,  toolClass: 'shovel' },
-    3:  { name: 'Stone',          isBlock: true,  tex: 3,  drop: 4,  swatch: '#7d7d7d', hardness: 6.0,  toolClass: 'pickaxe' },
-    4:  { name: 'Cobblestone',    isBlock: true,  tex: 4,  drop: 4,  swatch: '#686868', hardness: 6.0,  toolClass: 'pickaxe' },
+    3:  { name: 'Stone',          isBlock: true,  tex: 3,  drop: 4,  swatch: '#999999', hardness: 6.0,  toolClass: 'pickaxe' },
+    4:  { name: 'Cobblestone',    isBlock: true,  tex: 4,  drop: 4,  swatch: '#8e8e8e', hardness: 6.0,  toolClass: 'pickaxe' },
     5:  { name: 'Oak Log',        isBlock: true,  tex: 5,  drop: 5,  swatch: '#6b5132', hardness: 3.4,  toolClass: 'axe' },
     6:  { name: 'Oak Planks',     isBlock: true,  tex: 7,  drop: 6,  swatch: '#b8945f', hardness: 2.8,  toolClass: 'axe' },
     7:  { name: 'Oak Leaves',     isBlock: true,  tex: 8,  drop: 7,  swatch: '#3a8f29', hardness: 0.35 },
@@ -2364,15 +2364,15 @@
 
     // Loose stones: each one a rounded lump with a lit top-left edge and a
     // shaded bottom-right edge, set in darker mortar.
-    const drawStones = (tile, base, v, mortarCol, tones, width = 1.1) => {
+    const drawStones = (tile, base, v, mortarCol, tones, width = 1.1, lit = 16, shade = 14) => {
       const tone = Array.from({ length: v.n }, () => tones[Math.floor(rrand() * tones.length)]);
       const mortar = (x, y) => at(v, v.gap, x, y) < width;
       for (let y = 0; y < 16; y++) {
         for (let x = 0; x < 16; x++) {
           if (mortar(x, y)) { rockPx(tile, x, y, mortarCol); continue; }
           let t = tone[at(v, v.cell, x, y)];
-          if (mortar(x, y - 1) || mortar(x - 1, y)) t += 16;
-          else if (mortar(x, y + 1) || mortar(x + 1, y)) t -= 14;
+          if (mortar(x, y - 1) || mortar(x - 1, y)) t += lit;
+          else if (mortar(x, y + 1) || mortar(x + 1, y)) t -= shade;
           rockPx(tile, x, y, shadeHex(base, t));
         }
       }
@@ -2391,8 +2391,8 @@
         const shape = NUGGETS[shapeIdx];
         const has = (x, y) => shape.some(([sx, sy]) => sx === x && sy === y);
         for (const [sx, sy] of shape) {
-          if (!has(sx, sy + 1)) rockPx(tile, cx + sx, cy + sy + 1, shadeHex(rockBase, -34));
-          if (!has(sx + 1, sy)) rockPx(tile, cx + sx + 1, cy + sy, shadeHex(rockBase, -26));
+          if (!has(sx, sy + 1)) rockPx(tile, cx + sx, cy + sy + 1, shadeHex(rockBase, -24));
+          if (!has(sx + 1, sy)) rockPx(tile, cx + sx + 1, cy + sy, shadeHex(rockBase, -18));
         }
         for (const [sx, sy] of shape) {
           let col = main;
@@ -2405,10 +2405,10 @@
 
     // Every stone-based tile (stone and the ores) shares one layout, so the
     // ores look set in ordinary stone.
-    const STONE = '#808080';
+    const STONE = '#999999';
     const stoneCells = voronoi(7);
-    const stoneTones = pickTones(stoneCells, [-7, -3, 0, 3, 6]);
-    const drawStoneBase = (tile) => drawPlates(tile, STONE, stoneCells, stoneTones, '#666666');
+    const stoneTones = pickTones(stoneCells, [-5, -2, 0, 2, 4]);
+    const drawStoneBase = (tile) => drawPlates(tile, STONE, stoneCells, stoneTones, '#868686');
 
     // 0: Grass Top
     fillNoise(0, '#4ea832', 20, '#3c8525', 0.25);
@@ -2426,7 +2426,7 @@
     // 3: Stone: soft plates with a few hairline cracks
     drawStoneBase(3);
     // 4: Cobblestone: rounded stones in mortar
-    drawStones(4, '#747474', voronoi(6), '#4e4e4e', [-10, -4, 2, 8], 0.75);
+    drawStones(4, '#8e8e8e', voronoi(6), '#727272', [-6, -2, 2, 5], 0.75, 10, 8);
     // 5: Oak Log Side
     fillNoise(5, '#6b5132', 14);
     ctx.fillStyle = '#4d3820';
