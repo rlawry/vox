@@ -53,9 +53,7 @@ if (process.argv.includes('--set-secrets')) {
 if (!BUNDLED && fs.existsSync(path.join(ROOT, 'secrets.json'))) {
   console.log('  !! secrets.json is no longer used and shows the secrets to anyone. Run --set-secrets to replace it.');
 }
-if (!SECRETS.hasButtPassword()) {
-  console.log('  (No house secrets set: the bedtime word is off and nobody can join as Butt.)');
-}
+// Say nothing about the secrets here: the players can see this window.
 
 // A world made by an older terrain generator would come out scrambled (its
 // edits no longer match the land), so it is moved aside, not deleted, and a
