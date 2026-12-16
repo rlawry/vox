@@ -1021,6 +1021,12 @@
       <button class="mc-btn mc-btn-amber" id="btn-toggle-autojump">⤴ Auto-Jump: ON</button>
       <button class="mc-btn" id="btn-back-title">⏏ Leave Server</button>
     </div>
+    <div class="mc-subtitle" style="margin-top:10px;">Graphics (lower these if the game is slow)</div>
+    <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:4px;">
+      <button class="mc-btn" id="btn-gfx-view">👁 View Distance: Far</button>
+      <button class="mc-btn" id="btn-gfx-res">🖥 Resolution: 100%</button>
+      <button class="mc-btn" id="btn-gfx-particles">✨ Particles: ON</button>
+    </div>
     <div id="pause-achievements"></div>
     <div class="controls-list touch-only">
       <b>Left thumb</b><span>Move: forward, back, strafe</span>
@@ -2916,8 +2922,20 @@
   } = VoxelShared;
   // Only chunks near the player are lit, meshed and drawn. Block data for the
   // rest is generated on first touch, so a big world costs nothing up front.
-  const VIEW_RADIUS_CHUNKS = 9;    // ~150 blocks, just past where fog ends
-  const UNLOAD_RADIUS_CHUNKS = 11; // meshes beyond this are freed (hysteresis)
+  // How far is drawn comes from the Graphics settings in the menu (saved in
+  // this browser). Far = 9 chunks, ~150 blocks, just past where fog ends.
+  const GFX_KEY = 'voxelcraft-graphics';
+  const GFX_VIEW = [{ name: 'Far', r: 9 }, { name: 'Normal', r: 7 }, { name: 'Near', r: 5 }, { name: 'Tiny', r: 3 }];
+  const GFX_RES = [{ name: '100%', scale: 1 }, { name: '75%', scale: 0.75 }, { name: '50%', scale: 0.5 }];
+  const gfx = { view: 0, res: 0, particles: true };
+  try {
+    const saved = JSON.parse(localStorage.getItem(GFX_KEY) || '{}');
+    if (GFX_VIEW[saved.view]) gfx.view = saved.view;
+    if (GFX_RES[saved.res]) gfx.res = saved.res;
+    if (typeof saved.particles === 'boolean') gfx.particles = saved.particles;
+  } catch (e) {}
+  let VIEW_RADIUS_CHUNKS = GFX_VIEW[gfx.view].r;
+  let UNLOAD_RADIUS_CHUNKS = VIEW_RADIUS_CHUNKS + 2; // meshes beyond this are freed (hysteresis)
 
   // Light reaches through air, water, glass and leaves; everything else blocks it.
   const LIGHT_PASSABLE = new Uint8Array(256);
@@ -5236,7 +5254,8 @@
   }
 
   function updateParticlesAndChunks(dt) {
-    // Break Particles
+    // Break Particles (none at all when they are turned off in Graphics)
+    if (!gfx.particles) particles.length = 0;
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= dt;
@@ -6064,9 +6083,14 @@
   }
 
   function renderScene() {
-    if (canvas.width !== window.innerWidth || canvas.height !== window.innerHeight) {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+    // Lower resolution draws fewer pixels; the page stretches them to fit.
+    const resScale = GFX_RES[gfx.res].scale;
+    const wantW = Math.max(1, Math.round(window.innerWidth * resScale));
+    const wantH = Math.max(1, Math.round(window.innerHeight * resScale));
+    if (canvas.width !== wantW || canvas.height !== wantH) {
+      canvas.width = wantW;
+      canvas.height = wantH;
+      canvas.style.imageRendering = resScale <= 0.5 ? 'pixelated' : '';
       gl.viewport(0, 0, canvas.width, canvas.height);
     }
 
@@ -6083,15 +6107,17 @@
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const draw = game.bowCharge >= 0 ? Math.min(1, game.bowCharge / 0.9) : 0;
     const fovDeg = (player.sprinting ? 78 : 72) - draw * 9;
-    const proj = mat4Perspective(fovDeg * Math.PI / 180, canvas.width / Math.max(1, canvas.height), 0.1, 180);
+    const proj = mat4Perspective(fovDeg * Math.PI / 180, canvas.width / Math.max(1, canvas.height), 0.1, VIEW_RADIUS_CHUNKS * CHUNK_SIZE + 36);
     const view = mat4View(player.x, eyeY, player.z, player.yaw, player.pitch);
 
     gl.uniformMatrix4fv(uProjLoc, false, proj);
     gl.uniformMatrix4fv(uViewLoc, false, view);
     net.updateNameTags(proj, view);
     gl.uniform3f(uSkyColorLoc, skyR, skyG, skyB);
-    gl.uniform1f(uFogStartLoc, 68.0);
-    gl.uniform1f(uFogEndLoc, 148.0);
+    // Fog ends just inside the last drawn chunks (68 / 148 at Far).
+    const fogEnd = VIEW_RADIUS_CHUNKS * CHUNK_SIZE + 4;
+    gl.uniform1f(uFogStartLoc, fogEnd * 0.46);
+    gl.uniform1f(uFogEndLoc, fogEnd);
     gl.uniform1f(uLightLevelLoc, dayFactor);
     gl.uniform1f(uCaveAmbientLoc, CAVE_AMBIENT);
 
@@ -8087,6 +8113,38 @@
     game.paused = false;
     document.getElementById('pause-modal').classList.add('hidden');
     requestLockSafe();
+  });
+
+  // Graphics: each button steps to the next setting, saved in this browser.
+  const gfxButtons = {
+    view: document.getElementById('btn-gfx-view'),
+    res: document.getElementById('btn-gfx-res'),
+    particles: document.getElementById('btn-gfx-particles')
+  };
+  const showGfx = () => {
+    gfxButtons.view.textContent = `👁 View Distance: ${GFX_VIEW[gfx.view].name}`;
+    gfxButtons.res.textContent = `🖥 Resolution: ${GFX_RES[gfx.res].name}`;
+    gfxButtons.particles.textContent = `✨ Particles: ${gfx.particles ? 'ON' : 'OFF'}`;
+  };
+  const saveGfx = () => {
+    try { localStorage.setItem(GFX_KEY, JSON.stringify(gfx)); } catch (e) {}
+    showGfx();
+  };
+  showGfx();
+  gfxButtons.view.addEventListener('click', () => {
+    gfx.view = (gfx.view + 1) % GFX_VIEW.length;
+    VIEW_RADIUS_CHUNKS = GFX_VIEW[gfx.view].r;
+    UNLOAD_RADIUS_CHUNKS = VIEW_RADIUS_CHUNKS + 2;
+    streamCenter = null; // re-plan which chunks to keep and draw
+    saveGfx();
+  });
+  gfxButtons.res.addEventListener('click', () => {
+    gfx.res = (gfx.res + 1) % GFX_RES.length;
+    saveGfx();
+  });
+  gfxButtons.particles.addEventListener('click', () => {
+    gfx.particles = !gfx.particles;
+    saveGfx();
   });
 
   const autoJumpBtn = document.getElementById('btn-toggle-autojump');
