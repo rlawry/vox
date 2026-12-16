@@ -3,7 +3,10 @@
 // ws library sealed inside a copy of runtime\node.exe (a Node.js "single
 // executable application"), so nothing readable sits next to it.
 //
-//   runtime\node.exe server\build-exe.js
+//   runtime\node.exe server\build-exe.js [--install "<play folder>"]
+//
+// --install also copies the exe (with README.txt and read_this.txt) into the
+// play folder, the one the family opens. Nothing there affects the build.
 //
 // Needs postject (the tool that puts the code into the exe) in .build\,
 // installed once with:  npm install --prefix .build postject
@@ -95,3 +98,19 @@ const postject = path.join(BUILD, 'node_modules', 'postject', 'dist', 'cli.js');
 execFileSync(NODE, [postject, EXE, 'NODE_SEA_BLOB', blob,
   '--sentinel-fuse', 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2'], { stdio: 'inherit' });
 console.log(`Built ${EXE}`);
+
+const i = process.argv.indexOf('--install');
+if (i !== -1 && process.argv[i + 1]) {
+  const play = path.resolve(process.argv[i + 1]);
+  const playServer = path.join(play, 'VoxelCraft-Server');
+  fs.mkdirSync(playServer, { recursive: true });
+  try {
+    fs.copyFileSync(EXE, path.join(playServer, path.basename(EXE)));
+  } catch (e) {
+    console.error(`Could not copy the exe into ${playServer} (is the server running?): ${e.message}`);
+    process.exit(1);
+  }
+  fs.copyFileSync(path.join(ROOT, 'README.txt'), path.join(playServer, 'README.txt'));
+  fs.copyFileSync(path.join(ROOT, '..', 'read_this.txt'), path.join(play, 'read_this.txt'));
+  console.log(`Installed into ${play}`);
+}

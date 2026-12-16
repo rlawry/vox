@@ -54,14 +54,14 @@ on while everyone plays.
   1. On the host computer, open the folder called  VoxelCraft-Server
      (it's right next to this file).
 
-  2. Double-click the file called:   Start Server
-     (it may show as "Start Server.bat")
+  2. Double-click the file called:   VoxelCraft Server
+     (it may show as "VoxelCraft Server.exe")
 
      If a blue box says "Windows protected your PC", click
      "More info" and then "Run anyway".
 
   3. A black window opens. THE VERY FIRST TIME, Windows may pop up a
-     box asking to allow "node.exe" through the firewall:
+     box asking to allow "VoxelCraft Server" through the firewall:
        - Put a tick next to "Private networks"
        - Click "Allow"
      (If you skip this, nobody else will be able to join. See
@@ -165,9 +165,9 @@ PROBLEMS
         1. Click Start, type  firewall  and open
            "Allow an app through Windows Firewall".
         2. Click "Change settings".
-        3. Find "node.exe" in the list and tick the "Private" box.
+        3. Find "VoxelCraft Server" in the list and tick "Private".
            (Not there? Click "Allow another app", then "Browse", and
-            pick node.exe inside VoxelCraft-Server > runtime.)
+            pick VoxelCraft Server.exe inside VoxelCraft-Server.)
         4. Click OK.
       Also check that Windows thinks your Wi-Fi is a "Private"
       network: Settings > Network & internet > Wi-Fi > (your Wi-Fi)
