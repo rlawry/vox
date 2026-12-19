@@ -46,8 +46,16 @@ WHAT YOU CAN DO TOGETHER
     wood (planks + 1 string), iron or diamond. Open your backpack
     (E, or the backpack slot at the right end of the hotbar) and put
     each piece in its slot next to the picture of you. Armor shows
-    as shields above your hearts and makes hits hurt less. A full
+    as shields in the top right corner and makes hits hurt less. A full
     diamond set fills all the shields. Falling still hurts!
+  * Craft small things (2x2) right from your backpack. Bigger things,
+    like pickaxes, swords, armor, chests and furnaces, need the 3x3 grid:
+    make a crafting table (4 planks), place it and right-click it. Items
+    go in the right pattern, one per square. Click a recipe in the
+    Recipe Book and it lays the pattern out for you.
+  * Split a stack: hold it, slide along the bar to choose how many, let
+    go, then click or tap where they go. On crafting squares you can keep
+    tapping to put down more.
   * Carry a shield (6 planks + 1 iron ingot) in your off hand: the
     bottom slot next to the picture of you. Only a shield fits there.
     Sneak to raise it and stand up to lower it. While it's up it stops
@@ -154,7 +162,8 @@ CONTROLS
   Esc ................ menu
 
   Getting started: punch a tree to get wood, open your inventory (E),
-  make planks, then sticks, then a wooden pickaxe.
+  make planks, sticks and a crafting table. Place the table and
+  right-click it to make a wooden pickaxe.
 
 
 =====================================================================

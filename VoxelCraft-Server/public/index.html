@@ -294,12 +294,21 @@
     100% { transform: rotate(0deg) scale(1); }
   }
   #hearts-bar.hurt { animation: hearts-shake 0.4s; }
-  /* Armor shields sit above the hearts; each icon is 2 armor points. */
-  #armor-bar {
-    width: 100%;
-    padding: 0 4px;
+  /* Top right: food, and armor shields (each icon is 2 armor points). Only
+     for looking at, so touches and clicks go through to the game. */
+  #status-corner {
+    position: fixed;
+    top: calc(8px + env(safe-area-inset-top));
+    right: calc(10px + env(safe-area-inset-right));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
     font-size: 13px;
     text-shadow: 1px 1px 0 #000;
+    white-space: nowrap;
+    z-index: 12;
+    pointer-events: none;
   }
   #armor-bar span { display: inline-block; }
   #armor-bar .half { opacity: 0.55; }
@@ -673,6 +682,20 @@
     grid-template-columns: repeat(3, 40px);
     gap: 3px;
   }
+  .craft-grid-3.two { grid-template-columns: repeat(2, 40px); }
+  .recipe-tile .needs-table { position: absolute; left: 1px; top: -1px; font-size: 10px; }
+  /* Splitting a stack: hold it, slide along the bar, let go, tap a slot */
+  #split-bar {
+    position: fixed; z-index: 10002; pointer-events: none; display: none;
+    padding: 8px 10px; border-radius: 6px; text-align: center; color: #fff;
+    background: rgba(15, 23, 42, 0.96); border: 2px solid #4ade80;
+    font-size: 14px; font-weight: bold; text-shadow: 1px 1px 0 #000;
+  }
+  #split-bar.show { display: block; }
+  #split-bar .track { height: 14px; margin-top: 6px; border-radius: 7px; background: #52525b; overflow: hidden; }
+  #split-bar .fill { height: 100%; background: #4ade80; }
+  #split-bar.carry .track { display: none; }
+  .slot.split-source { outline: 3px dashed #4ade80; z-index: 3; }
   .recipe-list {
     max-height: 195px;
     overflow-y: auto;
@@ -769,7 +792,7 @@
   /* Achievement pop-up (recipe discoveries) */
   #achievement {
     position: fixed;
-    top: 14px;
+    top: 58px; /* clear of the food and armor bars */
     right: 14px;
     display: flex;
     align-items: center;
@@ -1041,6 +1064,15 @@
     border-radius: 8px;
   }
   body.touch-mode #hud-top-left { pointer-events: none; }
+  /* Touches on the hotbar reach the touch zone, which tells a tap (pick that
+     slot) from a drag (look around). See hotbarSlotAt. */
+  body.touch-mode #hud-bottom { pointer-events: none; }
+  #touch-top { pointer-events: none; }
+  #touch-top .touch-btn { pointer-events: auto; }
+  @media (max-width: 660px) { /* no room beside the top buttons: sit under them */
+    body.touch-mode #status-corner { top: calc(56px + env(safe-area-inset-top)); }
+    body.touch-mode #toast { top: 100px; }
+  }
   /* Small screens: keep the hotbar inside the screen and clear of the buttons. */
   @media (max-width: 560px) {
     body.touch-mode #hotbar .slot { width: 34px; height: 34px; font-size: 16px; }
@@ -1087,6 +1119,7 @@
 </div>
 <div id="player-list" class="hidden"></div>
 <div id="slot-name-tip"></div>
+<div id="split-bar"><div class="label"></div><div class="track"><div class="fill"></div></div></div>
 
 <!-- Top-left: position and day only. Everything else lives in the Esc/P menu. -->
 <div id="hud-top-left">
@@ -1096,13 +1129,17 @@
 </div>
 
 
-<!-- Bottom Health/Hunger & 9-Slot Hotbar -->
+<!-- Top-right: food and armor -->
+<div id="status-corner">
+  <div id="hunger-bar">🍗🍗🍗🍗🍗🍗🍗🍗🍗🍗</div>
+  <div id="armor-bar" style="display:none"></div>
+</div>
+
+<!-- Bottom: health & 9-slot hotbar -->
 <div id="hud-bottom">
   <div id="held-name"></div>
-  <div id="armor-bar" style="display:none"></div>
   <div id="status-bars">
     <div id="hearts-bar">❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️</div>
-    <div id="hunger-bar">🍗🍗🍗🍗🍗🍗🍗🍗🍗🍗</div>
   </div>
   <div id="hotbar"></div>
 </div>
@@ -1177,7 +1214,8 @@
       <b>SPRINT</b><span>On / off: run while moving forward</span>
       <b>JUMP</b><span>Jump &middot; climb ladders &middot; double-tap in Creative to fly</span>
       <b>SNEAK</b><span>On / off: won't walk off ledges &middot; climb down &middot; raise shield</span>
-      <b>Tap a hotbar slot</b><span>Hold that item</span>
+      <b>Tap a hotbar slot</b><span>Hold that item (works while running)</span>
+      <b>Hold a stack</b><span>In the backpack: slide to split it, let go, then tap where it goes</span>
       <b>Top buttons</b><span>Menu &middot; inventory &middot; drop one &middot; chat &middot; full screen</span>
     </div>
     <div class="controls-list mouse-only">
@@ -1187,31 +1225,31 @@
       <b>Space</b><span>Jump &middot; double-tap in Creative to fly</span>
       <b>Shift</b><span>Sneak (won't walk off ledges) &middot; raise shield &middot; fly down</span>
       <b>Left mouse (hold)</b><span>Mine blocks &middot; attack</span>
-      <b>Right mouse</b><span>Place &middot; use crafting table / furnace / TNT &middot; eat</span>
+      <b>Right mouse</b><span>Place &middot; use crafting table (3x3 crafting) / furnace / TNT &middot; eat</span>
       <b>1&ndash;9 / Scroll</b><span>Pick hotbar slot</span>
       <b>Q</b><span>Drop held item</span>
-      <b>E</b><span>Inventory &amp; crafting (drag items between slots)</span>
+      <b>E</b><span>Backpack &amp; 2x2 crafting (drag items; hold a stack, then slide, to split it)</span>
       <b>F5</b><span>Quick-save</span>
       <b>Esc / P</b><span>Open / close this menu</span>
     </div>
     <div style="margin-top:10px; font-size:11px; color:#374151; text-align:center;">
-      Tip: In <b>Survival</b> you start empty-handed &mdash; punch a tree, craft planks &amp; sticks, then a <b>Wooden Pickaxe</b>.
+      Tip: In <b>Survival</b> you start empty-handed &mdash; punch a tree, craft planks, sticks &amp; a <b>Crafting Table</b>. Place the table and use it to make a <b>Wooden Pickaxe</b>.
       Pickaxes speed up stone and ore, axes speed up wood, and a <b>Furnace</b> smelts Iron Ore into Iron Ingots.
     </div>
   </div>
 </div>
 
-<!-- INVENTORY & 3x3 CRAFTING MODAL -->
+<!-- INVENTORY & CRAFTING MODAL (2x2 from the backpack, 3x3 at a crafting table) -->
 <div id="inv-modal" class="modal-backdrop hidden">
   <div class="mc-panel" style="max-width:1000px;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-      <strong style="font-size:16px;">INVENTORY &amp; CRAFTING (Press E or Esc to Close)</strong>
+      <strong style="font-size:16px;" id="inv-title">BACKPACK</strong>
       <button class="mc-btn mc-btn-red" id="btn-close-inv" style="padding:4px 10px;">✕ Close</button>
     </div>
 
     <div class="inv-layout">
       <div>
-        <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">3x3 Crafting Table</div>
+        <div style="font-size:12px; font-weight:bold; margin-bottom:4px;" id="craft-title">Crafting</div>
         <div class="craft-area">
           <div class="craft-grid-3" id="craft-grid"></div>
           <div style="font-size:20px; font-weight:bold;">➔</div>
@@ -1223,13 +1261,13 @@
 
         <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">
           Recipe Book <span id="recipe-count" style="font-weight:normal;"></span>
-          <span style="font-weight:normal; font-size:10.5px;">(pick one to fill the grid; red = still needed)</span>
+          <span style="font-weight:normal; font-size:10.5px;">(pick one to lay it out, again for more; red = still needed)</span>
         </div>
         <div class="recipe-list" id="recipe-list"></div>
       </div>
 
       <div>
-        <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">Backpack <span style="font-weight:normal; font-size:10.5px;">(drag to move &middot; right-drag moves half &middot; click sends to craft)</span></div>
+        <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">Backpack <span style="font-weight:normal; font-size:10.5px;">(drag to move &middot; hold, then slide to split &middot; <span class="mouse-only">right-drag moves half &middot; </span>tap swaps backpack / hotbar)</span></div>
         <div class="inv-grid" id="backpack-grid" style="margin-bottom:10px;"></div>
         <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">Active Hotbar (Slots 1–9)</div>
         <div class="inv-grid" id="inv-hotbar-grid"></div>
@@ -2539,6 +2577,61 @@
       const ingredients = [{ id: tier.mat, count: ARMOR_MAT_COUNTS[slot] }];
       if (tier.extra) ingredients.push({ ...tier.extra });
       RECIPES.push({ name: ITEMS[tier.base + slot].name, ingredients, output: { id: tier.base + slot, count: 1 } });
+    }
+  }
+
+  // ---- Recipe shapes -------------------------------------------------------
+  // Where each ingredient goes, one item per cell. A shape may sit anywhere it
+  // fits in the grid, and may be mirrored. Up to 2x2 can be made from the
+  // backpack; anything bigger needs a Crafting Table.
+  const SHAPE_KEY = { O: 5, B: 72, P: 6, S: 30, C: 4, K: 31, L: 24, I: 40, D: 32, A: 8, R: 2, W: 21, T: 55, E: 56 };
+  const toolShapes = (tier, m) => ({
+    [`${tier} Pickaxe`]: [m + m + m, ' S ', ' S '],
+    [`${tier} Axe`]: [m + m, m + 'S'],
+    [`${tier} Sword`]: [m, m, 'S']
+  });
+  // Wooden armor has its String in the first gap (x).
+  const armorShapes = (tier) => ({
+    [`${tier} Helmet`]: ['mmm', 'mxm'],
+    [`${tier} Chestplate`]: ['mxm', 'mmm', 'mmm'],
+    [`${tier} Leggings`]: ['mmm', 'mxm', 'm m'],
+    [`${tier} Boots`]: ['mxm', 'm m']
+  });
+  const fillShapes = (shapes, m, x) => Object.fromEntries(Object.entries(shapes)
+    .map(([name, rows]) => [name, rows.map(r => r.replace(/m/g, m).replace(/x/g, x))]));
+  const SHAPES = {
+    'Oak Planks (x4)': ['O'],
+    'Planks from Birch (x4)': ['B'],
+    'Sticks (x4)': ['P', 'P'],
+    'Crafting Table': ['PP', 'PP'],
+    'Furnace': ['CCC', 'C C', 'CCC'],
+    'Chest': ['PPP', 'P P', 'PPP'],
+    'Glow Lantern (x4)': ['K', 'S'],
+    'Glow Torch (x4)': ['L', 'S'],
+    ...toolShapes('Wooden', 'P'), ...toolShapes('Stone', 'C'), ...toolShapes('Iron', 'I'), ...toolShapes('Diamond', 'D'),
+    'TNT Block': ['AKA', 'AKA'],
+    'Glass (x2)': ['AA'],
+    'Brick Block (x2)': ['RR', 'RR'],
+    'Bow': [' SW', 'S  ', ' SW'],
+    'Arrows (x4)': ['C', 'S'],
+    'Bucket': ['I I', ' I '],
+    'Shield': ['PIP', 'PPP', ' P '],
+    'Bed': ['WWW', 'PPP'],
+    'String (x4)': ['W'],
+    'Ladder (x4)': ['STS', 'STS'],
+    'Climbing Rope (x4)': ['TTT', 'T T', 'TTT'],
+    'Incubator': ['KEK', 'S S'],
+    ...fillShapes(armorShapes('Wooden'), 'P', 'T'),
+    ...fillShapes(armorShapes('Iron'), 'I', ' '),
+    ...fillShapes(armorShapes('Diamond'), 'D', ' ')
+  };
+  for (const r of RECIPES) {
+    r.shape = SHAPES[r.name].map(row => [...row].map(ch => SHAPE_KEY[ch] || 0));
+    r.needsTable = r.shape.length > 2 || r.shape[0].length > 2;
+    const placed = new Map();
+    for (const id of r.shape.flat()) if (id) placed.set(id, (placed.get(id) || 0) + 1);
+    if (placed.size !== r.ingredients.length || r.ingredients.some(i => placed.get(i.id) !== i.count)) {
+      console.error(`Recipe shape doesn't match its ingredients: ${r.name}`);
     }
   }
 
@@ -4099,7 +4192,8 @@
     hunger: 20,
     stomach: 0,
     selectedSlot: 0,
-    craftSlots: new Array(9).fill(null),
+    craftSlots: new Array(9).fill(null), // always 3x3; only the first craftSize rows and columns are used
+    craftSize: 2, // 2 from the backpack, 3 at a crafting table
     cursorItem: null,
     timeOfDay: 0.22,
     dayCount: 1,
@@ -5008,7 +5102,7 @@
 
     if (t) {
       if (t.blockId === 12) {
-        openInventoryModal();
+        openInventoryModal(3);
         return;
       }
       if (t.blockId === 13) {
@@ -7215,9 +7309,11 @@
     document.getElementById('lowhealth-overlay').classList.toggle('on',
       game.started && game.mode !== 'creative' && !game.dead && game.health <= 6);
     const bars = document.getElementById('status-bars');
+    document.getElementById('hunger-bar').style.visibility = game.mode === 'creative' ? 'hidden' : 'visible';
     if (game.mode === 'creative') {
       bars.style.visibility = 'hidden';
       document.getElementById('armor-bar').style.display = 'none';
+      delete document.getElementById('armor-bar').dataset.key; // redraw it on leaving Creative
       return;
     }
     bars.style.visibility = 'visible';
@@ -7254,30 +7350,35 @@
   }
 
   // =========================================================================
-  // 11. INVENTORY & 3x3 CRAFTING UI LOGIC
+  // 11. INVENTORY & CRAFTING UI LOGIC
   // =========================================================================
-  function evaluateCraftMatch() {
-    const counts = new Map();
-    for (const s of game.craftSlots) {
-      if (s) counts.set(s.id, (counts.get(s.id) || 0) + s.count);
-    }
-    if (counts.size === 0) return null;
+  // The slots in use: 0 1 3 4 for the backpack's 2x2, all nine at a table.
+  function craftCells() {
+    const cells = [];
+    for (let r = 0; r < game.craftSize; r++) for (let c = 0; c < game.craftSize; c++) cells.push(r * 3 + c);
+    return cells;
+  }
 
-    // Quantities must match exactly. The tool recipes deliberately differ only
-    // in stick count (pickaxe 2, axe 1), so a >= test would make the first
-    // listed recipe shadow every other one built from the same material.
-    for (const r of RECIPES) {
-      if (r.ingredients.length !== counts.size) continue;
-      let ok = true;
-      for (const ing of r.ingredients) {
-        if ((counts.get(ing.id) || 0) !== ing.count) {
-          ok = false;
-          break;
-        }
+  // The recipe whose shape the grid shows. Slots may hold whole stacks: each
+  // craft uses one item from every filled slot.
+  function evaluateCraftMatch() {
+    const idAt = (r, c) => { const s = game.craftSlots[r * 3 + c]; return s ? s.id : 0; };
+    let r0 = 3, r1 = -1, c0 = 3, c1 = -1;
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        if (!idAt(r, c)) continue;
+        r0 = Math.min(r0, r); r1 = Math.max(r1, r);
+        c0 = Math.min(c0, c); c1 = Math.max(c1, c);
       }
-      if (ok) return r;
     }
-    return null;
+    if (r1 < 0) return null;
+    const h = r1 - r0 + 1, w = c1 - c0 + 1;
+    return RECIPES.find(({ shape }) => {
+      if (shape.length !== h || shape[0].length !== w) return false;
+      const fits = (mirror) => shape.every((row, r) =>
+        row.every((id, c) => idAt(r0 + r, c0 + (mirror ? w - 1 - c : c)) === id));
+      return fits(false) || fits(true);
+    }) || null;
   }
 
   // What the chosen recipe still needs in each crafting slot (shown in red
@@ -7303,53 +7404,67 @@
     }
   }
 
-  // Lay a recipe out in the grid: ingredients you have move in; the rest
-  // show in red with the amount needed.
+  // Lay a recipe out in the grid, one item per slot: ingredients you have move
+  // in; the rest show in red. Picking it again adds enough for one more.
   function fillCraftGridFor(r) {
-    returnCraftItemsToBackpack();
-    const missing = [];
-    r.ingredients.forEach((ing, idx) => {
-      craftNeeds[idx] = { id: ing.id, count: ing.count };
-      if (game.mode === 'creative') {
-        game.craftSlots[idx] = { id: ing.id, count: ing.count };
-      } else if (countInInventory(ing.id) >= ing.count) {
-        takeFromInventory(ing.id, ing.count);
-        game.craftSlots[idx] = { id: ing.id, count: ing.count };
-      } else {
-        missing.push(`${ing.count - countInInventory(ing.id)} more ${ITEMS[ing.id].name}`);
+    if (r.needsTable && game.craftSize < 3) {
+      showToast(`${r.name} needs a Crafting Table. Place one and use it.`);
+      return;
+    }
+    const again = evaluateCraftMatch() === r;
+    if (!again) returnCraftItemsToBackpack();
+    let cells = [];
+    if (again) {
+      for (let i = 0; i < 9; i++) if (game.craftSlots[i]) cells.push([i, game.craftSlots[i].id]);
+    } else {
+      r.shape.forEach((row, y) => row.forEach((id, x) => { if (id) cells.push([y * 3 + x, id]); }));
+    }
+    const creative = game.mode === 'creative';
+    const short = creative ? [] : r.ingredients.filter(ing => countInInventory(ing.id) < ing.count);
+    if (short.length) {
+      showToast(`Need ${short.map(ing => `${ing.count - countInInventory(ing.id)} more ${ITEMS[ing.id].name}`).join(', ')}`);
+    }
+    if (again && (short.length || cells.some(([i, id]) => game.craftSlots[i].count >= maxStackFor(id)))) return;
+    for (const [i, id] of cells) {
+      if (!again) craftNeeds[i] = { id, count: 1 };
+      if (!creative) {
+        if (countInInventory(id) < 1) continue;
+        takeFromInventory(id, 1);
       }
-    });
-    if (missing.length) showToast(`Need ${missing.join(', ')}`);
+      if (game.craftSlots[i]) game.craftSlots[i].count++;
+      else game.craftSlots[i] = { id, count: 1 };
+    }
     renderInventoryModal();
     renderHotbar();
   }
 
-  // Clicking an item in the backpack sends it to the crafting grid: to the
-  // red slot that wants it (just the amount needed), else to an empty slot.
-  function sendToCraftGrid(i) {
+  // Clicking a stack moves it between the backpack and the hotbar.
+  function quickMoveStack(i) {
     const st = game.inventory[i];
-    const want = craftNeeds.findIndex((n, k) => n && n.id === st.id && (!game.craftSlots[k] || (game.craftSlots[k].id === st.id && game.craftSlots[k].count < n.count)));
-    if (want !== -1) {
-      const cur = game.craftSlots[want];
-      const move = Math.min(st.count, craftNeeds[want].count - (cur ? cur.count : 0));
-      game.craftSlots[want] = { id: st.id, count: (cur ? cur.count : 0) + move };
-      st.count -= move;
-      if (st.count <= 0) game.inventory[i] = null;
-      return true;
+    if (!st) return;
+    const from = i < 9 ? 9 : 0, to = i < 9 ? 36 : 9;
+    const view = game.inventory.slice(from, to);
+    const left = moveStackInto(view, st);
+    if (left === st.count) {
+      showToast(i < 9 ? 'Your backpack is full!' : 'Your hotbar is full! Drag it onto a slot to swap.');
+      return;
     }
-    let empty = game.craftSlots.findIndex((s, k) => s === null && !craftNeeds[k]);
-    if (empty === -1) empty = game.craftSlots.findIndex(s => s === null);
-    if (empty === -1) return false;
-    craftNeeds[empty] = null;
-    game.craftSlots[empty] = st;
-    game.inventory[i] = null;
-    return true;
+    view.forEach((s, k) => { game.inventory[from + k] = s; });
+    if (left > 0) st.count = left;
+    else game.inventory[i] = null;
+    sfx.pickup();
+    renderInventoryModal();
+    renderHotbar();
   }
 
   function renderInventoryModal() {
     const cg = document.getElementById('craft-grid');
     cg.innerHTML = '';
-    for (let i = 0; i < 9; i++) {
+    const atTable = game.craftSize === 3;
+    cg.classList.toggle('two', !atTable);
+    document.getElementById('inv-title').textContent = `${atTable ? 'CRAFTING TABLE' : 'BACKPACK'} (Press E or Esc to Close)`;
+    document.getElementById('craft-title').textContent = atTable ? '3x3 Crafting Table' : '2x2 Crafting (a Crafting Table gives you 3x3)';
+    for (const i of craftCells()) {
       const div = document.createElement('div');
       div.className = 'slot';
       const real = game.craftSlots[i];
@@ -7380,7 +7495,7 @@
           return;
         }
         if (game.craftSlots[i]) {
-          if (!addItemToInventory(game.craftSlots[i].id, game.craftSlots[i].count)) {
+          if (!addItemToInventory(game.craftSlots[i].id, game.craftSlots[i].count, false, game.craftSlots[i].bl)) {
             showToast('Inventory is full!');
             return;
           }
@@ -7403,7 +7518,7 @@
         showToast('Inventory is full!');
         return;
       }
-      consumeCraftIngredients(match);
+      consumeCraftIngredients();
       craftNeeds.fill(null);
       sfx.pickup();
       renderInventoryModal();
@@ -7426,7 +7541,13 @@
       const canMake = allKnown || r.ingredients.every(i => (have.get(i.id) || 0) >= i.count);
       tile.className = 'recipe-tile' + (canMake ? '' : ' missing');
       tile.title = r.name;
-      tile.innerHTML = itemArtHTML(r.output.id) + (r.output.count > 1 ? `<b>${r.output.count}</b>` : '');
+      const noTable = r.needsTable && !atTable;
+      if (noTable) {
+        tile.classList.add('missing');
+        tile.title += ' (needs a Crafting Table)';
+      }
+      tile.innerHTML = itemArtHTML(r.output.id) + (r.output.count > 1 ? `<b>${r.output.count}</b>` : '') +
+        (noTable ? '<span class="needs-table">🔒</span>' : '');
       tile.addEventListener('click', () => {
         showSlotNameTip(tile, { id: r.output.id, count: 1 }, r.name);
         fillCraftGridFor(r);
@@ -7456,14 +7577,7 @@
       div.addEventListener('click', () => {
         if (!game.inventory[i]) return;
         if (equipArmorFromInv(i)) return;
-        // Move to the crafting grid, or else swap into the selected hotbar slot
-        if (!sendToCraftGrid(i)) {
-          const tmp = game.inventory[game.selectedSlot];
-          game.inventory[game.selectedSlot] = game.inventory[i];
-          game.inventory[i] = tmp;
-        }
-        renderInventoryModal();
-        renderHotbar();
+        quickMoveStack(i);
       });
       bp.appendChild(div);
     }
@@ -7479,10 +7593,7 @@
       div.addEventListener('click', () => {
         if (!game.inventory[i]) return;
         if (equipArmorFromInv(i)) return;
-        if (sendToCraftGrid(i)) {
-          renderInventoryModal();
-          renderHotbar();
-        }
+        quickMoveStack(i);
       });
       ihb.appendChild(div);
     }
@@ -7941,25 +8052,20 @@
   function returnCraftItemsToBackpack() {
     craftNeeds.fill(null);
     for (let i = 0; i < 9; i++) {
-      if (game.craftSlots[i]) {
-        addItemToInventory(game.craftSlots[i].id, game.craftSlots[i].count);
-        game.craftSlots[i] = null;
-      }
+      const s = game.craftSlots[i];
+      if (!s) continue;
+      game.craftSlots[i] = null;
+      if (addItemToInventory(s.id, s.count, false, s.bl)) continue;
+      // Picked things up meanwhile and it's full: put it at our feet.
+      net.sendDrop({ x: player.x, y: player.y + 0.8, z: player.z, vy: 2.2, itemId: s.id, count: s.count, bl: s.bl, age: -0.65 });
+      showToast('No room in your backpack, so some items fell on the ground.');
     }
   }
 
-  function consumeCraftIngredients(match) {
-    for (const ing of match.ingredients) {
-      let rem = ing.count;
-      for (let i = 0; i < 9 && rem > 0; i++) {
-        const s = game.craftSlots[i];
-        if (s && s.id === ing.id) {
-          const take = Math.min(s.count, rem);
-          s.count -= take;
-          rem -= take;
-          if (s.count <= 0) game.craftSlots[i] = null;
-        }
-      }
+  function consumeCraftIngredients() {
+    for (let i = 0; i < 9; i++) {
+      const s = game.craftSlots[i];
+      if (s && --s.count <= 0) game.craftSlots[i] = null;
     }
   }
 
@@ -7975,6 +8081,12 @@
   // keep working.
   //   Left-drag  : move the whole stack (merge onto same item, swap otherwise)
   //   Right-drag : move half the stack (rounded up) onto an empty/matching slot
+  //   Hold, slide: choose how many on a bar; after letting go, the next slot
+  //                tapped gets them. Crafting slots keep the choice active, so
+  //                a stack can be dealt out over the grid.
+  const SPLIT_HOLD_MS = 420;
+  let splitCarry = null;   // { key, id, n }: chosen, waiting for a slot to be tapped
+  let carryTapPointer = null;
   const DRAG_THRESHOLD_PX = 5;
   let invDrag = null; // { key, half, pointerId, x0, y0, active, ghost, overKey, overOk }
   let suppressSlotClickUntil = 0;
@@ -8045,7 +8157,7 @@
     if (d && (d.id !== out.id || d.count + out.count > maxStackFor(out.id))) {
       return 'No room in that slot.';
     }
-    consumeCraftIngredients(match);
+    consumeCraftIngredients();
     if (d) d.count += out.count;
     else setRefStack(dst, { id: out.id, count: out.count });
     sfx.pickup();
@@ -8054,7 +8166,8 @@
   }
 
   // Applies a drop. Returns a message to show when the drop is refused.
-  function resolveSlotDrop(srcKey, dstKey, half) {
+  // `part` is falsy for the whole stack, true for half, or a number of items.
+  function resolveSlotDrop(srcKey, dstKey, part) {
     if (srcKey === dstKey) return null;
     const src = parseDragRef(srcKey);
     const dst = parseDragRef(dstKey);
@@ -8067,7 +8180,8 @@
     const f = game.openFurnace ? world.furnaces.get(game.openFurnace) : null;
     const inputBefore = f?.input?.id ?? null;
     const max = maxStackFor(s.id);
-    const n = Math.min(half ? Math.ceil(s.count / 2) : s.count, max);
+    const want = typeof part === 'number' ? part : part ? Math.ceil(s.count / 2) : s.count;
+    const n = Math.min(want, s.count, max);
     const d = getRefStack(dst);
 
     if (!d) {
@@ -8107,6 +8221,7 @@
   function bindDragSlot(el, key) {
     el.dataset.dragRef = key;
     el.classList.remove('drag-source', 'drag-over', 'drag-bad');
+    el.classList.toggle('split-source', !!splitCarry && splitCarry.key === key);
     if (invDrag && invDrag.active) {
       if (invDrag.key === key) el.classList.add('drag-source');
       if (invDrag.overKey === key) el.classList.add(invDrag.overOk ? 'drag-over' : 'drag-bad');
@@ -8149,8 +8264,87 @@
       .forEach(el => el.classList.add('drag-source'));
   }
 
+  // ---- splitting a stack ----
+  function showSplitBar(text, frac) {
+    const bar = document.getElementById('split-bar');
+    bar.querySelector('.label').textContent = text;
+    bar.classList.toggle('carry', frac === null);
+    if (frac !== null) bar.querySelector('.fill').style.width = `${frac * 100}%`;
+    bar.classList.add('show');
+    return bar;
+  }
+
+  function startSplit() {
+    if (!invDrag || invDrag.active || !game.invOpen) return;
+    const st = getRefStack(parseDragRef(invDrag.key));
+    if (!st || st.count < 2 || invDrag.key === 'craftOut') return;
+    const w = Math.min(240, window.innerWidth - 24);
+    const el = document.querySelector(`[data-drag-ref="${invDrag.key}"]`);
+    const r = el.getBoundingClientRect();
+    const left = Math.max(12, Math.min(window.innerWidth - w - 12, r.left + r.width / 2 - w / 2));
+    invDrag.split = { n: Math.ceil(st.count / 2), left, w, x0: invDrag.x };
+    el.classList.add('split-source');
+    document.getElementById('slot-name-tip').classList.remove('show');
+    const bar = updateSplit(invDrag.x);
+    bar.style.width = `${w}px`;
+    bar.style.left = `${left}px`;
+    bar.style.top = `${r.top > 80 ? r.top - 68 : r.bottom + 12}px`;
+  }
+
+  // The bar runs from 1 to all but 1; the finger's place along it picks.
+  function updateSplit(x) {
+    const sp = invDrag.split;
+    const st = getRefStack(parseDragRef(invDrag.key));
+    const max = st ? st.count - 1 : 0;
+    if (max < 1) { endInvDrag(); return null; } // it changed under us
+    if (sp.moved || Math.abs(x - sp.x0) > 6) {
+      sp.moved = true;
+      const f = Math.max(0, Math.min(1, (x - sp.left - 12) / (sp.w - 24)));
+      sp.n = 1 + Math.round(f * (max - 1));
+    }
+    sp.n = Math.min(sp.n, max);
+    return showSplitBar(`Take ${sp.n} · leave ${st.count - sp.n}`, sp.n / st.count);
+  }
+
+  function startSplitCarry(key, n) {
+    const st = getRefStack(parseDragRef(key));
+    if (!st) return;
+    splitCarry = { key, id: st.id, n };
+    const bar = showSplitBar(`${n} ${ITEMS[st.id].name}: tap a slot`, null);
+    bar.style.width = 'auto';
+    bar.style.left = '12px';
+    bar.style.top = '8px';
+    refreshInvViews();
+  }
+
+  function endSplitCarry() {
+    splitCarry = null;
+    document.getElementById('split-bar').classList.remove('show');
+    document.querySelectorAll('.split-source').forEach(el => el.classList.remove('split-source'));
+  }
+
+  // A press while split items wait for a home: drop them there, or give up if
+  // it isn't a slot (or is the one they came from).
+  function placeSplitCarry(el) {
+    const c = splitCarry;
+    const dst = el ? el.dataset.dragRef : null;
+    const st = getRefStack(parseDragRef(c.key));
+    if (!dst || dst === c.key || !st || st.id !== c.id) { endSplitCarry(); return; }
+    const there = getRefStack(parseDragRef(dst));
+    const msg = there && there.id !== c.id
+      ? 'Pick an empty slot, or one with the same item.'
+      : resolveSlotDrop(c.key, dst, c.n);
+    if (msg) { showToast(msg); return; } // still holding them: try another slot
+    const rest = getRefStack(parseDragRef(c.key));
+    if (dst.startsWith('craft:') && rest) startSplitCarry(c.key, Math.min(c.n, rest.count));
+    else endSplitCarry();
+    refreshInvViews();
+  }
+
   function endInvDrag() {
+    endSplitCarry();
     if (!invDrag) return;
+    clearTimeout(invDrag.holdTimer);
     if (invDrag.ghost) invDrag.ghost.remove();
     document.querySelectorAll('.drag-source, .drag-over, .drag-bad')
       .forEach(el => el.classList.remove('drag-source', 'drag-over', 'drag-bad'));
@@ -8172,6 +8366,14 @@
   document.addEventListener('pointerdown', (e) => {
     if (!game.invOpen || invDrag || (e.button !== 0 && e.button !== 2)) return;
     const el = e.target.closest ? e.target.closest('[data-drag-ref]') : null;
+    if (splitCarry) {
+      if (el) {
+        e.preventDefault();
+        carryTapPointer = e.pointerId;
+      }
+      placeSplitCarry(el);
+      return;
+    }
     if (!el) return;
     const key = el.dataset.dragRef;
     const craftRef = /^craft:(\d)$/.exec(key);
@@ -8180,14 +8382,28 @@
     e.preventDefault(); // no text selection or native drag image
     invDrag = {
       key, half: e.button === 2, pointerId: e.pointerId,
-      x0: e.clientX, y0: e.clientY, active: false, ghost: null, overKey: null, overOk: false
+      x0: e.clientX, y0: e.clientY, x: e.clientX, active: false, ghost: null, overKey: null, overOk: false,
+      slop: e.pointerType === 'touch' ? 10 : DRAG_THRESHOLD_PX, // a resting finger wobbles
+      t0: e.timeStamp, split: null, holdTimer: e.button === 0 ? setTimeout(startSplit, SPLIT_HOLD_MS) : 0
     };
   });
 
   document.addEventListener('pointermove', (e) => {
     if (!invDrag || e.pointerId !== invDrag.pointerId) return;
+    invDrag.x = e.clientX;
+    // On a lagging page the hold timer can beat a move that really came first:
+    // go by when the finger moved, so a quick drag is still a drag.
+    if (invDrag.split && !invDrag.split.moved && e.timeStamp - invDrag.t0 < SPLIT_HOLD_MS) {
+      invDrag.split = null;
+      endSplitCarry();
+    }
+    if (invDrag.split) {
+      updateSplit(e.clientX);
+      return;
+    }
     if (!invDrag.active) {
-      if (Math.hypot(e.clientX - invDrag.x0, e.clientY - invDrag.y0) < DRAG_THRESHOLD_PX) return;
+      if (Math.hypot(e.clientX - invDrag.x0, e.clientY - invDrag.y0) < invDrag.slop) return;
+      clearTimeout(invDrag.holdTimer);
       startInvDrag();
       if (!invDrag) return;
     }
@@ -8197,9 +8413,19 @@
   });
 
   document.addEventListener('pointerup', (e) => {
+    if (e.pointerId === carryTapPointer) { // this tap placed split items; it isn't a click too
+      carryTapPointer = null;
+      suppressSlotClickUntil = performance.now() + 250;
+      return;
+    }
     if (!invDrag || e.pointerId !== invDrag.pointerId) return;
     const drag = invDrag;
     endInvDrag();
+    if (drag.split) {
+      suppressSlotClickUntil = performance.now() + 250;
+      if (game.invOpen) startSplitCarry(drag.key, drag.split.n);
+      return;
+    }
     if (!drag.active) return; // a plain click: let the slot's click handler run
     suppressSlotClickUntil = performance.now() + 250;
     if (!game.invOpen) return;
@@ -8211,6 +8437,7 @@
   });
 
   document.addEventListener('pointercancel', (e) => {
+    if (e.pointerId === carryTapPointer) carryTapPointer = null;
     if (invDrag && e.pointerId === invDrag.pointerId) endInvDrag();
   });
   window.addEventListener('blur', endInvDrag);
@@ -8225,7 +8452,9 @@
     suppressSlotClickUntil = 0;
   }, true);
 
-  function openInventoryModal() {
+  // craftSize: 2 from the backpack, 3 at a crafting table.
+  function openInventoryModal(craftSize = 2) {
+    game.craftSize = craftSize;
     game.invOpen = true;
     cancelMining();
     exitLockSafe();
@@ -8574,8 +8803,41 @@
   // that is gone: a fresh touch in a zone always takes it over.
   const zonePointers = new Set();
 
+  // Fingers that landed on the hotbar: pointerId -> { slot, x, y, t }. A quick
+  // tap picks the slot, whatever the other thumb is doing (browsers only send
+  // clicks for the first finger down). Sliding looks around instead.
+  const hotbarTaps = new Map();
+
+  function hotbarSlotAt(x, y) {
+    const slots = document.getElementById('hotbar').children; // 9 slots, then the backpack
+    for (let i = 0; i < slots.length; i++) {
+      const r = slots[i].getBoundingClientRect();
+      if (x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 4 && y <= r.bottom + 4) return i;
+    }
+    return -1;
+  }
+
+  function finishHotbarTap(e) {
+    const tap = hotbarTaps.get(e.pointerId);
+    hotbarTaps.delete(e.pointerId);
+    if (!tap || e.type !== 'pointerup' || !touchPlayingNow()) return;
+    if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 14 || performance.now() - tap.t > 600) return;
+    if (tap.slot < 9) {
+      cancelBow(); // the bow is put away
+      game.selectedSlot = tap.slot;
+      renderHotbar();
+    } else {
+      openInventoryModal();
+      suppressSlotClickUntil = performance.now() + 350; // this same tap mustn't click what just opened
+    }
+  }
+
+  // The hotbar reaches into the stick's side, but a finger that starts on it
+  // only ever looks.
+  const isStickTouch = (e) => !hotbarTaps.has(e.pointerId) && e.clientX < window.innerWidth * STICK_ZONE;
+
   function claimZone(e) {
-    if (e.clientX < window.innerWidth * STICK_ZONE) {
+    if (isStickTouch(e)) {
       if (touchUI.look && touchUI.look.id === e.pointerId) touchUI.look = null;
       touchUI.stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 };
     } else {
@@ -8592,6 +8854,11 @@
     try { touchZone.setPointerCapture(e.pointerId); } catch (err) {}
     if (game.sleeping) { wakeUp(true); return; }
     if (!touchPlayingNow()) return;
+    const slot = hotbarSlotAt(e.clientX, e.clientY);
+    if (slot >= 0) {
+      hotbarTaps.set(e.pointerId, { slot, x: e.clientX, y: e.clientY, t: performance.now() });
+      if (touchUI.look) return; // don't take over from a finger already looking
+    }
     claimZone(e);
   });
 
@@ -8602,7 +8869,7 @@
     if (zonePointers.has(e.pointerId) && touchPlayingNow() &&
         !(touchUI.stick && touchUI.stick.id === e.pointerId) &&
         !(touchUI.look && touchUI.look.id === e.pointerId)) {
-      const left = e.clientX < window.innerWidth * STICK_ZONE;
+      const left = isStickTouch(e);
       if (left ? !touchUI.stick : !touchUI.look) claimZone(e);
     }
     const st = touchUI.stick;
@@ -8626,6 +8893,7 @@
   });
 
   function endTouchPointer(e) {
+    finishHotbarTap(e);
     zonePointers.delete(e.pointerId);
     const st = touchUI.stick;
     if (st && e.pointerId === st.id) {
@@ -8644,6 +8912,7 @@
   function touchesGone(e) {
     if (e.touches && e.touches.length === 0) {
       zonePointers.clear();
+      hotbarTaps.clear();
       if (touchUI.stick || touchUI.look) {
         touchUI.stick = null;
         touchUI.look = null;
@@ -8877,6 +9146,7 @@
   document.getElementById('btn-close-chest').addEventListener('click', closeChestModal);
   document.getElementById('btn-close-inv').addEventListener('click', closeInventoryModal);
   document.getElementById('btn-clear-craft').addEventListener('click', () => {
+    endInvDrag();
     returnCraftItemsToBackpack();
     renderInventoryModal();
     renderHotbar();
