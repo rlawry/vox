@@ -374,8 +374,8 @@ function cleanState(m) {
     d: !!m.d,            // dead
     hu: !!m.hu,          // just got hurt (red flash)
     h: Number.isInteger(m.h) && m.h >= 0 && m.h < 256 ? m.h : 0, // held item id
-    // worn armor ids: helmet, chestplate, leggings, boots (0 = none)
-    a: [0, 1, 2, 3].map(i => (Array.isArray(m.a) && Number.isInteger(m.a[i]) && m.a[i] >= 0 && m.a[i] < 256 ? m.a[i] : 0)),
+    // worn ids: helmet, chestplate, leggings, boots, off-hand shield (0 = none)
+    a: [0, 1, 2, 3, 4].map(i => (Array.isArray(m.a) && Number.isInteger(m.a[i]) && m.a[i] >= 0 && m.a[i] < 256 ? m.a[i] : 0)),
     r: Number.isInteger(m.r) && m.r >= 0 && m.r < 50 ? m.r : 0, // reading the Tome of Reason: page + 1
     b: Number.isInteger(m.b) && m.b >= 0 && m.b < 16 ? m.b : 0  // blessings others can see (1 sparkle, 2 giant weapon)
   };

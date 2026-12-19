@@ -1176,7 +1176,7 @@
       <b>USE</b><span>Place &middot; open table / furnace / chest &middot; sleep &middot; eat &middot; hold to draw a bow</span>
       <b>SPRINT</b><span>On / off: run while moving forward</span>
       <b>JUMP</b><span>Jump &middot; climb ladders &middot; double-tap in Creative to fly</span>
-      <b>SNEAK</b><span>On / off: won't walk off ledges &middot; climb down</span>
+      <b>SNEAK</b><span>On / off: won't walk off ledges &middot; climb down &middot; raise shield</span>
       <b>Tap a hotbar slot</b><span>Hold that item</span>
       <b>Top buttons</b><span>Menu &middot; inventory &middot; drop one &middot; chat &middot; full screen</span>
     </div>
@@ -1185,7 +1185,7 @@
       <b>Mouse / Drag</b><span>Look</span>
       <b>Ctrl or 2× W</b><span>Sprint</span>
       <b>Space</b><span>Jump &middot; double-tap in Creative to fly</span>
-      <b>Shift</b><span>Sneak (won't walk off ledges) &middot; fly down</span>
+      <b>Shift</b><span>Sneak (won't walk off ledges) &middot; raise shield &middot; fly down</span>
       <b>Left mouse (hold)</b><span>Mine blocks &middot; attack</span>
       <b>Right mouse</b><span>Place &middot; use crafting table / furnace / TNT &middot; eat</span>
       <b>1&ndash;9 / Scroll</b><span>Pick hotbar slot</span>
@@ -1242,7 +1242,7 @@
           <div class="armor-slots" id="armor-slots"></div>
         </div>
         <div class="armor-points" id="armor-points"></div>
-        <div class="armor-note">Drag armor onto its slot (or click it) to wear it. Click a worn piece to take it off.</div>
+        <div class="armor-note">Drag armor onto its slot (or click it) to wear it. Click a worn piece to take it off. The bottom slot is your off hand: it only holds a shield. Sneak to raise it.</div>
       </div>
     </div>
   </div>
@@ -2188,6 +2188,15 @@
       hurt(msg) {
         if (!game.started || game.dead || game.mode === 'creative' || game.hurtCooldown > 0) return;
         if (msg.by) this.lastHitBy = { name: msg.by, at: performance.now() };
+        // A raised shield facing the attacker stops the hit and most of the shove.
+        if (shieldBlocks(Number(msg.kx) || 0, Number(msg.kz) || 0)) {
+          game.hurtCooldown = 0.5;
+          sfx.shieldBlock();
+          player.knockX = msg.kx * 2;
+          player.knockZ = msg.kz * 2;
+          if (msg.up) player.vy = Math.max(player.vy, (Number(msg.up) || 0) * 0.4);
+          return;
+        }
         damagePlayer(msg.amount, msg.by ? `player:${msg.by}` : msg.cause);
         player.knockX = msg.kx * 7;
         player.knockZ = msg.kz * 7;
@@ -2303,6 +2312,7 @@
     blockPlace() { this.tone(240, 140, 0.08, 'triangle', 0.16); }
     swing()      { this.noise(0.09, 1600, 0.09); }
     hurt()       { this.tone(210, 85, 0.18, 'sawtooth', 0.2); }
+    shieldBlock(){ this.noise(0.1, 900, 0.22); this.tone(150, 110, 0.12, 'square', 0.12); }
     kill()       { this.tone(320, 60, 0.28, 'sawtooth', 0.22); }
     growl()      { this.tone(130, 62, 0.42, 'sawtooth', 0.13); }
     pickup()     { this.tone(520, 880, 0.09, 'sine', 0.12); }
@@ -2436,7 +2446,10 @@
     97: { name: 'Mossy Goose Egg',    isBlock: false, icon: '🥚', iconColor: '#86efac', gooseEgg: 2, food: 2, heal: 1,
           iconFilter: 'sepia(1) hue-rotate(60deg) saturate(2.5)' },
     98: { name: 'Plum Goose Egg',     isBlock: false, icon: '🥚', iconColor: '#d8b4fe', gooseEgg: 3, food: 2, heal: 1,
-          iconFilter: 'sepia(1) hue-rotate(230deg) saturate(2.5)' }
+          iconFilter: 'sepia(1) hue-rotate(230deg) saturate(2.5)' },
+    // Worn in the off-hand slot (armorSlot 4, next to the armor). Sneaking
+    // raises it: hits from in front are blocked (see shieldBlocks).
+    99: { name: 'Shield',         isBlock: false, icon: '🛡️', iconColor: '#a67c46', shield: true, armorSlot: 4 }
   };
   // Water running out of a source (see VoxelShared.WaterFlow). These are world
   // blocks only: they can't be mined, picked up or carried.
@@ -2450,7 +2463,11 @@
   // Armor: four pieces in three tiers. Each piece adds armor points (shown as
   // shields over the hearts; 20 = all ten). Full wood = 7, iron = 15,
   // diamond = 20. Each point blocks 4% of a hit, so full diamond blocks 80%.
-  const ARMOR_SLOT_NAMES = ['Helmet', 'Chestplate', 'Leggings', 'Boots'];
+  // game.armor[4] is the off hand: it holds a Shield, and adds no armor points.
+  const ARMOR_SLOT_NAMES = ['Helmet', 'Chestplate', 'Leggings', 'Boots', 'Off Hand'];
+  const OFFHAND_SLOT = 4, SHIELD_ID = 99;
+  // A raised shield stops hits coming from within this angle of where you face.
+  const SHIELD_BLOCK_COS = Math.cos(Math.PI * 0.42);
   const ARMOR_TIERS = [
     { name: 'Wooden',  base: 82, color: '#a67c46', points: [1, 3, 2, 1], mat: 6, extra: { id: 55, count: 1 } },
     { name: 'Iron',    base: 86, color: '#e4e4e7', points: [2, 6, 5, 2], mat: 40 },
@@ -2506,6 +2523,7 @@
     { name: 'Bow',                ingredients: [{ id: 30, count: 3 }, { id: 21, count: 2 }], output: { id: 52, count: 1 } },
     { name: 'Arrows (x4)',        ingredients: [{ id: 30, count: 1 }, { id: 4, count: 1 }], output: { id: 37, count: 4 } },
     { name: 'Bucket',             ingredients: [{ id: 40, count: 3 }], output: { id: 53, count: 1 } },
+    { name: 'Shield',             ingredients: [{ id: 6, count: 6 }, { id: 40, count: 1 }], output: { id: SHIELD_ID, count: 1 } },
     { name: 'Bed',                ingredients: [{ id: 21, count: 3 }, { id: 6, count: 3 }], output: { id: 70, count: 1 } },
 
     { name: 'String (x4)',        ingredients: [{ id: 21, count: 1 }], output: { id: 55, count: 4 } },
@@ -4104,8 +4122,24 @@
     visitedLandmarks: new Set(),
     claimedQuests: new Set(),
     inventory: new Array(36).fill(null),
-    armor: [null, null, null, null] // helmet, chestplate, leggings, boots
+    armor: [null, null, null, null, null] // helmet, chestplate, leggings, boots, off hand
   };
+
+  // The shield is up while you sneak with it in your off hand.
+  function shieldRaised() {
+    const st = game.armor[OFFHAND_SLOT];
+    return !!(st && ITEMS[st.id]?.shield && player.crouching && !game.dead && !game.sleeping);
+  }
+
+  // Would a raised shield stop a hit pushing us along (kx, kz)? The push
+  // points away from the attacker, so the attacker is at -(kx, kz).
+  function shieldBlocks(kx, kz) {
+    if (!shieldRaised()) return false;
+    const len = Math.hypot(kx, kz);
+    if (!(len > 0)) return false; // no direction (falls, hunger): can't be blocked
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    return (fx * -kx + fz * -kz) / len >= SHIELD_BLOCK_COS;
+  }
 
   function armorPoints() {
     let pts = 0;
@@ -4301,7 +4335,7 @@
       setDefaultStarterInventory();
     }
     // Only a piece that belongs in a slot is worn there.
-    game.armor = [0, 1, 2, 3].map(slot => {
+    game.armor = [0, 1, 2, 3, OFFHAND_SLOT].map(slot => {
       const st = Array.isArray(data.armor) ? data.armor[slot] : null;
       return st && ITEMS[st.id]?.armorSlot === slot ? withBlessings({ id: st.id, count: 1 }, st.bl) : null;
     });
@@ -5069,7 +5103,9 @@
     // Right-click an armor piece to put it on.
     if (held && ITEMS[held.id]?.armorSlot !== undefined) {
       const name = ITEMS[held.id].name;
-      if (equipArmorFromInv(game.selectedSlot)) showToast(`You put on the ${name}.`);
+      if (equipArmorFromInv(game.selectedSlot)) {
+        showToast(ITEMS[held.id].shield ? 'Shield in your off hand. Sneak to raise it.' : `You put on the ${name}.`);
+      }
       return;
     }
 
@@ -6131,6 +6167,21 @@
     return out;
   }
 
+  // The off-hand shield: [centre(a, b, c), size(a, b, c), colour], where a is
+  // across it, b is up and c points out of its front.
+  const SHIELD_WOOD = hexRgb('#a67c46'), SHIELD_IRON = hexRgb('#c9c9d1');
+  const SHIELD_PARTS = [
+    [[0, 0.06, 0], [0.5, 0.5, 0.05], SHIELD_WOOD],
+    [[0, -0.25, 0], [0.34, 0.12, 0.05], SHIELD_WOOD],      // narrower foot
+    [[0, 0.32, 0.005], [0.54, 0.05, 0.07], SHIELD_IRON],   // top rim
+    [[-0.26, 0.06, 0.005], [0.04, 0.5, 0.07], SHIELD_IRON],
+    [[0.26, 0.06, 0.005], [0.04, 0.5, 0.07], SHIELD_IRON],
+    [[0, -0.32, 0.005], [0.36, 0.04, 0.07], SHIELD_IRON],
+    [[0, 0.06, 0.04], [0.15, 0.15, 0.07], SHIELD_IRON],    // boss
+    [[0, 0.06, -0.05], [0.05, 0.24, 0.05], WOOD]           // grip, on the back
+  ];
+  const isShield = (id) => !!ITEMS[id]?.shield;
+
   function appendPlayerModel(arr, r) {
     setDynLight(r.x, r.y + 1, r.z);
     const sky = dynSkyLight, blk = dynBlockLight;
@@ -6196,6 +6247,9 @@
     for (const side of [-1, 1]) {
       let a = -walk * side * 0.9;
       if (side === 1 && r.swingAnim > 0) a = 0.5 + Math.sin(r.swingAnim) * 1.3;
+      const hasShield = side === -1 && r.a && isShield(r.a[OFFHAND_SLOT]) && !r.r;
+      const raised = hasShield && r.c && !r.d;
+      if (raised) a = 1.15; // forearm up behind the shield
       const [B, C] = axes(a);
       const shoulder = add(add(neck, Bt, -0.08), R, 0.36 * side);
       appendOrientedBox(arr, shoulder, R, B, C, [0, -0.33, 0], [0.2, 0.66, 0.22], SKIN, sky, blk);
@@ -6212,6 +6266,15 @@
           appendOrientedBox(arr, shoulder, R, B, C, [0, -0.64, 0.45], [0.14, 0.14, 1.0], col, sky, blk);
         } else {
           appendOrientedBox(arr, shoulder, R, B, C, [0, -0.64, 0.2], [0.07, 0.07, 0.5], col, sky, blk);
+        }
+      }
+      // Shield on the left arm: held out in front while sneaking, otherwise
+      // hanging flat against the outside of the arm.
+      if (hasShield) {
+        const out = R.map(v => -v);
+        for (const [c, sz, col] of SHIELD_PARTS) {
+          if (raised) appendOrientedBox(arr, add(add(add(shoulder, F, 0.68), R, 0.16), U, -0.2), R, U, F, c, sz, tint(col), sky, blk);
+          else appendOrientedBox(arr, add(add(shoulder, B, -0.46), out, 0.17), C, B, out, c, sz, tint(col), sky, blk);
         }
       }
       // An open book in their hands while they read the Tome of Reason.
@@ -6259,6 +6322,7 @@
               [[0.07, 0.16, 0], [0.12, 0.15, 0.045], mat],
               [[0.145, 0.16, 0], [0.04, 0.22, 0.045], dark]];
     }
+    if (def.shield) return SHIELD_PARTS.map(([c, s, col]) => [c.map(v => v * 0.5), s.map(v => v * 0.5), col]);
     if (def.armorSlot !== undefined) {
       return [[[0, 0, 0], [0.2, 0.17, 0.07], mat], [[0, 0.07, 0], [0.21, 0.04, 0.075], dark]];
     }
@@ -6338,6 +6402,34 @@
     }
     // The fist wrapped around the grip.
     appendOrientedBox(arr, o, A, B, C, [0, -0.13, 0.01], [0.085, 0.085, 0.085], SKIN, sky, blk);
+  }
+
+  // Your own off-hand shield: its top edge shows at the lower left, and it
+  // comes up in front of you while you sneak.
+  let shieldLift = 0, shieldLiftAt = 0;
+  function appendOffhandShield(arr, eyeY, R, U, F) {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - shieldLiftAt) / 1000);
+    shieldLiftAt = now;
+    const goal = shieldRaised() ? 1 : 0;
+    shieldLift += Math.max(-dt * 8, Math.min(dt * 8, goal - shieldLift));
+    if (!isShield(game.armor[OFFHAND_SLOT]?.id) || game.dead) return;
+    const k = shieldLift * shieldLift * (3 - 2 * shieldLift);
+    const mix = (a, b) => a + (b - a) * k;
+    const moving = player.onGround && Math.hypot(player.vx, player.vz) > 1;
+    const bob = moving ? Math.sin(now * 0.01) * 0.01 : 0;
+    const fo = mix(0.78, 0.7), ro = mix(-0.5, -0.24), uo = mix(-0.6, -0.2) + bob;
+    const o = [
+      player.x + F[0] * fo + R[0] * ro + U[0] * uo,
+      eyeY     + F[1] * fo + R[1] * ro + U[1] * uo,
+      player.z + F[2] * fo + R[2] * ro + U[2] * uo
+    ];
+    const turn = mix(0.7, 0.12), c = Math.cos(turn), s = Math.sin(turn);
+    const A = [0, 1, 2].map(i => R[i] * c + F[i] * s);
+    const C = [0, 1, 2].map(i => F[i] * c - R[i] * s);
+    for (const [ctr, sz, rgb] of SHIELD_PARTS) {
+      appendOrientedBox(arr, o, A, U, C, ctr.map(v => v * 0.75), sz.map(v => v * 0.75), rgb, dynSkyLight, dynBlockLight);
+    }
   }
 
   // A textured box from (x0, y0, z0) to (x1, y1, z1), tile laid on each face
@@ -6682,6 +6774,7 @@
       appendHeldItemModel(dynColored, heldItem, eyeY,
         [rightX, 0, rightZ], [upX, upY, upZ], [fwdX, fwdY, fwdZ]);
     }
+    appendOffhandShield(dynColored, eyeY, [rightX, 0, rightZ], [upX, upY, upZ], [fwdX, fwdY, fwdZ]);
     resetDynLight();
 
     if (dynTextured.length > 0) {
@@ -6759,7 +6852,8 @@
   const TOOL_ART = {
     42: 'pickaxe', 43: 'pickaxe', 44: 'pickaxe', 35: 'pickaxe',
     45: 'axe', 46: 'axe', 47: 'axe', 48: 'axe',
-    49: 'sword', 50: 'sword', 51: 'sword', 33: 'sword'
+    49: 'sword', 50: 'sword', 51: 'sword', 33: 'sword',
+    [SHIELD_ID]: 'shield'
   };
   for (const tier of ARMOR_TIERS) {
     ['helmet', 'chestplate', 'leggings', 'boots'].forEach((kind, slot) => { TOOL_ART[tier.base + slot] = kind; });
@@ -6825,6 +6919,13 @@
       poly([17, 11, 24, 11, 24, 20, 28, 20, 28, 26, 17, 26], main);
       line([5.5, 15, 5.5, 26], 1.3, light);
       line([18.5, 13, 18.5, 24], 1.3, light);
+    } else if (kind === 'shield') {
+      poly([5, 5, 27, 5, 27, 17, 23, 24, 16, 29, 9, 24, 5, 17], main);
+      line([12, 7, 12, 24], 1.2, dark); line([20, 7, 20, 24], 1.2, dark);
+      line([7.5, 7.5, 24.5, 7.5], 1.6, light);
+      g.beginPath(); g.arc(16, 15, 4, 0, Math.PI * 2);
+      g.fillStyle = '#d4d4d8'; g.fill();
+      g.strokeStyle = OUT; g.lineWidth = 1.4; g.stroke();
     } else {
       line([8, 24, 26, 6], 7, OUT);
       line([8, 24, 26, 6], 4.4, main);
@@ -7420,15 +7521,15 @@
   function renderArmorPanel() {
     const box = document.getElementById('armor-slots');
     box.innerHTML = '';
-    for (let slot = 0; slot < 4; slot++) {
+    for (let slot = 0; slot <= OFFHAND_SLOT; slot++) {
       const div = document.createElement('div');
       div.className = 'slot armor-slot';
       renderSlotVisual(div, game.armor[slot]);
       if (!game.armor[slot]) {
-        div.title = ARMOR_SLOT_NAMES[slot];
+        div.title = ARMOR_SLOT_NAMES[slot] + (slot === OFFHAND_SLOT ? ' (shield only)' : '');
         const ghost = document.createElement('div');
         ghost.className = 'block-swatch item-art armor-ghost';
-        ghost.style.backgroundImage = `url(${toolIconURL(ARMOR_TIERS[0].base + slot)})`;
+        ghost.style.backgroundImage = `url(${toolIconURL(slot === OFFHAND_SLOT ? SHIELD_ID : ARMOR_TIERS[0].base + slot)})`;
         div.appendChild(ghost);
       }
       bindDragSlot(div, `armor:${slot}`);
@@ -7464,6 +7565,9 @@
       else if (part === 'body') box([c[0], legLen + c[1], c[2]], sz, col);
       else if (part === 'arm') for (const side of [-1, 1]) box([0.36 * side + c[0], shoulderY + c[1], c[2]], sz, col);
       else for (const side of [-1, 1]) box([0.125 * side + c[0], legLen + c[1], c[2]], sz, col); // legs
+    }
+    if (isShield(armorIds[OFFHAND_SLOT])) { // flat against the outside of the left arm (the figure faces us, so +x)
+      for (const [c, sz, col] of SHIELD_PARTS) box([0.53 + c[2], shoulderY - 0.46 + c[1], c[0]], [sz[2], sz[1], sz[0]], col);
     }
     return out;
   }
@@ -7876,7 +7980,7 @@
   let suppressSlotClickUntil = 0;
 
   function maxStackFor(id) {
-    return ITEMS[id]?.damage || ITEMS[id]?.armor ? 1 : 64;
+    return ITEMS[id]?.damage || ITEMS[id]?.armor || ITEMS[id]?.shield ? 1 : 64;
   }
 
   function parseDragRef(key) {
@@ -8464,23 +8568,43 @@
   }
 
   const touchZone = document.getElementById('touch-zone');
-  touchZone.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    if (game.sleeping) { wakeUp(true); return; }
-    if (!touchPlayingNow()) return;
+  // Fingers currently down on the zone. Mobile browsers sometimes drop a
+  // pointerup/pointercancel (a second finger landing, sliding off the screen
+  // edge, a system gesture), so a zone must never stay "owned" by a finger
+  // that is gone: a fresh touch in a zone always takes it over.
+  const zonePointers = new Set();
+
+  function claimZone(e) {
     if (e.clientX < window.innerWidth * STICK_ZONE) {
-      if (touchUI.stick) return;
+      if (touchUI.look && touchUI.look.id === e.pointerId) touchUI.look = null;
       touchUI.stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 };
     } else {
-      if (touchUI.look) return;
+      if (touchUI.stick && touchUI.stick.id === e.pointerId) touchUI.stick = null;
       // The right side only looks around; actions have their own buttons.
       touchUI.look = { id: e.pointerId, x: e.clientX, y: e.clientY };
     }
-    try { touchZone.setPointerCapture(e.pointerId); } catch (err) {}
     drawStick();
+  }
+
+  touchZone.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    zonePointers.add(e.pointerId);
+    try { touchZone.setPointerCapture(e.pointerId); } catch (err) {}
+    if (game.sleeping) { wakeUp(true); return; }
+    if (!touchPlayingNow()) return;
+    claimZone(e);
   });
 
   touchZone.addEventListener('pointermove', (e) => {
+    // A finger that is still down but owns nothing (it landed while paused,
+    // or its zone was reset under it) picks up a free zone instead of being
+    // dead until it is lifted.
+    if (zonePointers.has(e.pointerId) && touchPlayingNow() &&
+        !(touchUI.stick && touchUI.stick.id === e.pointerId) &&
+        !(touchUI.look && touchUI.look.id === e.pointerId)) {
+      const left = e.clientX < window.innerWidth * STICK_ZONE;
+      if (left ? !touchUI.stick : !touchUI.look) claimZone(e);
+    }
     const st = touchUI.stick;
     if (st && e.pointerId === st.id) {
       let dx = e.clientX - st.x0, dy = e.clientY - st.y0;
@@ -8501,18 +8625,34 @@
     }
   });
 
-  function endTouchPointer(e, cancelled) {
+  function endTouchPointer(e) {
+    zonePointers.delete(e.pointerId);
     const st = touchUI.stick;
     if (st && e.pointerId === st.id) {
       touchUI.stick = null;
       drawStick();
-      return;
     }
     const lk = touchUI.look;
     if (lk && e.pointerId === lk.id) touchUI.look = null;
   }
-  touchZone.addEventListener('pointerup', (e) => endTouchPointer(e, false));
-  touchZone.addEventListener('pointercancel', (e) => endTouchPointer(e, true));
+  touchZone.addEventListener('pointerup', endTouchPointer);
+  touchZone.addEventListener('pointercancel', endTouchPointer);
+  touchZone.addEventListener('lostpointercapture', endTouchPointer);
+
+  // Safety net for lost pointer events: the raw touch list is the truth.
+  // Once no finger at all is on the screen, nothing can still be held.
+  function touchesGone(e) {
+    if (e.touches && e.touches.length === 0) {
+      zonePointers.clear();
+      if (touchUI.stick || touchUI.look) {
+        touchUI.stick = null;
+        touchUI.look = null;
+        drawStick();
+      }
+    }
+  }
+  window.addEventListener('touchend', touchesGone, { passive: true, capture: true });
+  window.addEventListener('touchcancel', touchesGone, { passive: true, capture: true });
 
   // Buttons. pointerdown (not click) so they react instantly and can be held.
   function touchButton(id, onDown, onUp) {
