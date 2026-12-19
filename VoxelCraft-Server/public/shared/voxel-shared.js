@@ -45,6 +45,33 @@
   const STICKPOWMAN_KNOCKBACK = 2.6; // times a normal hit's shove
   const STICKPOWMAN_LIFT = 7.5;      // and it throws you up off your feet
 
+  // ---- The Whoopsie_Bird -----------------------------------------------------
+  // The Rainbow Egg hatches after HATCH_SECONDS in a lit incubator: out steps a
+  // giant blocky falcon that trades. Its Tome of Reason sends players to dig
+  // up a chest of Goose Eggs near each far corner of the world; eating all
+  // four kinds makes it furious. Beaten down to 1 health it calms, and its
+  // Blessing trades open up.
+  const HATCH_SECONDS = 60;
+  const WHOOPSIE = 'Whoopsie_Bird';
+  const WHOOPSIE_HP = 450;
+  const WHOOPSIE_HEIGHT = 8.7;
+  const WHOOPSIE_HALF = 2.4;         // half its width, for hits
+  const WHOOPSIE_RANGE = 40;         // when furious, goes after players this close
+  const WHOOPSIE_PECK_DAMAGE = 3;
+  const WHOOPSIE_WING_DAMAGE = 3;
+  const WHOOPSIE_WING_RADIUS = 10;   // its wing attack hits everyone this close
+  const WHOOPSIE_FOOT = 1;           // it needs this many blocks of room either side of its middle
+  const TOME_ID = 94;                // Tome of Reason
+  const GOOSE_EGG_IDS = [95, 96, 97, 98]; // one kind buried near each corner
+  // Blessings the bird can put on a weapon or a piece of armor.
+  const BLESSING_KEYS = ['might', 'giant', 'sparkle', 'guard', 'feather'];
+  // Keep only blessing names we know, each once.
+  function cleanBlessings(bl) {
+    if (!Array.isArray(bl)) return null;
+    const out = BLESSING_KEYS.filter(k => bl.includes(k));
+    return out.length ? out : null;
+  }
+
   const TORCH_ID = 25;
   const WATER_ID = 9;
   const FURNACE_ID = 13;
@@ -128,7 +155,7 @@
   // ---- Mobs ---------------------------------------------------------------
   const PASSIVE_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox'];
   const HOSTILE_TYPES = { zombie: true, skeleton: true };
-  const MOB_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox', 'zombie', 'skeleton', 'StickPowMan'];
+  const MOB_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox', 'zombie', 'skeleton', 'StickPowMan', 'Whoopsie_Bird'];
   // The world is too big to populate everywhere, so mobs live in a ring
   // around the player and are moved back into it when left far behind.
   const MOB_SPAWN_MIN = 16;
@@ -1330,6 +1357,9 @@
     BISCUIT_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID, RAW_PORKCHOP_ID, RAW_STEAK_ID,
     STICKPOWMAN, STICKPOWMAN_HP, STICKPOWMAN_HEIGHT, STICKPOWMAN_RANGE, STICKPOWMAN_VOLLEY,
     STICKPOWMAN_ARROWS, STICKPOWMAN_ARROW_DAMAGE, STICKPOWMAN_KNOCKBACK, STICKPOWMAN_LIFT,
+    HATCH_SECONDS, WHOOPSIE, WHOOPSIE_HP, WHOOPSIE_HEIGHT, WHOOPSIE_HALF, WHOOPSIE_RANGE,
+    WHOOPSIE_PECK_DAMAGE, WHOOPSIE_WING_DAMAGE, WHOOPSIE_WING_RADIUS, WHOOPSIE_FOOT, TOME_ID, GOOSE_EGG_IDS,
+    BLESSING_KEYS, cleanBlessings,
     CHEST_ID, BIRCH_LOG_ID, BIRCH_LEAVES_ID, CHEST_SLOTS,
     CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
     STONE_LINE, SNOW_LINE, WORLD_MIN_BOUND, WORLD_MAX_BOUND,

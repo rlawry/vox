@@ -12,7 +12,7 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 13;
+const PROTOCOL = 14;
 
 const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');
 const V = require('../public/shared/voxel-shared.js');
@@ -375,7 +375,9 @@ function cleanState(m) {
     hu: !!m.hu,          // just got hurt (red flash)
     h: Number.isInteger(m.h) && m.h >= 0 && m.h < 256 ? m.h : 0, // held item id
     // worn armor ids: helmet, chestplate, leggings, boots (0 = none)
-    a: [0, 1, 2, 3].map(i => (Array.isArray(m.a) && Number.isInteger(m.a[i]) && m.a[i] >= 0 && m.a[i] < 256 ? m.a[i] : 0))
+    a: [0, 1, 2, 3].map(i => (Array.isArray(m.a) && Number.isInteger(m.a[i]) && m.a[i] >= 0 && m.a[i] < 256 ? m.a[i] : 0)),
+    r: Number.isInteger(m.r) && m.r >= 0 && m.r < 50 ? m.r : 0, // reading the Tome of Reason: page + 1
+    b: Number.isInteger(m.b) && m.b >= 0 && m.b < 16 ? m.b : 0  // blessings others can see (1 sparkle, 2 giant weapon)
   };
 }
 
@@ -562,7 +564,28 @@ const handlers = {
   // A player dropped or spilled an item.
   drop(ws, msg) {
     if (![msg.x, msg.y, msg.z].every(Number.isFinite)) return;
-    sim.addDrop({ x: msg.x, y: msg.y, z: msg.z, vy: Number(msg.vy) || 0, age: Number(msg.age) || 0, itemId: msg.itemId, count: msg.count });
+    sim.addDrop({ x: msg.x, y: msg.y, z: msg.z, vy: Number(msg.vy) || 0, age: Number(msg.age) || 0, itemId: msg.itemId, count: msg.count, bl: msg.bl });
+  },
+
+  // ---- the Whoopsie_Bird (see sim.js) ----
+  wbTalk(ws) {
+    sim.onWhoopsieTalk(playerOf(ws));
+  },
+
+  askEggs(ws) {
+    sim.onAskEggs(playerOf(ws));
+  },
+
+  ateGoose(ws, msg) {
+    sim.onAteGoose(playerOf(ws), msg.kind);
+  },
+
+  // Someone opened the Tome of Reason over another player's shoulder.
+  readAlong(ws, msg) {
+    const c = clients.get(ws);
+    for (const [tws, k] of clients) {
+      if (k.name === msg.name && tws !== ws) send(tws, { t: 'toast', text: `${c.name} is reading the Tome of Reason with you!` });
+    }
   },
 
   shoot(ws, msg) {
@@ -596,7 +619,7 @@ const handlers = {
     const c = clients.get(ws);
     const cause = typeof msg.cause === 'string' ? msg.cause : '';
     const other = cause.includes(':') ? cause.slice(cause.indexOf(':') + 1) : null;
-    const mobName = { zombie: 'a Zombie', skeleton: 'a Skeleton', cow: 'a Cow', pig: 'a Pig', sheep: 'a Sheep', wolf: 'a Wolf', fox: 'a Fox', StickPowMan: 'StickPowMan' };
+    const mobName = { zombie: 'a Zombie', skeleton: 'a Skeleton', cow: 'a Cow', pig: 'a Pig', sheep: 'a Sheep', wolf: 'a Wolf', fox: 'a Fox', StickPowMan: 'StickPowMan', Whoopsie_Bird: 'the Whoopsie_Bird' };
     const text =
       cause.startsWith('player:') ? `${c.name} was slain by ${other}`
       : cause.startsWith('fall:') ? `${c.name} was knocked off a ledge by ${other}`

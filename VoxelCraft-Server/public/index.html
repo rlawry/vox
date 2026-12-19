@@ -166,6 +166,105 @@
   #pause-achievements .done { color: #4ade80; }
   #pause-achievements .reward { color: #a1a1aa; font-size: 11px; }
 
+  /* The Whoopsie_Bird: trade panel, the Tome of Reason, its health bar */
+  .bird-panel { max-width: 560px; }
+  .bird-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 16px; }
+  .bird-say {
+    background: #fffbea; border: 2px solid #8a6a45; border-radius: 8px; padding: 8px 10px;
+    font-size: 13px; font-style: italic; margin-bottom: 8px;
+  }
+  .bird-section-title { font-size: 12px; font-weight: bold; margin: 8px 0 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .bird-note { font-size: 12px; margin-bottom: 6px; }
+  .trade-row {
+    display: flex; align-items: center; gap: 10px; background: #b4b4b4; border: 2px solid #8b8b8b;
+    border-radius: 6px; padding: 6px 8px; margin-bottom: 6px;
+  }
+  .trade-row.locked { opacity: 0.55; }
+  .trade-row .mc-btn:disabled { filter: grayscale(1) brightness(0.85); cursor: default; }
+  .trade-icon { font-size: 24px; width: 32px; text-align: center; flex: none; }
+  .trade-text { flex: 1; font-size: 12px; min-width: 0; }
+  .trade-text b { display: block; font-size: 13px; }
+  .trade-cost { font-size: 12px; font-weight: bold; text-align: right; }
+  .trade-cost.free { color: #15803d; font-size: 14px; }
+  .trade-cost .short { color: #b91c1c; }
+  .slot-bless { position: absolute; left: 1px; top: -1px; font-size: 11px; pointer-events: none; }
+  /* The Tome of Reason: an open book, two pages at a time */
+  .book-wrap { width: min(820px, 100%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .book {
+    position: relative; width: 100%; padding: 14px 16px 22px; border-radius: 12px;
+    background: linear-gradient(135deg, #5b21b6 0%, #4c1d95 45%, #3b0764 100%);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.65), inset 0 0 30px rgba(0,0,0,0.45);
+  }
+  .book::after {
+    content: ''; position: absolute; inset: 6px; border: 2px solid rgba(250, 204, 21, 0.4);
+    border-radius: 8px; pointer-events: none;
+  }
+  .book-spread {
+    position: relative; display: grid; grid-template-columns: 1fr 1fr; border-radius: 4px;
+    box-shadow: 0 3px 0 #e8dcbc, 0 6px 0 #d6c69c, 0 9px 0 #c4b386; /* the edges of the pages underneath */
+  }
+  .book-spread::after { /* the fold down the middle */
+    content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; transform: translateX(-50%);
+    background: rgba(90, 60, 30, 0.35); box-shadow: 0 0 14px 5px rgba(90, 60, 30, 0.22); pointer-events: none;
+  }
+  .book-leaf {
+    position: relative; min-height: 340px; padding: 26px 30px 46px; color: #3b2a1a;
+    font-family: Georgia, 'Times New Roman', serif; font-size: 15px; line-height: 1.55;
+  }
+  .book-leaf.left { background: linear-gradient(to right, #eadfbf 0%, #f7efd9 10%, #f5ecd3 82%, #d9c798 100%); border-radius: 4px 0 0 4px; transform-origin: right center; }
+  .book-leaf.right { background: linear-gradient(to left, #eadfbf 0%, #f7efd9 10%, #f5ecd3 82%, #d9c798 100%); border-radius: 0 4px 4px 0; transform-origin: left center; }
+  .book-leaf.turn-next { animation: page-turn-next 0.35s ease-out; }
+  .book-leaf.turn-prev { animation: page-turn-prev 0.35s ease-out; }
+  @keyframes page-turn-next { 0% { transform: perspective(1400px) rotateY(-70deg); filter: brightness(0.8); } 100% { transform: none; } }
+  @keyframes page-turn-prev { 0% { transform: perspective(1400px) rotateY(70deg); filter: brightness(0.8); } 100% { transform: none; } }
+  .leaf-body h3 { margin: 0 0 12px; text-align: center; font-size: 20px; font-variant: small-caps; letter-spacing: 0.5px; }
+  .leaf-body h3::after { content: '\2766'; display: block; font-size: 14px; color: #a0783c; margin-top: 2px; }
+  .leaf-body p { margin: 0 0 10px; }
+  .leaf-body > p:first-child::first-letter {
+    float: left; font-size: 2.7em; line-height: 0.9; padding: 3px 6px 0 0; color: #6d28d9; font-weight: bold;
+  }
+  .leaf-body .coords { font-family: 'Courier New', monospace; font-weight: bold; background: #eadfc0; padding: 1px 5px; border-radius: 3px; white-space: nowrap; }
+  .leaf-num { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center; font-size: 12px; color: #8a6a45; font-style: italic; }
+  .page-corner {
+    position: absolute; bottom: 0; width: 48px; height: 48px; border: none; padding: 0; cursor: pointer;
+    font-size: 13px; color: #6b4a2b; font-family: inherit;
+  }
+  .page-corner.prev { left: 0; border-radius: 0 0 0 4px; background: linear-gradient(45deg, #cbb684 0%, #e6d7ae 47%, transparent 51%); text-align: left; padding: 18px 0 0 7px; }
+  .page-corner.next { right: 0; border-radius: 0 0 4px 0; background: linear-gradient(-45deg, #cbb684 0%, #e6d7ae 47%, transparent 51%); text-align: right; padding: 18px 7px 0 0; }
+  .page-corner:hover { filter: brightness(1.08); color: #3b2a1a; }
+  .page-corner:disabled { visibility: hidden; }
+  .book-ribbon {
+    position: absolute; top: -4px; right: 46px; z-index: 2; width: 30px; height: 48px; border: none; cursor: pointer;
+    background: #dc2626; color: #fff; font-weight: bold; font-size: 14px; padding: 0 0 12px;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%); box-shadow: 0 2px 4px rgba(0,0,0,0.4);
+  }
+  .book-ribbon:hover { background: #ef4444; }
+  .book-follow { font-size: 13px; color: #e9d5ff; text-align: center; min-height: 1.2em; font-style: italic; text-shadow: 1px 1px 0 #000; }
+  .book-hint { font-size: 12px; color: #d4d4d8; text-align: center; text-shadow: 1px 1px 0 #000; }
+  @media (max-width: 680px) {
+    .book { max-height: 86vh; overflow-y: auto; }
+    .book-spread { grid-template-columns: 1fr; }
+    .book-spread::after { display: none; }
+    .book-leaf { min-height: 0; }
+    .book-leaf.left { border-radius: 4px 4px 0 0; border-bottom: 1px dashed #cbb684; }
+    .book-leaf.right { border-radius: 0 0 4px 4px; }
+  }
+  #boss-bar {
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%); width: min(420px, calc(100vw - 32px));
+    z-index: 15; pointer-events: none; text-align: center; color: #fff; text-shadow: 1px 1px 0 #000;
+    font-weight: bold; font-size: 14px;
+  }
+  #bb-hp { font-size: 12px; opacity: 0.85; }
+  .bb-track { margin-top: 4px; height: 12px; background: rgba(0,0,0,0.6); border: 2px solid #111; border-radius: 3px; overflow: hidden; }
+  .bb-fill { height: 100%; width: 100%; background: linear-gradient(#ff6b7a, #c2132f); transition: width 0.2s; }
+  #sparkle-flash {
+    position: fixed; inset: 0; pointer-events: none; z-index: 9; opacity: 0;
+    background: radial-gradient(circle at center, rgba(255,255,255,0.85), rgba(255,200,255,0.35) 45%, rgba(255,255,255,0) 75%);
+  }
+  #sparkle-flash.angry { background: radial-gradient(circle at center, rgba(255,80,60,0.8), rgba(150,0,60,0.35) 45%, rgba(0,0,0,0) 75%); }
+  #sparkle-flash.flash { animation: sparkle-flash 0.9s ease-out; }
+  @keyframes sparkle-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+
   /* Toast Banner */
   /* Damage, low health and death feedback */
   #hurt-overlay, #lowhealth-overlay {
@@ -966,6 +1065,11 @@
   <button class="mc-btn" id="btn-death-title">Title Screen</button>
 </div>
 <div id="toast"></div>
+<div id="sparkle-flash"></div>
+<div id="boss-bar" class="hidden">
+  <div>😡 Whoopsie_Bird <span id="bb-hp"></span></div>
+  <div class="bb-track"><div class="bb-fill" id="bb-fill"></div></div>
+</div>
 <div id="sleep-overlay" class="hidden"><div id="sleep-text">Sleeping...</div><div id="sleep-hint">Move to get up</div></div>
 <div id="achievement"><div class="ach-icon"></div><div><div class="ach-title">Recipe Discovered!</div><div class="ach-name"></div></div></div>
 <div id="nametags"></div>
@@ -1217,6 +1321,46 @@
   </div>
 </div>
 
+<!-- WHOOPSIE_BIRD TRADES -->
+<div id="bird-modal" class="modal-backdrop hidden">
+  <div class="mc-panel bird-panel">
+    <div class="bird-head">
+      <strong>🐦 Whoopsie_Bird (Press E or Esc to Close)</strong>
+      <button class="mc-btn mc-btn-red" id="btn-close-bird" style="padding:4px 10px;">&#10005; Close</button>
+    </div>
+    <div id="bird-say" class="bird-say"></div>
+    <div class="bird-section-title">Trades</div>
+    <div id="bird-trades"></div>
+    <div class="bird-section-title">Blessings</div>
+    <div id="bird-bless-target" class="bird-note"></div>
+    <div class="inv-grid" id="bird-hotbar" style="margin-bottom:8px;"></div>
+    <div id="bird-blessings"></div>
+  </div>
+</div>
+
+<!-- THE TOME OF REASON: an open book, two pages at a time -->
+<div id="book-modal" class="modal-backdrop hidden">
+  <div class="book-wrap">
+    <div class="book-follow" id="book-follow"></div>
+    <div class="book">
+      <button class="book-ribbon" id="btn-book-close" title="Close the book (E or Esc)">&#10005;</button>
+      <div class="book-spread">
+        <div class="book-leaf left" id="leaf-left">
+          <div class="leaf-body" id="book-left"></div>
+          <div class="leaf-num" id="book-num-left"></div>
+          <button class="page-corner prev" id="btn-book-prev" title="Previous pages">&#9664;</button>
+        </div>
+        <div class="book-leaf right" id="leaf-right">
+          <div class="leaf-body" id="book-right"></div>
+          <div class="leaf-num" id="book-num-right"></div>
+          <button class="page-corner next" id="btn-book-next" title="Next pages">&#9654;</button>
+        </div>
+      </div>
+    </div>
+    <div class="book-hint">Click a page corner (or press A / D) to turn the pages &middot; E or Esc to close</div>
+  </div>
+</div>
+
 <script src="shared/voxel-shared.js"></script>
 <script>
 (() => {
@@ -1227,7 +1371,7 @@
   // The game is always played on a server: open it from the address the
   // server window shows (http://...), then join the shared world.
   // =========================================================================
-  const NET_PROTOCOL = 13; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 14; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -1361,6 +1505,8 @@
           f: !!player.flying,
           h: held ? held.id : 0,
           a: game.armor.map(st => (st ? st.id : 0)),
+          r: game.reading ? game.reading.page + 1 : 0,
+          b: visibleBlessingFlags(),
           m: game.mode === 'creative',
           d: !!game.dead,
           hu: game.hurtCooldown > 0.5 && !game.dead // just took a hit: others see a red flash
@@ -1443,6 +1589,8 @@
       r.c = !!st.c; r.s = !!st.s; r.f = !!st.f; r.h = st.h | 0;
       r.m = !!st.m; r.d = !!st.d; r.hu = !!st.hu;
       r.a = Array.isArray(st.a) ? st.a : null;
+      r.r = st.r | 0;
+      r.b = st.b | 0;
     },
 
     removeRemote(name) {
@@ -1471,6 +1619,8 @@
           r.tag.textContent = r.name;
           layer.appendChild(r.tag);
         }
+        const label = r.r ? `${r.name} 📖` : r.name;
+        if (r.tag.textContent !== label) r.tag.textContent = label;
         const wx = r.x, wy = r.y + (r.c ? 1.9 : 2.1), wz = r.z;
         const vx = view[0] * wx + view[4] * wy + view[8] * wz + view[12];
         const vy = view[1] * wx + view[5] * wy + view[9] * wz + view[13];
@@ -1683,8 +1833,7 @@
 
     // ---- PvP ----
     attackPlayer(r) {
-      const held = game.inventory[game.selectedSlot];
-      const base = (held && ITEMS[held.id]?.damage) ? ITEMS[held.id].damage : 10;
+      const base = heldDamage();
       const dmg = Math.max(1, Math.round(base * PVP_DAMAGE_SCALE));
       r.hurtTimer = 0.3; // flash them right away; the server does the rest
       this.send({ t: 'hitPlayer', name: r.name, dmg });
@@ -1701,7 +1850,8 @@
           vy: 2 + Math.random() * 2.5,
           age: 0,
           itemId: st.id,
-          count: st.count
+          count: st.count,
+          bl: st.bl
         });
       }
       game.inventory.fill(null);
@@ -1722,7 +1872,7 @@
 
     // ---- dropped items: the server owns them; we ask to pick them up ----
     sendDrop(d) {
-      this.send({ t: 'drop', x: d.x, y: d.y, z: d.z, vy: d.vy, age: d.age, itemId: d.itemId, count: d.count });
+      this.send({ t: 'drop', x: d.x, y: d.y, z: d.z, vy: d.vy, age: d.age, itemId: d.itemId, count: d.count, bl: d.bl });
     },
 
     // The server's play clock: seconds left today and whether it's counting.
@@ -1757,7 +1907,7 @@
       if (on) {
         // Put away any open panel first (crafting items go back, chest and
         // furnace changes are sent), then let go of the mouse.
-        if (game.invOpen || game.openChest || game.openFurnace) closeInventoryModal();
+        if (game.invOpen || game.openChest || game.openFurnace || game.openBird || game.reading) closeInventoryModal();
         document.getElementById('pause-modal').classList.add('hidden');
         game.paused = true;
         lmbHeld = false;
@@ -1806,9 +1956,11 @@
       game.invOpen = false;
       game.openFurnace = null;
       game.openChest = null;
+      game.openBird = false;
+      game.reading = null;
       cancelMining();
       exitLockSafe();
-      for (const id of ['death-screen', 'pause-modal', 'inv-modal', 'furnace-modal', 'chest-modal']) {
+      for (const id of ['death-screen', 'pause-modal', 'inv-modal', 'furnace-modal', 'chest-modal', 'bird-modal', 'book-modal', 'boss-bar']) {
         document.getElementById(id).classList.add('hidden');
       }
       document.getElementById('start-modal').classList.remove('hidden');
@@ -1845,6 +1997,7 @@
         data.mode = 'survival'; // the server is always survival
         loadGameFromData(data);
         for (const d of msg.drops || []) drops.push(d);
+        applyWhoopsieState(msg.whoopsie || { phase: null });
         if (!msg.profile) {
           if (game.mode === 'survival') game.inventory[0] = { id: 30, count: 1 }; // everyone starts with a stick
           renderHotbar();
@@ -1960,6 +2113,9 @@
           m.tx = x; m.ty = y; m.tz = z; m.tyaw = yaw;
           if (flags & 1) m.hurtTimer = Math.max(m.hurtTimer, 0.1);
           m.aggro = !!(flags & 2);
+          m.peck = !!(flags & 8);
+          m.wing = !!(flags & 16);
+          m.angry = !!(flags & 32);
           const alert = !!(flags & 4);
           if (alert && !m.alerted && Math.hypot(m.x - player.x, m.z - player.z) < 24) {
             m.alertTimer = 0.9;
@@ -2009,6 +2165,20 @@
         tntBlastEffects(msg.x, msg.y, msg.z, msg.by);
       },
 
+      // The Whoopsie_Bird: what it is up to (see sim.js whoopsieView).
+      whoopsie(msg) {
+        applyWhoopsieState(msg);
+      },
+
+      wbHp(msg) {
+        whoopsie.hp = msg.hp;
+        updateBossBar();
+      },
+
+      sparkle(msg) {
+        if (this.inWorld) sparkleBurst(msg.x, msg.y, msg.z, !!msg.big, !!msg.angry);
+      },
+
       mobHit(msg) {
         sfx.hurt();
         showToast(`Hit ${msg.type.charAt(0).toUpperCase() + msg.type.slice(1)} (${msg.hp} HP left)`);
@@ -2050,12 +2220,12 @@
 
       took(msg) {
         this.handlers.dropDel.call(this, msg);
-        if (addItemToInventory(msg.itemId, msg.count)) {
+        if (addItemToInventory(msg.itemId, msg.count, false, msg.bl)) {
           sfx.pickup();
           renderHotbar();
         } else {
           // Filled up meanwhile: put it back on the ground at our feet.
-          this.sendDrop({ x: player.x, y: player.y + 0.4, z: player.z, vy: 2, age: -1, itemId: msg.itemId, count: msg.count });
+          this.sendDrop({ x: player.x, y: player.y + 0.4, z: player.z, vy: 2, age: -1, itemId: msg.itemId, count: msg.count, bl: msg.bl });
         }
       },
 
@@ -2141,6 +2311,12 @@
     fuse()       { this.noise(0.5, 2600, 0.08); this.tone(900, 1400, 0.25, 'square', 0.04); }
     step()       { this.noise(0.045, 520, 0.055); }
     save()       { this.tone(440, 660, 0.12, 'triangle', 0.14); }
+    page()       { this.noise(0.08, 3000, 0.05); }
+    chirp()      { this.tone(1500, 2300, 0.07, 'sine', 0.1); setTimeout(() => this.tone(1700, 2600, 0.08, 'sine', 0.1), 90); }
+    screech()    { this.tone(1500, 420, 0.6, 'sawtooth', 0.16); this.noise(0.4, 2400, 0.1); }
+    sparkle()    {
+      [1318.5, 1568, 2093, 2637].forEach((f, i) => setTimeout(() => this.tone(f, f * 1.25, 0.22, 'triangle', 0.07), i * 70));
+    }
     quest()      {
       this.tone(587.33, 880, 0.16, 'triangle', 0.16);
       setTimeout(() => this.tone(880, 1174.66, 0.22, 'triangle', 0.16), 110);
@@ -2249,7 +2425,18 @@
           swatchClass: 'incubator-swatch' },
     // An incubator with the egg in it (right-click to take the egg back out).
     59: { name: 'Incubator with Egg', isBlock: true, tex: 45, drop: 58, swatch: '#f97316', lightLevel: 20, hardness: 2.0, toolClass: 'axe',
-          swatchClass: 'incubator-egg-swatch' }
+          swatchClass: 'incubator-egg-swatch' },
+    // The Whoopsie_Bird gives it away for free. Right-click to read it; others
+    // can right-click you while you read to read along.
+    94: { name: 'Tome of Reason', isBlock: false, icon: '📕', iconColor: '#7c3aed', book: true },
+    // Buried in a chest near each far corner of the world (see the Tome).
+    95: { name: 'Speckled Goose Egg', isBlock: false, icon: '🥚', iconColor: '#e7d8b8', gooseEgg: 0, food: 2, heal: 1 },
+    96: { name: 'Sky-Blue Goose Egg', isBlock: false, icon: '🥚', iconColor: '#7dd3fc', gooseEgg: 1, food: 2, heal: 1,
+          iconFilter: 'sepia(1) hue-rotate(160deg) saturate(3)' },
+    97: { name: 'Mossy Goose Egg',    isBlock: false, icon: '🥚', iconColor: '#86efac', gooseEgg: 2, food: 2, heal: 1,
+          iconFilter: 'sepia(1) hue-rotate(60deg) saturate(2.5)' },
+    98: { name: 'Plum Goose Egg',     isBlock: false, icon: '🥚', iconColor: '#d8b4fe', gooseEgg: 3, food: 2, heal: 1,
+          iconFilter: 'sepia(1) hue-rotate(230deg) saturate(2.5)' }
   };
   // Water running out of a source (see VoxelShared.WaterFlow). These are world
   // blocks only: they can't be mined, picked up or carried.
@@ -3906,6 +4093,8 @@
     killedCount: 0,
     openFurnace: null,
     openChest: null,     // "x,y,z" of the chest whose panel is open
+    openBird: false,     // the Whoopsie_Bird's trade panel is up
+    reading: null,       // { page, follow: name or null } while the Tome of Reason is open
     knownRecipes: new Set(), // names of recipes this player has discovered
     spawnPoint: null,        // bed {x, y, z} slept in at night; respawn there
     sleeping: null,          // { since } while lying in a bed
@@ -4114,7 +4303,7 @@
     // Only a piece that belongs in a slot is worn there.
     game.armor = [0, 1, 2, 3].map(slot => {
       const st = Array.isArray(data.armor) ? data.armor[slot] : null;
-      return st && ITEMS[st.id]?.armorSlot === slot ? { id: st.id, count: 1 } : null;
+      return st && ITEMS[st.id]?.armorSlot === slot ? withBlessings({ id: st.id, count: 1 }, st.bl) : null;
     });
     // Saves from before recipe discovery: unlock what they already carry, quietly.
     checkRecipeDiscovery(true);
@@ -4135,8 +4324,12 @@
     game.invOpen = false;
     game.openFurnace = null;
     game.openChest = null;
+    game.openBird = false;
+    game.reading = null;
     document.getElementById('furnace-modal').classList.add('hidden');
     document.getElementById('chest-modal').classList.add('hidden');
+    document.getElementById('bird-modal').classList.add('hidden');
+    document.getElementById('book-modal').classList.add('hidden');
     cancelMining();
     if (game.mode !== 'creative') player.flying = false;
     document.getElementById('start-modal').classList.add('hidden');
@@ -4323,8 +4516,9 @@
     for (const m of targets) {
       const tall = m.isPlayer || !!HOSTILE_TYPES[m.type];
       const boss = m.type === VoxelShared.STICKPOWMAN;
-      const hw = (boss ? 0.8 : tall ? 0.42 : 0.62) + PAD; // animals: body plus the head sticking out front
-      const h = (boss ? VoxelShared.STICKPOWMAN_HEIGHT : tall ? 1.95 : 1.15) + PAD;
+      const bird = m.type === VoxelShared.WHOOPSIE;
+      const hw = (bird ? VoxelShared.WHOOPSIE_HALF : boss ? 0.8 : tall ? 0.42 : 0.62) + PAD; // animals: body plus the head sticking out front
+      const h = (bird ? VoxelShared.WHOOPSIE_HEIGHT : boss ? VoxelShared.STICKPOWMAN_HEIGHT : tall ? 1.95 : 1.15) + PAD;
       const d = rayBoxDistance(player.x, eyeY, player.z, dir,
         m.x - hw, m.y - 0.05, m.z - hw, m.x + hw, m.y + h, m.z + hw);
       if (d < bestDist) {
@@ -4421,7 +4615,7 @@
     player.swinging = true;
 
     // 1. Prioritize attacking targeted mob in melee range
-    const targetMob = raycastMob(MOB_ATTACK_REACH);
+    const targetMob = raycastMob(attackReach());
     if (targetMob) {
       cancelMining();
       attackMobEntity(targetMob);
@@ -4452,8 +4646,7 @@
 
   function attackMobEntity(targetMob) {
     sfx.swing();
-    const held = game.inventory[game.selectedSlot];
-    const dmg = (held && ITEMS[held.id]?.damage) ? ITEMS[held.id].damage : 10;
+    const dmg = heldDamage();
     if (targetMob.isPlayer) {
       net.attackPlayer(targetMob);
       return;
@@ -4761,6 +4954,17 @@
     const held = game.inventory[game.selectedSlot];
     const t = raycastBlock(PLAYER_REACH);
 
+    // The Whoopsie_Bird, or someone reading the Tome of Reason, under the crosshair.
+    const who = raycastMob(MOB_ATTACK_REACH);
+    if (who && who.type === VoxelShared.WHOOPSIE) {
+      talkToWhoopsie(who);
+      return;
+    }
+    if (who && who.isPlayer && who.r) {
+      readAlongWith(who);
+      return;
+    }
+
     const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || t.blockId === BED_ID || t.blockId === CHEST_ID ||
                          t.blockId === INCUBATOR_ID || t.blockId === INCUBATOR_EGG_ID);
     if (held && (held.id === BUCKET_ID || held.id === WATER_BUCKET_ID) && !usable) {
@@ -4851,6 +5055,17 @@
       return;
     }
 
+    if (held && held.id === VoxelShared.TOME_ID) {
+      openBook(null);
+      return;
+    }
+
+    // Goose Eggs: far too odd to eat, until the Whoopsie_Bird suggests it.
+    if (held && ITEMS[held.id]?.gooseEgg !== undefined && game.mode === 'survival') {
+      eatGooseEgg(held);
+      return;
+    }
+
     // Right-click an armor piece to put it on.
     if (held && ITEMS[held.id]?.armorSlot !== undefined) {
       const name = ITEMS[held.id].name;
@@ -4899,6 +5114,7 @@
       vy: 2.2,
       itemId: held.id,
       count: 1,
+      bl: held.bl,
       age: -0.65 // Brief pickup delay so player doesn't instantly re-absorb it
     };
     net.sendDrop(thrown);
@@ -5271,7 +5487,8 @@
         if (game.mode === 'survival' && !player.flying && !inWater && prevVy < -14.5) {
           const dmg = Math.floor((-prevVy - 13.5) * 1.3);
           const shoved = net.lastHitBy && performance.now() - net.lastHitBy.at < 5000;
-          if (dmg > 0) damagePlayer(dmg, shoved ? `fall:${net.lastHitBy.name}` : 'fall');
+          if (dmg > 0 && hasFeatherBoots()) sparkleBurst(player.x, player.y + 0.2, player.z, false);
+          else if (dmg > 0) damagePlayer(dmg, shoved ? `fall:${net.lastHitBy.name}` : 'fall');
         }
       }
       player.vy = 0;
@@ -5406,7 +5623,7 @@
     if (game.sleeping) wakeUp(true);
     game.hurtCooldown = 0.85;
     // Armor softens hits from mobs, players, arrows and TNT, not falls or hunger.
-    const pts = armorPoints();
+    const pts = armorPoints() + guardBonus();
     const unarmored = cause === 'fall' || cause === 'starve' || (typeof cause === 'string' && cause.startsWith('fall:'));
     if (pts > 0 && amount > 0 && !unarmored) {
       amount = Math.max(0.5, Math.round(amount * (1 - pts * ARMOR_BLOCK_PER_POINT) * 2) / 2);
@@ -5422,7 +5639,7 @@
 
   const MOB_NAMES = {
     zombie: 'a Zombie', skeleton: 'a Skeleton', cow: 'a Cow', pig: 'a Pig',
-    sheep: 'a Sheep', wolf: 'a Wolf', fox: 'a Fox', StickPowMan: 'StickPowMan'
+    sheep: 'a Sheep', wolf: 'a Wolf', fox: 'a Fox', StickPowMan: 'StickPowMan', Whoopsie_Bird: 'the Whoopsie_Bird'
   };
 
   // Death stops the world and waits for the player to choose to respawn.
@@ -5991,9 +6208,16 @@
         const col = def.swatch ? hexRgb(def.swatch) : [0.6, 0.6, 0.6];
         if (def.isBlock) {
           appendOrientedBox(arr, shoulder, R, B, C, [0, -0.66, 0.12], [0.2, 0.2, 0.2], col, sky, blk);
+        } else if (r.b & 2) { // a Giant-blessed weapon: twice the size
+          appendOrientedBox(arr, shoulder, R, B, C, [0, -0.64, 0.45], [0.14, 0.14, 1.0], col, sky, blk);
         } else {
           appendOrientedBox(arr, shoulder, R, B, C, [0, -0.64, 0.2], [0.07, 0.07, 0.5], col, sky, blk);
         }
+      }
+      // An open book in their hands while they read the Tome of Reason.
+      if (side === -1 && r.r) {
+        appendOrientedBox(arr, shoulder, R, B, C, [0.3, -0.62, 0.24], [0.42, 0.05, 0.3], [0.45, 0.2, 0.75], sky, blk);
+        appendOrientedBox(arr, shoulder, R, B, C, [0.3, -0.59, 0.24], [0.38, 0.03, 0.27], [0.96, 0.93, 0.84], sky, blk);
       }
     }
     resetDynLight();
@@ -6107,8 +6331,10 @@
     const A = [0, 1, 2].map(i => A0[i] * Math.cos(twist) + R[i] * Math.sin(twist));
     const C = [B[1] * A[2] - B[2] * A[1], B[2] * A[0] - B[0] * A[2], B[0] * A[1] - B[1] * A[0]];
 
+    // A Giant blessing draws the weapon twice as big (from the grip).
+    const k = hasBlessing(held, 'giant') ? 1.9 : 1;
     for (const [c, s, rgb, bright] of heldItemParts(held.id)) {
-      appendOrientedBox(arr, o, A, B, C, c, s, rgb, bright ? 1.0 : sky, bright ? 1.0 : blk);
+      appendOrientedBox(arr, o, A, B, C, c.map(v => v * k), s.map(v => v * k), rgb, bright ? 1.0 : sky, bright ? 1.0 : blk);
     }
     // The fist wrapped around the grip.
     appendOrientedBox(arr, o, A, B, C, [0, -0.13, 0.01], [0.085, 0.085, 0.085], SKIN, sky, blk);
@@ -6367,6 +6593,8 @@
       const boxYaw = Math.PI - m.yaw;
       if (m.type === VoxelShared.STICKPOWMAN) {
         appendStickPowMan(dynColored, m);
+      } else if (m.type === VoxelShared.WHOOPSIE) {
+        appendWhoopsieBird(dynColored, m, anim);
       } else if (m.type === 'zombie' || m.type === 'skeleton') {
         appendBipedMob(dynColored, m, anim);
       } else if (m.type === 'sheep') {
@@ -6754,7 +6982,7 @@
   // stays on the ground, a furnace keeps its output), so a partial add would
   // hand over part of the stack and leave the source intact — duplicating it.
   // With dryRun, only reports whether it would all fit.
-  function addItemToInventory(itemId, count = 1, dryRun = false) {
+  function addItemToInventory(itemId, count = 1, dryRun = false, bl = null) {
     const maxStack = maxStackFor(itemId);
     const topUps = [];   // [slotIndex, amount] merged into existing stacks
     const newSlots = []; // [slotIndex, amount] placed into empty slots
@@ -6780,7 +7008,7 @@
     if (dryRun) return true;
 
     for (const [i, add] of topUps) game.inventory[i].count += add;
-    for (const [i, add] of newSlots) game.inventory[i] = { id: itemId, count: add };
+    for (const [i, add] of newSlots) game.inventory[i] = withBlessings({ id: itemId, count: add }, bl);
     return true;
   }
 
@@ -6794,7 +7022,7 @@
     }
     if (!stack || !ITEMS[stack.id]) return;
     const def = ITEMS[stack.id];
-    el.title = `${def.name} (${stack.count})`;
+    el.title = `${def.name} (${stack.count})` + (stack.bl ? ` ✨ ${blessingNames(stack.bl)}` : '');
     if (def.isBlock) {
       const sw = document.createElement('div');
       sw.className = 'block-swatch' + (def.swatchClass ? ' ' + def.swatchClass : ' iso');
@@ -6810,6 +7038,12 @@
       ic.textContent = def.icon || '✦';
       if (def.iconFilter) ic.style.filter = def.iconFilter;
       el.appendChild(ic);
+    }
+    if (stack.bl && stack.bl.length) {
+      const b = document.createElement('span');
+      b.className = 'slot-bless';
+      b.textContent = '✨';
+      el.appendChild(b);
     }
     if (stack.count > 1) {
       const cnt = document.createElement('span');
@@ -6830,7 +7064,7 @@
     heldNameShown = key;
     const el = document.getElementById('held-name');
     if (first || !st || !ITEMS[st.id]) { el.classList.remove('show'); return; }
-    el.textContent = ITEMS[st.id].name;
+    el.textContent = ITEMS[st.id].name + (st.bl ? ` ✨ (${blessingNames(st.bl)})` : '');
     el.classList.add('show');
     clearTimeout(heldNameTimer);
     heldNameTimer = setTimeout(() => el.classList.remove('show'), 1800);
@@ -7161,7 +7395,7 @@
     const slot = st ? ITEMS[st.id]?.armorSlot : undefined;
     if (slot === undefined) return false;
     game.inventory[i] = game.armor[slot];
-    game.armor[slot] = { id: st.id, count: 1 };
+    game.armor[slot] = withBlessings({ id: st.id, count: 1 }, st.bl);
     sfx.pickup();
     renderStatusBars();
     if (game.invOpen) renderInventoryModal();
@@ -7505,7 +7739,7 @@
     for (let i = 0; i < dest.length && left > 0; i++) {
       if (dest[i]) continue;
       const mv = Math.min(max, left);
-      dest[i] = { id: stack.id, count: mv };
+      dest[i] = withBlessings({ id: stack.id, count: mv }, stack.bl);
       left -= mv;
     }
     return left;
@@ -7520,7 +7754,7 @@
     for (let k = 9; k < 36; k++) order.push(k);
     for (let k = 0; k < 9; k++) order.push(k);
     const view = order.map(k => game.inventory[k]);
-    const left = moveStackInto(view, { id: st.id, count: st.count });
+    const left = moveStackInto(view, { id: st.id, count: st.count, bl: st.bl });
     order.forEach((k, n) => { game.inventory[k] = view[n]; });
     if (left === st.count) {
       showToast('Inventory is full!');
@@ -7536,7 +7770,7 @@
     const slots = world.chests.get(game.openChest);
     const st = game.inventory[i];
     if (!slots || !st) return;
-    const left = moveStackInto(slots, { id: st.id, count: st.count });
+    const left = moveStackInto(slots, { id: st.id, count: st.count, bl: st.bl });
     if (left === st.count) {
       showToast('The chest is full!');
       return;
@@ -7897,6 +8131,14 @@
 
   function closeInventoryModal() {
     // E and Esc share one close path, so route to whichever panel is up.
+    if (game.openBird) {
+      closeBirdModal();
+      return;
+    }
+    if (game.reading) {
+      closeBook();
+      return;
+    }
     if (game.openFurnace) {
       closeFurnaceModal();
       return;
@@ -8571,10 +8813,556 @@
     }
 
     if (!game.paused) streamChunks(4);
+    tickWhoopsieUi(dt);
     net.tick(dt);
     if (net.inWorld) net.drawClock();
     renderScene();
     requestAnimationFrame(gameLoop);
+  }
+
+  // =========================================================================
+  // 13. THE WHOOPSIE_BIRD: its model, trades, the Tome of Reason, Blessings
+  // =========================================================================
+  // What the server last said about the bird (see sim.js whoopsieView).
+  const whoopsie = { phase: null, id: null, hp: 0, max: VoxelShared.WHOOPSIE_HP, told: false, eaten: [], goose: [] };
+  const GOLD_ID = 41, EMERALD_ID = 39;
+  const GOOSE_EGG_IDS = VoxelShared.GOOSE_EGG_IDS;
+  const GOOSE_PLACES = ['far north-west', 'far north-east', 'far south-east', 'far south-west'];
+
+  // Blessings: what each does, what it costs ([itemId, count]) and what it fits.
+  const BLESSINGS = {
+    might:   { name: 'Might',   icon: '💪', desc: 'Hits do 50% more damage.', cost: [[GOLD_ID, 4]], fits: 'weapon' },
+    giant:   { name: 'Giant',   icon: '🗿', desc: 'The weapon grows twice as big and reaches 3 blocks further.', cost: [[EMERALD_ID, 3]], fits: 'weapon' },
+    sparkle: { name: 'Sparkle', icon: '✨', desc: 'Sparkles swirl around you while you hold or wear it. Everyone sees them!', cost: [[GOLD_ID, 1], [EMERALD_ID, 1]], fits: 'any' },
+    guard:   { name: 'Guard',   icon: '🛡️', desc: '2 more armor points: hits hurt less.', cost: [[GOLD_ID, 3], [EMERALD_ID, 2]], fits: 'armor' },
+    feather: { name: 'Feather', icon: '🪶', desc: 'Never take fall damage again.', cost: [[EMERALD_ID, 2]], fits: 'boots' }
+  };
+
+  function withBlessings(stack, bl) {
+    const clean = VoxelShared.cleanBlessings(bl);
+    if (clean) stack.bl = clean;
+    return stack;
+  }
+  const hasBlessing = (st, key) => !!(st && Array.isArray(st.bl) && st.bl.includes(key));
+  const blessingNames = (bl) => bl.map(k => BLESSINGS[k]?.name || k).join(', ');
+
+  // Can this item take this blessing? Returns null if so, or why not.
+  function blessingMisfit(st, key) {
+    const def = st && ITEMS[st.id];
+    if (!def) return 'Hold a weapon or a piece of armor.';
+    const fits = BLESSINGS[key].fits;
+    const weapon = !!def.damage, armor = def.armorSlot !== undefined;
+    if (fits === 'weapon' && !weapon) return 'Only for swords, axes and pickaxes.';
+    if (fits === 'armor' && !armor) return 'Only for armor.';
+    if (fits === 'boots' && def.armorSlot !== 3) return 'Only for boots.';
+    if (fits === 'any' && !weapon && !armor && !def.bow) return 'Only for weapons and armor.';
+    if (hasBlessing(st, key)) return 'Already blessed with this.';
+    return null;
+  }
+
+  function heldDamage() {
+    const held = game.inventory[game.selectedSlot];
+    const base = (held && ITEMS[held.id]?.damage) ? ITEMS[held.id].damage : 10;
+    return hasBlessing(held, 'might') ? Math.round(base * 1.5) : base;
+  }
+  function attackReach() {
+    return MOB_ATTACK_REACH + (hasBlessing(game.inventory[game.selectedSlot], 'giant') ? 3 : 0);
+  }
+  function guardBonus() {
+    return game.armor.reduce((n, st) => n + (hasBlessing(st, 'guard') ? 2 : 0), 0);
+  }
+  const hasFeatherBoots = () => hasBlessing(game.armor[3], 'feather');
+  // Sent with our position: 1 = sparkles around us, 2 = holding a Giant weapon.
+  function visibleBlessingFlags() {
+    const held = game.inventory[game.selectedSlot];
+    let f = 0;
+    if (hasBlessing(held, 'sparkle') || game.armor.some(st => hasBlessing(st, 'sparkle'))) f |= 1;
+    if (hasBlessing(held, 'giant')) f |= 2;
+    return f;
+  }
+
+  function countItem(id) {
+    return game.inventory.reduce((n, st) => n + (st && st.id === id ? st.count : 0), 0);
+  }
+  function takeItems(id, count) {
+    for (let i = 0; i < 36 && count > 0; i++) {
+      const st = game.inventory[i];
+      if (!st || st.id !== id) continue;
+      const n = Math.min(st.count, count);
+      st.count -= n;
+      count -= n;
+      if (st.count <= 0) game.inventory[i] = null;
+    }
+  }
+  const hasAllGooseEggs = () => GOOSE_EGG_IDS.every(id => countItem(id) > 0);
+
+  function applyWhoopsieState(msg) {
+    const was = whoopsie.phase;
+    Object.assign(whoopsie, {
+      phase: msg.phase || null, id: msg.id ?? null, hp: msg.hp || 0, max: msg.max || VoxelShared.WHOOPSIE_HP,
+      told: !!msg.told, eaten: Array.isArray(msg.eaten) ? msg.eaten : [], goose: Array.isArray(msg.goose) ? msg.goose : []
+    });
+    if (whoopsie.phase === 'angry' && was !== 'angry') {
+      if (was) sfx.screech();
+      if (game.openBird) closeBirdModal();
+    }
+    if (game.openBird) renderBirdModal();
+    if (game.reading) renderBook();
+    updateBossBar();
+  }
+
+  // ---- Sparkles ----------------------------------------------------------------
+  const RAINBOW = ['#ff4d6d', '#ffb703', '#fff275', '#7bf1a8', '#5ad2f4', '#b388ff', '#ffffff'].map(hexRgb);
+  const ANGRY_SPARKS = ['#ff2a2a', '#ff7b00', '#c8007a', '#7b2cbf', '#ffd000'].map(hexRgb);
+  function sparkleBurst(x, y, z, big, angry = false) {
+    const cols = angry ? ANGRY_SPARKS : RAINBOW;
+    const n = big ? 110 : 26;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, up = Math.random();
+      const sp = (big ? 2.5 : 1.2) + Math.random() * (big ? 4.5 : 2);
+      const c = cols[Math.floor(Math.random() * cols.length)];
+      particles.push({
+        x: x + (Math.random() - 0.5) * 0.6, y: y + (Math.random() - 0.5) * 1.2, z: z + (Math.random() - 0.5) * 0.6,
+        vx: Math.cos(a) * sp * (1 - up * 0.5), vy: 1 + up * (big ? 6 : 3), vz: Math.sin(a) * sp * (1 - up * 0.5),
+        r: c[0], g: c[1], b: c[2], glow: true, grav: 3.5,
+        size: 0.06 + Math.random() * (big ? 0.12 : 0.07), life: 0.7 + Math.random() * (big ? 1.2 : 0.6)
+      });
+    }
+    const d = Math.hypot(x - player.x, y - player.y, z - player.z);
+    if (big && d < 40) {
+      const fl = document.getElementById('sparkle-flash');
+      fl.classList.toggle('angry', angry);
+      restartAnim(fl, 'flash');
+    }
+    if (d < 40) sfx.sparkle();
+  }
+
+  // A few twinkles drifting up around someone with a Sparkle blessing.
+  function trailSparkles(x, y, z, rate, dt) {
+    if (Math.random() > rate * dt) return;
+    const c = RAINBOW[Math.floor(Math.random() * RAINBOW.length)];
+    const a = Math.random() * Math.PI * 2, r = 0.45 + Math.random() * 0.3;
+    particles.push({
+      x: x + Math.cos(a) * r, y: y + 0.1 + Math.random() * 1.6, z: z + Math.sin(a) * r,
+      vx: 0, vy: 0.4 + Math.random() * 0.5, vz: 0, r: c[0], g: c[1], b: c[2],
+      glow: true, grav: 0, size: 0.05 + Math.random() * 0.05, life: 0.6 + Math.random() * 0.5
+    });
+  }
+
+  // ---- The bird's model ------------------------------------------------------------
+  // A giant blocky falcon, about 3 blocks tall: brown back and wings, a cream
+  // chest with streaks, a slate cap with the dark "moustache" stripe, big
+  // ringed eyes and a hooked yellow beak. Furious it turns red and purple and
+  // its wings grow huge; calmed down, its wingtips stay golden.
+  const WB_COLORS = {
+    calm:   { back: '#7a5230', wing: '#6b4526', tip: '#2f241b', chest: '#f3e6cc', streak: '#8a6a45', cap: '#3d4350',
+              leg: '#f2c230', beak: '#f2c230', hook: '#2b2b2b', eye: '#141414', ring: '#f5d33a' },
+    angry:  { back: '#b3122e', wing: '#d61f3f', tip: '#5b0f7a', chest: '#ff9a52', streak: '#8a1020', cap: '#5b0f7a',
+              leg: '#ffb020', beak: '#ffcf33', hook: '#1a1a1a', eye: '#ff2a1a', ring: '#ffe14d' },
+    calmed: { back: '#7a5230', wing: '#6b4526', tip: '#e8c050', chest: '#fff1d6', streak: '#b08a50', cap: '#3d4350',
+              leg: '#f2c230', beak: '#f2c230', hook: '#2b2b2b', eye: '#141414', ring: '#f5d33a' }
+  };
+  const WB_RGB = Object.fromEntries(Object.entries(WB_COLORS).map(([k, c]) =>
+    [k, Object.fromEntries(Object.entries(c).map(([n, h]) => [n, hexRgb(h)]))]));
+
+  // Parts are laid out at 1/3 size and drawn WB_SCALE times bigger. Every
+  // detail sticks out of the part beneath it by a clear margin: two faces at
+  // (almost) the same spot would flicker and stripe as they fight to be seen.
+  const WB_SCALE = 3;
+  function appendWhoopsieBird(arr, m, an) {
+    const now = performance.now() / 1000;
+    const dtf = Math.min(0.1, Math.max(0, now - (m._wbAt ?? now)));
+    m._wbAt = now;
+    // Its own stride: long legs take slow steps.
+    if (m._wbPx === undefined) { m._wbPx = m.x; m._wbPz = m.z; m._wbPh = 0; m._wbWalk = 0; }
+    const speed = dtf > 0 ? Math.hypot(m.x - m._wbPx, m.z - m._wbPz) / dtf : 0;
+    m._wbPx = m.x; m._wbPz = m.z;
+    m._wbWalk += (Math.min(1, speed / 1.5) - m._wbWalk) * Math.min(1, dtf * 6);
+    m._wbPh += dtf * Math.min(speed, 6) * 1.25;
+    // Peck and wing-attack poses ease in and out.
+    m._peckT = m.peck ? Math.min(1, (m._peckT || 0) + dtf * 9) : Math.max(0, (m._peckT || 0) - dtf * 5);
+    m._wingT = m.wing ? Math.min(1, (m._wingT || 0) + dtf * 6) : Math.max(0, (m._wingT || 0) - dtf * 2.5);
+    const peck = Math.sin(m._peckT * Math.PI / 2), wingT = m._wingT;
+    const phase = m.angry ? 'angry' : whoopsie.phase === 'calmed' ? 'calmed' : 'calm';
+    const P = WB_RGB[phase];
+    const hurt = m.hurtTimer > 0;
+    const tint = (c) => hurt ? [Math.min(1, c[0] * 0.45 + 0.6), c[1] * 0.35, c[2] * 0.35] : c;
+    const sky = dynSkyLight, blk = dynBlockLight;
+    const S = WB_SCALE;
+    const cyw = Math.cos(m.yaw), syw = Math.sin(m.yaw);
+    const R = [cyw, 0, -syw], F = [-syw, 0, -cyw];
+    const toW = (v) => [R[0] * v[0] + F[0] * v[2], v[1], R[2] * v[0] + F[2] * v[2]];
+    // A box hung from pivot `piv` (right, up, forward from its feet), turned by
+    // `roll` about forward (+ lifts the right side) and then `pitch` about
+    // right (+ tips the top forward); `c`, `sz` are its centre and size.
+    const part = (piv, roll, pitch, c, sz, col, glow = false) => {
+      const cr = Math.cos(roll), sr = Math.sin(roll), cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const rot = (v) => {
+        const x1 = v[0] * cr - v[1] * sr, y1 = v[0] * sr + v[1] * cr;
+        return toW([x1, y1 * cp - v[2] * sp, y1 * sp + v[2] * cp]);
+      };
+      const o = [m.x + (R[0] * piv[0] + F[0] * piv[2]) * S, m.y + piv[1] * S, m.z + (R[2] * piv[0] + F[2] * piv[2]) * S];
+      appendOrientedBox(arr, o, rot([1, 0, 0]), rot([0, 1, 0]), rot([0, 0, 1]),
+        [c[0] * S, c[1] * S, c[2] * S], [sz[0] * S, sz[1] * S, sz[2] * S], glow ? col : tint(col), sky, glow ? 1.0 : blk);
+    };
+
+    const walk = m._wbWalk, ph = m._wbPh;
+    const idle = 1 - walk;
+    const stride = Math.sin(ph) * 0.45 * walk;
+    const bob = Math.abs(Math.sin(ph)) * 0.04 * walk;
+    const hip = 0.8 + bob;
+
+    // Legs: yellow, with feathered "trousers" and three dark talons.
+    for (const side of [-1, 1]) {
+      const piv = [0.24 * side, hip, 0.05], sw = stride * side;
+      part(piv, 0, sw, [0, -0.40, 0], [0.13, 0.76, 0.13], P.leg);
+      part(piv, 0, sw, [0, -0.79, 0.1], [0.3, 0.07, 0.38], P.leg);
+      for (const tx of [-0.1, 0, 0.1]) part(piv, 0, sw, [tx, -0.8, 0.335], [0.07, 0.05, 0.09], P.hook);
+      part(piv, 0, sw * 0.5, [0, -0.06, 0], [0.28, 0.32, 0.32], P.chest);
+    }
+
+    // Body, leaning forward (more while it pecks), with its streaky chest.
+    const lean = 0.22 + peck * 0.3;
+    const body = [0, hip, 0];
+    part(body, 0, lean, [0, 0.72, 0], [0.95, 1.45, 0.85], P.back);
+    part(body, 0, lean, [0, 0.66, 0.445], [0.8, 1.2, 0.06], P.chest);
+    for (let i = 0; i < 6; i++) {
+      part(body, 0, lean, [-0.22 + (i % 3) * 0.22, 0.34 + Math.floor(i / 3) * 0.36 + (i % 2) * 0.06, 0.485], [0.08, 0.13, 0.03], P.streak);
+    }
+
+    // Tail, hanging down behind, with dark bars and a pale tip.
+    const tail = [0, hip + 0.15, -0.34];
+    const tailSwish = Math.sin(now * 1.6 + m.id) * 0.06 + (m.angry ? Math.sin(now * 7) * 0.08 : 0);
+    part(tail, tailSwish, 0.65, [0, -0.44, 0], [0.56, 0.88, 0.1], P.back);
+    part(tail, tailSwish, 0.65, [0, -0.3, 0], [0.6, 0.07, 0.14], P.tip);
+    part(tail, tailSwish, 0.65, [0, -0.62, 0], [0.6, 0.07, 0.14], P.tip);
+    part(tail, tailSwish, 0.65, [0, -0.86, 0], [0.6, 0.1, 0.14], P.chest);
+
+    // Wings: folded along its sides, half open and flapping when furious,
+    // flung wide in a wing attack. Angry, they're 65% bigger.
+    const k = m.angry ? 1.65 : 1;
+    const baseSpread = m.angry ? 0.32 + Math.sin(now * 5) * 0.14 : 0.06 + walk * 0.04;
+    const spread = baseSpread * (1 - wingT) + (1.3 + Math.sin(now * 16) * 0.35) * wingT;
+    const wPitch = 0.38 * (1 - wingT * 0.8);
+    const shoulderUp = hip + 1.25 * Math.cos(lean), shoulderFwd = 1.25 * Math.sin(lean) - 0.12;
+    for (const side of [-1, 1]) {
+      const piv = [0.5 * side, shoulderUp, shoulderFwd], roll = spread * side;
+      part(piv, roll, wPitch, [0, -0.64 * k, -0.06], [0.1, 1.3 * k, 0.8 * k], P.wing);
+      part(piv, roll, wPitch, [0, -0.25 * k, -0.06], [0.14, 0.32 * k, 0.86 * k], P.back);
+      part(piv, roll, wPitch, [0, -1.27 * k, -0.12 * k], [0.14, 0.36 * k, 0.56 * k], P.tip, phase === 'calmed');
+    }
+
+    // Head: bobs forward and back as it walks, lunges down to peck.
+    const headBob = Math.sin(ph * 2) * 0.06 * walk;
+    const head = [0, hip + 1.4 * Math.cos(lean) - peck * 0.45, 1.4 * Math.sin(lean) + 0.12 + headBob + peck * 0.55];
+    const hp = peck * 0.9 + (m.angry ? 0 : Math.sin(now * 0.6 + m.id) * 0.06 * idle);
+    part(head, 0, hp, [0, 0.27, 0], [0.62, 0.55, 0.66], P.chest);       // pale face
+    part(head, 0, hp, [0, 0.5, -0.02], [0.70, 0.16, 0.76], P.cap);      // slate cap
+    part(head, 0, hp, [0, 0.28, -0.28], [0.66, 0.44, 0.16], P.cap);     // back of the head
+    for (const side of [-1, 1]) {
+      part(head, 0, hp, [0.325 * side, 0.12, 0.12], [0.04, 0.22, 0.12], P.cap);  // dark "moustache"
+      part(head, 0, hp, [0.33 * side, 0.33, 0.17], [0.06, 0.17, 0.17], P.ring);  // yellow eye ring
+      part(head, 0, hp, [0.36 * side, 0.33, 0.18], [0.04, 0.1, 0.1], P.eye, m.angry);
+      if (m.angry) part(head, 0.35 * side, hp, [0.33 * side, 0.45, 0.2], [0.06, 0.05, 0.22], P.cap); // cross brows
+    }
+    part(head, 0, hp, [0, 0.22, 0.39], [0.22, 0.17, 0.16], P.beak);
+    part(head, 0, hp, [0, 0.14, 0.48], [0.13, 0.17, 0.08], P.hook);
+    if (m.angry) {
+      // A crest of feathers standing straight up.
+      for (let i = 0; i < 3; i++) part(head, 0, hp - 0.45, [0, 0.66, -0.06 - i * 0.12], [0.07, 0.24 - i * 0.04, 0.07], P.tip, true);
+    }
+  }
+
+  // ---- Its health bar (only while it's furious and near) ---------------------------
+  let bossBarKey = '';
+  function updateBossBar() {
+    const bird = mobs.find(m => m.type === VoxelShared.WHOOPSIE);
+    const show = net.inWorld && whoopsie.phase === 'angry' && !!bird && Math.hypot(bird.x - player.x, bird.z - player.z) < 72;
+    const key = show ? `${whoopsie.hp}/${whoopsie.max}` : '';
+    if (key === bossBarKey) return;
+    bossBarKey = key;
+    document.getElementById('boss-bar').classList.toggle('hidden', !show);
+    if (!show) return;
+    document.getElementById('bb-fill').style.width = `${Math.max(0, Math.min(1, whoopsie.hp / whoopsie.max)) * 100}%`;
+    document.getElementById('bb-hp').textContent = `${whoopsie.hp} / ${whoopsie.max}`;
+  }
+
+  // ---- The trade panel -------------------------------------------------------------
+  function talkToWhoopsie(m) {
+    if (whoopsie.phase === 'angry' || m.angry) {
+      showToast('The Whoopsie_Bird is far too angry to trade! Calm it down first.');
+      return;
+    }
+    game.openBird = true;
+    game.invOpen = true;
+    cancelMining();
+    exitLockSafe();
+    net.send({ t: 'wbTalk' });
+    sfx.chirp();
+    renderBirdModal();
+    document.getElementById('bird-modal').classList.remove('hidden');
+  }
+
+  function closeBirdModal() {
+    game.openBird = false;
+    game.invOpen = false;
+    document.getElementById('bird-modal').classList.add('hidden');
+    renderHotbar();
+    requestLockSafe();
+  }
+
+  function costHtml(cost) {
+    return cost.map(([id, n]) => {
+      const have = countItem(id);
+      return `<span class="${have >= n ? '' : 'short'}">${n} × ${ITEMS[id].icon} ${ITEMS[id].name}</span>`;
+    }).join(' + ');
+  }
+
+  function renderBirdModal() {
+    if (!game.openBird) return;
+    const say = document.getElementById('bird-say');
+    const trades = document.getElementById('bird-trades');
+    const blessBox = document.getElementById('bird-blessings');
+    const target = document.getElementById('bird-bless-target');
+    const calmed = whoopsie.phase === 'calmed';
+
+    if (calmed) {
+      say.textContent = '"Whoopsie... sorry about all the pecking. Let me make it up to you! Bring me emeralds and gold, ' +
+        'pick your gear, and I\'ll bless it."';
+    } else if (whoopsie.told) {
+      say.textContent = '"Did you eat them yet? I really think you should eat them. All four kinds." ' +
+        `(${whoopsie.eaten.length}/4 kinds eaten. Hold a Goose Egg and right-click to eat it.)`;
+    } else if (hasAllGooseEggs()) {
+      say.textContent = '"Ooh! What have you got there? Show me, show me!"';
+    } else {
+      say.textContent = '"Whoopsie! Hello! I only just hatched, so I\'m giving my book away for free. ' +
+        'Read it with your friends: it\'s VERY reasonable."';
+    }
+
+    trades.innerHTML = '';
+    const row = (icon, title, desc, costText, costClass, btnText, onClick, locked = false) => {
+      const d = document.createElement('div');
+      d.className = 'trade-row' + (locked ? ' locked' : '');
+      d.innerHTML = `<div class="trade-icon">${icon}</div><div class="trade-text"><b></b><span></span></div>` +
+        `<div class="trade-cost ${costClass}">${costText}</div>`;
+      d.querySelector('b').textContent = title;
+      d.querySelector('.trade-text span').textContent = desc;
+      if (btnText) {
+        const b = document.createElement('button');
+        b.className = 'mc-btn mc-btn-green';
+        b.textContent = btnText;
+        b.disabled = !onClick;
+        if (onClick) b.addEventListener('click', onClick);
+        d.appendChild(b);
+      }
+      return d;
+    };
+    const haveTome = countItem(VoxelShared.TOME_ID) > 0;
+    trades.appendChild(row('📕', 'Tome of Reason', 'A book full of very good reasons. Read it with friends.',
+      'FREE', 'free', haveTome ? 'Got it' : 'Take', haveTome ? null : () => {
+        if (!addItemToInventory(VoxelShared.TOME_ID, 1)) { showToast('Your inventory is full.'); return; }
+        sfx.pickup();
+        renderHotbar();
+        showToast('You got the Tome of Reason! Hold it and right-click to read.');
+        renderBirdModal();
+      }));
+    if (whoopsie.phase === 'calm' && !whoopsie.told && hasAllGooseEggs()) {
+      trades.appendChild(row('🥚', 'Ask about the Goose Eggs', 'You found all four kinds. What are they for?',
+        '', '', 'Ask', () => {
+          net.send({ t: 'askEggs' });
+          sfx.chirp();
+          say.textContent = '"Eggs? What eggs? Never seen them before in my life... Hmm. Have you tried eating them?"';
+        }));
+    }
+
+    // Blessings: locked until the bird has been calmed down.
+    blessBox.innerHTML = '';
+    const held = game.inventory[game.selectedSlot];
+    if (!calmed) {
+      target.textContent = '🔒 Locked. The Whoopsie_Bird is keeping something to itself...';
+    } else {
+      target.textContent = held && ITEMS[held.id]
+        ? `Blessing your ${ITEMS[held.id].name}${held.bl ? ` (already: ${blessingNames(held.bl)})` : ''}. Click a slot to pick something else.`
+        : 'Pick the weapon or armor to bless from your hotbar below.';
+    }
+    for (const [key, B] of Object.entries(BLESSINGS)) {
+      if (!calmed) {
+        blessBox.appendChild(row('❔', '???', 'Locked', '???', '', null, null, true));
+        continue;
+      }
+      const misfit = blessingMisfit(held, key);
+      const afford = B.cost.every(([id, n]) => countItem(id) >= n);
+      blessBox.appendChild(row(B.icon, B.name, misfit && held ? `${B.desc} (${misfit})` : B.desc, costHtml(B.cost), '',
+        'Bless', !misfit && afford ? () => buyBlessing(key) : null));
+    }
+    const hb = document.getElementById('bird-hotbar');
+    hb.innerHTML = '';
+    hb.classList.toggle('hidden', !calmed);
+    for (let i = 0; i < 9; i++) {
+      const div = document.createElement('div');
+      div.className = 'slot' + (i === game.selectedSlot ? ' selected' : '');
+      renderSlotVisual(div, game.inventory[i], i + 1);
+      div.addEventListener('click', () => { game.selectedSlot = i; renderHotbar(); renderBirdModal(); });
+      hb.appendChild(div);
+    }
+  }
+
+  function buyBlessing(key) {
+    const held = game.inventory[game.selectedSlot];
+    const B = BLESSINGS[key];
+    if (whoopsie.phase !== 'calmed' || blessingMisfit(held, key) || !B.cost.every(([id, n]) => countItem(id) >= n)) return;
+    for (const [id, n] of B.cost) takeItems(id, n);
+    withBlessings(held, [...(held.bl || []), key]);
+    sfx.quest();
+    sparkleBurst(player.x, player.y + 1, player.z, false);
+    showToast(`The Whoopsie_Bird blessed your ${ITEMS[held.id].name} with ${B.name}!`);
+    renderHotbar();
+    renderStatusBars();
+    renderBirdModal();
+  }
+
+  // ---- Goose Eggs ----------------------------------------------------------------------
+  function eatGooseEgg(held) {
+    const def = ITEMS[held.id];
+    const allowed = whoopsie.phase === 'angry' || whoopsie.phase === 'calmed' || (whoopsie.phase === 'calm' && whoopsie.told);
+    if (!allowed) {
+      showToast("This egg looks far too strange to eat. Maybe the Whoopsie_Bird knows what it's for.");
+      return;
+    }
+    sfx.eat();
+    game.hunger = Math.min(20, game.hunger + def.food);
+    game.health = Math.min(20, game.health + (def.heal || 0));
+    held.count--;
+    if (held.count <= 0) game.inventory[game.selectedSlot] = null;
+    renderHotbar();
+    renderStatusBars();
+    showToast(`You ate the ${def.name}. It tastes... suspicious.`);
+    if (whoopsie.phase === 'calm') net.send({ t: 'ateGoose', kind: def.gooseEgg });
+  }
+
+  // ---- The Tome of Reason ------------------------------------------------------------
+  function bookPages() {
+    const g = whoopsie.goose;
+    const pages = [
+      `<h3>The Tome of Reason</h3><p style="text-align:center"><i>by W. Bird (probably)</i></p>` +
+      `<p>This book contains every reason there is, in no particular order.</p>` +
+      `<p><b>Reason #1:</b> Eggs are round, so they roll.</p>` +
+      `<p><b>Reason #2:</b> Things that roll go far. So the eggs went VERY far.</p>`,
+      `<p><b>Reason #3:</b> Far is where the corners of the world are.</p>` +
+      `<p><b>Reason #4:</b> Anything that rolls into a corner falls into a hole, and the hole fills itself in. ` +
+      `Everybody knows this.</p><p><b>Reason #5:</b> So the eggs are buried in the corners. Bring a shovel. And snacks.</p>`
+    ];
+    GOOSE_EGG_IDS.forEach((id, i) => {
+      const c = g[i];
+      pages.push(`<h3>${ITEMS[id].icon} The ${ITEMS[id].name}s</h3>` + (c
+        ? `<p>These rolled off to the <b>${GOOSE_PLACES[i]}</b>.</p>` +
+          `<p>Go to <span class="coords">X ${c[0]}, Z ${c[2]}</span> and look for an <b>X made of gravel</b>.</p>` +
+          `<p>Dig straight down from the middle of the X. The chest is down at <span class="coords">Y ${c[1]}</span>.</p>`
+        : '<p>The page is smudged. Something about a corner.</p>'));
+    });
+    pages.push(`<p><b>Reason #6:</b> Once you have all four kinds of egg, show them to the Whoopsie_Bird.</p>` +
+      `<p><b>Reason #7:</b> The Whoopsie_Bird will know exactly what to do with them.</p>` +
+      `<p><b>Reason #8:</b> Surely.</p>`);
+    pages.push(`<h3>The End</h3><p><b>Reason #47:</b> Books end so that you can stop reading them.</p>` +
+      `<p style="text-align:center">🐦</p>`);
+    return pages;
+  }
+
+  // follow: the name of the player we are reading along with, or null.
+  function openBook(follow) {
+    game.reading = { page: 0, follow };
+    game.invOpen = true;
+    cancelMining();
+    exitLockSafe();
+    sfx.page();
+    renderBook();
+    document.getElementById('book-modal').classList.remove('hidden');
+  }
+
+  function closeBook() {
+    game.reading = null;
+    game.invOpen = false;
+    document.getElementById('book-modal').classList.add('hidden');
+    requestLockSafe();
+  }
+
+  // The book shows two pages at a time; reading.page is the left-hand one.
+  function turnPage(dir) {
+    const rd = game.reading;
+    if (!rd || rd.follow) return;
+    const n = bookPages().length;
+    const page = Math.max(0, Math.min(n - 1, rd.page + dir * 2));
+    if (page - (page % 2) === rd.page) return;
+    rd.page = page;
+    sfx.page();
+    renderBook(dir);
+  }
+
+  function renderBook(turned = 0) {
+    const rd = game.reading;
+    if (!rd) return;
+    const pages = bookPages();
+    rd.page = Math.max(0, Math.min(pages.length - 1, rd.page));
+    rd.page -= rd.page % 2;
+    const L = rd.page, Rt = rd.page + 1;
+    document.getElementById('book-left').innerHTML = pages[L];
+    document.getElementById('book-right').innerHTML = pages[Rt] || '';
+    document.getElementById('book-num-left').textContent = `${L + 1}`;
+    document.getElementById('book-num-right').textContent = Rt < pages.length ? `${Rt + 1}` : '';
+    document.getElementById('book-follow').textContent = rd.follow ? `📖 Reading along with ${rd.follow}. They turn the pages.` : '';
+    document.getElementById('btn-book-prev').disabled = !!rd.follow || L === 0;
+    document.getElementById('btn-book-next').disabled = !!rd.follow || Rt >= pages.length - 1;
+    // The page that turned swings over from the other side.
+    if (turned > 0) restartAnim(document.getElementById('leaf-right'), 'turn-next');
+    if (turned < 0) restartAnim(document.getElementById('leaf-left'), 'turn-prev');
+  }
+
+  function readAlongWith(r) {
+    openBook(r.name);
+    game.reading.page = Math.max(0, r.r - 1);
+    renderBook();
+    net.send({ t: 'readAlong', name: r.name });
+    showToast(`You join ${r.name} in reading the Tome of Reason.`);
+  }
+
+  document.getElementById('btn-close-bird').addEventListener('click', closeBirdModal);
+  document.getElementById('btn-book-close').addEventListener('click', closeBook);
+  document.getElementById('btn-book-prev').addEventListener('click', () => turnPage(-1));
+  document.getElementById('btn-book-next').addEventListener('click', () => turnPage(1));
+  document.addEventListener('keydown', (e) => {
+    if (!game.reading || net.chatOpen) return;
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') turnPage(-1);
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') turnPage(1);
+  });
+
+  // Every frame: follow the page of whoever we read along with, keep the
+  // health bar up to date and let blessed gear sparkle.
+  let bossBarTimer = 0;
+  function tickWhoopsieUi(dt) {
+    if (!net.inWorld) return;
+    const rd = game.reading;
+    if (rd && rd.follow) {
+      const r = net.remotes.get(rd.follow);
+      if (!r || !r.r) {
+        showToast(`${rd.follow} closed the book. You can keep reading on your own.`);
+        rd.follow = null;
+        renderBook();
+      } else if ((r.r - 1) - ((r.r - 1) % 2) !== rd.page) {
+        const dir = r.r - 1 > rd.page ? 1 : -1;
+        rd.page = r.r - 1;
+        sfx.page();
+        renderBook(dir);
+      }
+    }
+    bossBarTimer -= dt;
+    if (bossBarTimer <= 0) {
+      bossBarTimer = 0.25;
+      updateBossBar();
+    }
+    if (game.started && !game.dead && (visibleBlessingFlags() & 1)) trailSparkles(player.x, player.y, player.z, 12, dt);
+    for (const r of net.remotes.values()) {
+      if ((r.b & 1) && !r.d && Math.hypot(r.x - player.x, r.z - player.z) < 48) trailSparkles(r.x, r.y, r.z, 18, dt);
+    }
   }
 
   // Boot World Immediately on Frame 1
