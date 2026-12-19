@@ -218,12 +218,12 @@ function onlineNames() {
 }
 
 // ---------------------------------------------------------------------------
-// House rules: one shared hour of play a day, only with two or more players
+// House rules: a shared hour and a half of play a day, only with two or more players
 // on, and not before 3 pm on weekdays. "Butt" is exempt from all of it, and
 // with Butt on the game runs whatever the player count.
 // The day and the hours come from this PC's clock.
 // ---------------------------------------------------------------------------
-const PLAY_LIMIT_MS = 60 * 60 * 1000;
+const PLAY_LIMIT_MS = 90 * 60 * 1000; // 1.5 hours
 const PLAYERS_TO_START = 2;
 const WEEKDAY_OPEN_HOUR = 15; // 3 pm
 const PLAYTIME_FILE = path.join(WORLDS_DIR, 'playtime.json'); // shared by every world
@@ -248,9 +248,9 @@ let playtimeDirty = false;
 function rollPlayDay() {
   const day = localDay();
   if (playtime.day === day) return;
-  playtime = { day, usedMs: 0 }; // midnight: a fresh hour
+  playtime = { day, usedMs: 0 }; // midnight: a fresh 1.5 hours
   playtimeDirty = true;
-  log('A new day: the play timer is back to 1 hour.');
+  log('A new day: the play timer is back to 1.5 hours.');
 }
 function savePlaytime() {
   if (!playtimeDirty) return;
@@ -271,7 +271,7 @@ function activePlayers() {
 const othersThanButtOn = () => activePlayers().some(c => !isButt(c.name));
 const buttOn = () => activePlayers().some(c => isButt(c.name));
 const gameRunning = () => buttOn() || activePlayers().length >= PLAYERS_TO_START;
-// The shared hour is only used up while someone other than Butt is playing.
+// The shared time is only used up while someone other than Butt is playing.
 const clockCounting = () => gameRunning() && othersThanButtOn();
 
 function clockMsg() {

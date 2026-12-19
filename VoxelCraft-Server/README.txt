@@ -18,7 +18,7 @@ JOINING (any PC on the same Wi-Fi / network, including the host)
 
 PLAY TIME RULES
   The game runs only while 2 or more players are on (one player alone waits).
-  1 hour of play a day, shared by everyone, counted only while the game runs;
+  1.5 hours of play a day, shared by everyone, counted only while the game runs;
   it starts again at midnight. Monday-Friday nobody can join before 3 pm.
   Uses this PC's clock.
 
