@@ -1199,6 +1199,12 @@
       <button class="mc-btn mc-btn-amber" id="btn-toggle-autojump">⤴ Auto-Jump: ON</button>
       <button class="mc-btn" id="btn-back-title">⏏ Leave Server</button>
     </div>
+    <div style="display:flex; align-items:center; justify-content:center; gap:10px; margin-top:12px; font-size:13px;">
+      <label for="look-speed"><b>Look Speed</b></label>
+      <input type="range" id="look-speed" min="20" max="300" step="5" value="100"
+             style="flex:0 1 280px; min-width:0; height:32px; margin:0; accent-color:#16a34a; cursor:pointer; touch-action:none;">
+      <span id="look-speed-value" style="min-width:44px; font-weight:bold;">100%</span>
+    </div>
     <div class="mc-subtitle" style="margin-top:10px;">Graphics (lower these if the game is slow)</div>
     <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:4px;">
       <button class="mc-btn" id="btn-gfx-view">👁 View Distance: Far</button>
@@ -2487,7 +2493,10 @@
           iconFilter: 'sepia(1) hue-rotate(230deg) saturate(2.5)' },
     // Worn in the off-hand slot (armorSlot 4, next to the armor). Sneaking
     // raises it: hits from in front are blocked (see shieldBlocks).
-    99: { name: 'Shield',         isBlock: false, icon: '🛡️', iconColor: '#a67c46', shield: true, armorSlot: 4 }
+    99: { name: 'Shield',         isBlock: false, icon: '🛡️', iconColor: '#a67c46', shield: true, armorSlot: 4 },
+    // Dropped by the StickPowMan guards by the Goose Egg chests. They look
+    // magic. They do absolutely nothing.
+    100: { name: 'Magic Beans',   isBlock: false, icon: '🫘', iconColor: '#a855f7' }
   };
   // Water running out of a source (see VoxelShared.WaterFlow). These are world
   // blocks only: they can't be mined, picked up or carried.
@@ -4672,6 +4681,8 @@
   function breakBlockAt(bx, by, bz, blockId) {
     const def = ITEMS[blockId];
     sfx.blockBreak();
+    // Phones: a short buzz at the moment the block gives way (iPhones can't).
+    if (touchUI.enabled && navigator.vibrate) navigator.vibrate(25);
     spawnBreakParticles(bx, by, bz, blockId, 14);
     game.minedCount++;
     if (game.mode === 'survival' && def && def.drop) {
@@ -5336,6 +5347,15 @@
   const AUTO_JUMP_KEY = 'voxelcraft-autojump';
   let autoJump = true;
   try { autoJump = localStorage.getItem(AUTO_JUMP_KEY) !== 'off'; } catch (e) {}
+
+  // Look speed: the menu slider, 1 = normal. It scales mouse and touch looking
+  // alike, and is remembered per browser.
+  const LOOK_SPEED_KEY = 'voxelcraft-lookspeed';
+  let lookSpeed = 1;
+  try {
+    const pct = parseFloat(localStorage.getItem(LOOK_SPEED_KEY));
+    if (pct >= 20 && pct <= 300) lookSpeed = pct / 100;
+  } catch (e) {}
 
   // Blocked at (nx, nz) while walking: is it a single-block step we can hop?
   // The cell one up must be free to step into, and there must be headroom
@@ -8575,7 +8595,7 @@
 
   window.addEventListener('mousemove', (e) => {
     if (!game.started || game.paused || game.invOpen || game.dead) return;
-    const sens = 0.0024;
+    const sens = 0.0024 * lookSpeed;
     if (document.pointerLockElement === canvas) {
       player.yaw -= e.movementX * sens;
       player.pitch = Math.max(-1.48, Math.min(1.48, player.pitch - e.movementY * sens));
@@ -8886,8 +8906,8 @@
       const dx = e.clientX - lk.x, dy = e.clientY - lk.y;
       lk.x = e.clientX; lk.y = e.clientY;
       if (touchPlayingNow()) {
-        player.yaw -= dx * TOUCH_LOOK_SENS;
-        player.pitch = Math.max(-1.48, Math.min(1.48, player.pitch - dy * TOUCH_LOOK_SENS));
+        player.yaw -= dx * TOUCH_LOOK_SENS * lookSpeed;
+        player.pitch = Math.max(-1.48, Math.min(1.48, player.pitch - dy * TOUCH_LOOK_SENS * lookSpeed));
       }
     }
   });
@@ -8922,6 +8942,16 @@
   }
   window.addEventListener('touchend', touchesGone, { passive: true, capture: true });
   window.addEventListener('touchcancel', touchesGone, { passive: true, capture: true });
+
+  // Android buzzes by itself when a finger has been held for about half a
+  // second (its long-press), which felt like a badly timed block break.
+  // Cancelling the raw touchstart is what stops it: cancelling pointerdown or
+  // contextmenu doesn't. Pointer events still arrive as usual.
+  for (const id of ['touch-zone', 'tbtn-attack', 'tbtn-use', 'tbtn-jump']) {
+    document.getElementById(id).addEventListener('touchstart', (e) => {
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+  }
 
   // Buttons. pointerdown (not click) so they react instantly and can be held.
   function touchButton(id, onDown, onUp) {
@@ -8990,8 +9020,8 @@
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       drag.x = e.clientX; drag.y = e.clientY;
       if (!touchPlayingNow()) return;
-      player.yaw -= dx * TOUCH_LOOK_SENS;
-      player.pitch = Math.max(-1.48, Math.min(1.48, player.pitch - dy * TOUCH_LOOK_SENS));
+      player.yaw -= dx * TOUCH_LOOK_SENS * lookSpeed;
+      player.pitch = Math.max(-1.48, Math.min(1.48, player.pitch - dy * TOUCH_LOOK_SENS * lookSpeed));
     });
     const end = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
     el.addEventListener('pointerup', end);
@@ -9119,6 +9149,22 @@
   gfxButtons.particles.addEventListener('click', () => {
     gfx.particles = !gfx.particles;
     saveGfx();
+  });
+
+  const lookSpeedInput = document.getElementById('look-speed');
+  const showLookSpeed = () => {
+    document.getElementById('look-speed-value').textContent = `${Math.round(lookSpeed * 100)}%`;
+  };
+  lookSpeedInput.value = Math.round(lookSpeed * 100);
+  showLookSpeed();
+  lookSpeedInput.addEventListener('input', () => {
+    lookSpeed = Number(lookSpeedInput.value) / 100;
+    showLookSpeed();
+    try { localStorage.setItem(LOOK_SPEED_KEY, lookSpeedInput.value); } catch (e) {}
+  });
+  // The game swallows the arrow keys; let them move the slider.
+  lookSpeedInput.addEventListener('keydown', (e) => {
+    if (e.code.startsWith('Arrow')) e.stopPropagation();
   });
 
   const autoJumpBtn = document.getElementById('btn-toggle-autojump');
@@ -9360,20 +9406,31 @@
   }
 
   // ---- The bird's model ------------------------------------------------------------
-  // A giant blocky falcon, about 3 blocks tall: brown back and wings, a cream
-  // chest with streaks, a slate cap with the dark "moustache" stripe, big
-  // ringed eyes and a hooked yellow beak. Furious it turns red and purple and
-  // its wings grow huge; calmed down, its wingtips stay golden.
+  // A giant, 3-block-tall mistake: a wobbling stack of patchwork slabs on
+  // stripy stockings (one welly boot, one enormous bare foot), a slinky neck,
+  // goggle eyes on stalks that look in different directions, a banana of a
+  // beak with the tongue hanging out, odd-sized wings and a fan of tail
+  // feathers that stare and blink. It wears a bit of its own eggshell with a
+  // propeller on top, and now and then its head turns upside down.
+  // Furious it goes red and purple, loses the hat, catches fire, steams and
+  // grows teeth and huge wings; calmed down, it wears a daisy and its
+  // wingtips glow gold.
   const WB_COLORS = {
-    calm:   { back: '#7a5230', wing: '#6b4526', tip: '#2f241b', chest: '#f3e6cc', streak: '#8a6a45', cap: '#3d4350',
-              leg: '#f2c230', beak: '#f2c230', hook: '#2b2b2b', eye: '#141414', ring: '#f5d33a' },
-    angry:  { back: '#b3122e', wing: '#d61f3f', tip: '#5b0f7a', chest: '#ff9a52', streak: '#8a1020', cap: '#5b0f7a',
-              leg: '#ffb020', beak: '#ffcf33', hook: '#1a1a1a', eye: '#ff2a1a', ring: '#ffe14d' },
-    calmed: { back: '#7a5230', wing: '#6b4526', tip: '#e8c050', chest: '#fff1d6', streak: '#b08a50', cap: '#3d4350',
-              leg: '#f2c230', beak: '#f2c230', hook: '#2b2b2b', eye: '#141414', ring: '#f5d33a' }
+    calm:   { slabs: ['#ff7eb6', '#2ec4b6', '#ffd23f', '#9b5de5'], dots: ['#fff275', '#ff4d6d', '#5ad2f4', '#7bf1a8'], belly: '#fff1d6',
+              neck: ['#ff9f1c', '#fff1d6'], sock: ['#ff4d6d', '#ffffff'], boot: '#ffd60a', sole: '#e85d04', foot: '#ff9f1c',
+              head: '#5ad2f4', cheek: '#ff7eb6', beak: ['#ffb703', '#fb5607', '#ff006e', '#3a0ca3'], tongue: '#ff5d8f',
+              wing: ['#ff4d6d', '#ffb703', '#7bf1a8', '#5ad2f4'], tip: '#ffffff', tail: ['#9b5de5', '#2ec4b6', '#ff7eb6', '#ffb703', '#3a86ff'],
+              eye: '#ffffff', pupil: '#141414', lid: '#2ec4b6' },
+    angry:  { slabs: ['#8a1020', '#d61f3f', '#5b0f7a', '#ff3b1f'], dots: ['#ffcf33', '#2b0a3d', '#ff7b00', '#2b0a3d'], belly: '#ff9a52',
+              neck: ['#d61f3f', '#2b0a3d'], sock: ['#2b0a3d', '#ff3b1f'], boot: '#5b0f7a', sole: '#1a1a1a', foot: '#ff7b00',
+              head: '#d61f3f', cheek: '#ff7b00', beak: ['#ffcf33', '#ff7b00', '#c8007a', '#2b0a3d'], tongue: '#c8007a',
+              wing: ['#d61f3f', '#ff7b00', '#c8007a', '#7b2cbf'], tip: '#5b0f7a', tail: ['#7b2cbf', '#d61f3f', '#ff7b00', '#c8007a', '#5b0f7a'],
+              eye: '#ffe14d', pupil: '#ff1a1a', lid: '#5b0f7a' }
   };
+  WB_COLORS.calmed = { ...WB_COLORS.calm, tip: '#ffd54a', lid: '#ff7eb6' };
   const WB_RGB = Object.fromEntries(Object.entries(WB_COLORS).map(([k, c]) =>
-    [k, Object.fromEntries(Object.entries(c).map(([n, h]) => [n, hexRgb(h)]))]));
+    [k, Object.fromEntries(Object.entries(c).map(([n, h]) => [n, Array.isArray(h) ? h.map(hexRgb) : hexRgb(h)]))]));
+  const WB_SHELL = hexRgb('#fdf0ff'), WB_BLACK = hexRgb('#1a1a1a'), WB_WHITE = [1, 1, 1], WB_STEAM = hexRgb('#e8e8f0');
 
   // Parts are laid out at 1/3 size and drawn WB_SCALE times bigger. Every
   // detail sticks out of the part beneath it by a clear margin: two faces at
@@ -9384,102 +9441,212 @@
     const dtf = Math.min(0.1, Math.max(0, now - (m._wbAt ?? now)));
     m._wbAt = now;
     // Its own stride: long legs take slow steps.
-    if (m._wbPx === undefined) { m._wbPx = m.x; m._wbPz = m.z; m._wbPh = 0; m._wbWalk = 0; }
+    if (m._wbPx === undefined) { m._wbPx = m.x; m._wbPz = m.z; m._wbPh = 0; m._wbWalk = 0; m._wbProp = 0; }
     const speed = dtf > 0 ? Math.hypot(m.x - m._wbPx, m.z - m._wbPz) / dtf : 0;
     m._wbPx = m.x; m._wbPz = m.z;
     m._wbWalk += (Math.min(1, speed / 1.5) - m._wbWalk) * Math.min(1, dtf * 6);
     m._wbPh += dtf * Math.min(speed, 6) * 1.25;
+    m._wbProp = (m._wbProp + dtf * (2 + m._wbWalk * 14)) % (Math.PI * 2);
     // Peck and wing-attack poses ease in and out.
     m._peckT = m.peck ? Math.min(1, (m._peckT || 0) + dtf * 9) : Math.max(0, (m._peckT || 0) - dtf * 5);
     m._wingT = m.wing ? Math.min(1, (m._wingT || 0) + dtf * 6) : Math.max(0, (m._wingT || 0) - dtf * 2.5);
     const peck = Math.sin(m._peckT * Math.PI / 2), wingT = m._wingT;
-    const phase = m.angry ? 'angry' : whoopsie.phase === 'calmed' ? 'calmed' : 'calm';
-    const P = WB_RGB[phase];
+    const angry = !!m.angry;
+    const calmed = !angry && whoopsie.phase === 'calmed';
+    const P = WB_RGB[angry ? 'angry' : calmed ? 'calmed' : 'calm'];
     const hurt = m.hurtTimer > 0;
     const tint = (c) => hurt ? [Math.min(1, c[0] * 0.45 + 0.6), c[1] * 0.35, c[2] * 0.35] : c;
     const sky = dynSkyLight, blk = dynBlockLight;
     const S = WB_SCALE;
-    const cyw = Math.cos(m.yaw), syw = Math.sin(m.yaw);
-    const R = [cyw, 0, -syw], F = [-syw, 0, -cyw];
-    const toW = (v) => [R[0] * v[0] + F[0] * v[2], v[1], R[2] * v[0] + F[2] * v[2]];
-    // A box hung from pivot `piv` (right, up, forward from its feet), turned by
-    // `roll` about forward (+ lifts the right side) and then `pitch` about
-    // right (+ tips the top forward); `c`, `sz` are its centre and size.
-    const part = (piv, roll, pitch, c, sz, col, glow = false) => {
-      const cr = Math.cos(roll), sr = Math.sin(roll), cp = Math.cos(pitch), sp = Math.sin(pitch);
-      const rot = (v) => {
-        const x1 = v[0] * cr - v[1] * sr, y1 = v[0] * sr + v[1] * cr;
-        return toW([x1, y1 * cp - v[2] * sp, y1 * sp + v[2] * cp]);
+
+    // A joint is a spot and the three directions (right, up, forward) there.
+    // `joint` hangs a new one off another at `p`, turned by `yaw` (+ to its
+    // right), `pitch` (+ tips the top forward) and `roll` (+ lifts the right).
+    const at = (j, v) => [0, 1, 2].map(i => j.o[i] + (j.A[i] * v[0] + j.B[i] * v[1] + j.C[i] * v[2]) * S);
+    const joint = (j, p, yaw = 0, pitch = 0, roll = 0) => {
+      const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
+      const turn = (x, y, z) => {
+        const x1 = x * cr - y * sr, y1 = x * sr + y * cr;
+        const y2 = y1 * cp - z * sp, z2 = y1 * sp + z * cp;
+        const x3 = x1 * cy + z2 * sy, z3 = z2 * cy - x1 * sy;
+        return [0, 1, 2].map(i => j.A[i] * x3 + j.B[i] * y2 + j.C[i] * z3);
       };
-      const o = [m.x + (R[0] * piv[0] + F[0] * piv[2]) * S, m.y + piv[1] * S, m.z + (R[2] * piv[0] + F[2] * piv[2]) * S];
-      appendOrientedBox(arr, o, rot([1, 0, 0]), rot([0, 1, 0]), rot([0, 0, 1]),
-        [c[0] * S, c[1] * S, c[2] * S], [sz[0] * S, sz[1] * S, sz[2] * S], glow ? col : tint(col), sky, glow ? 1.0 : blk);
+      return { o: at(j, p), A: turn(1, 0, 0), B: turn(0, 1, 0), C: turn(0, 0, 1) };
     };
+    const box = (j, c, sz, col, glow = false) => appendOrientedBox(arr, j.o, j.A, j.B, j.C,
+      [c[0] * S, c[1] * S, c[2] * S], [sz[0] * S, sz[1] * S, sz[2] * S], glow ? col : tint(col), sky, glow ? 1.0 : blk);
 
-    const walk = m._wbWalk, ph = m._wbPh;
-    const idle = 1 - walk;
-    const stride = Math.sin(ph) * 0.45 * walk;
-    const bob = Math.abs(Math.sin(ph)) * 0.04 * walk;
-    const hip = 0.8 + bob;
+    const walk = m._wbWalk, ph = m._wbPh, idle = 1 - walk;
+    const t = now + (m.id % 50) * 1.7;
+    const cyw = Math.cos(m.yaw), syw = Math.sin(m.yaw);
+    const root = { o: [m.x, m.y, m.z], A: [cyw, 0, -syw], B: [0, 1, 0], C: [-syw, 0, -cyw] };
+    const hip = 0.66 + Math.abs(Math.sin(ph)) * 0.07 * walk;
 
-    // Legs: yellow, with feathered "trousers" and three dark talons.
+    // Legs: stripy stockings, kicked up high. Left foot: a welly. Right: huge toes.
     for (const side of [-1, 1]) {
-      const piv = [0.24 * side, hip, 0.05], sw = stride * side;
-      part(piv, 0, sw, [0, -0.40, 0], [0.13, 0.76, 0.13], P.leg);
-      part(piv, 0, sw, [0, -0.79, 0.1], [0.3, 0.07, 0.38], P.leg);
-      for (const tx of [-0.1, 0, 0.1]) part(piv, 0, sw, [tx, -0.8, 0.335], [0.07, 0.05, 0.09], P.hook);
-      part(piv, 0, sw * 0.5, [0, -0.06, 0], [0.28, 0.32, 0.32], P.chest);
+      const step = Math.sin(ph) * side * walk;
+      const leg = joint(root, [0.23 * side, hip, 0], 0.18 * side, -step * 0.6, 0);
+      for (let i = 0; i < 5; i++) {
+        const fat = i % 2 ? 0.15 : 0.19;
+        box(leg, [0, -0.04 - i * 0.11, 0], [fat, 0.11, fat], P.sock[i % 2]);
+      }
+      const foot = joint(leg, [0, -0.54, 0], 0, step * 0.35, 0);
+      if (side < 0) {
+        box(foot, [0, 0.03, 0.0], [0.26, 0.24, 0.26], P.boot);
+        box(foot, [0, -0.03, 0.17], [0.25, 0.13, 0.26], P.boot);
+        box(foot, [0, -0.095, 0.09], [0.3, 0.05, 0.46], P.sole);
+      } else {
+        box(foot, [0, -0.07, 0.06], [0.24, 0.09, 0.3], P.foot);
+        for (let k = -1; k <= 1; k++) {
+          const toe = joint(foot, [k * 0.07, -0.07, 0.16], k * 0.45, Math.max(0, Math.sin(t * 5 + k)) * -0.18 * idle, 0);
+          box(toe, [0, 0, 0.15], [0.1, 0.075, 0.3], P.foot);
+          box(toe, [0, 0.005, 0.31], [0.12, 0.1, 0.06], P.sock[0]);
+        }
+      }
     }
 
-    // Body, leaning forward (more while it pecks), with its streaky chest.
-    const lean = 0.22 + peck * 0.3;
-    const body = [0, hip, 0];
-    part(body, 0, lean, [0, 0.72, 0], [0.95, 1.45, 0.85], P.back);
-    part(body, 0, lean, [0, 0.66, 0.445], [0.8, 1.2, 0.06], P.chest);
-    for (let i = 0; i < 6; i++) {
-      part(body, 0, lean, [-0.22 + (i % 3) * 0.22, 0.34 + Math.floor(i / 3) * 0.36 + (i % 2) * 0.06, 0.485], [0.08, 0.13, 0.03], P.streak);
+    // Body: four slabs that twist and squash like jelly, waddling as it walks.
+    const lean = 0.08 + peck * 0.3;
+    const jelly = Math.sin(t * (angry ? 9 : 2.6)) * (angry ? 0.025 : 0.04);
+    const body = joint(root, [0, hip - 0.08, 0], 0, lean, Math.sin(ph) * 0.13 * walk + Math.sin(t * 1.3) * 0.04 * idle);
+    const SLABS = [[0.74, 0.2, 0.7], [1.08, 0.27, 1.02], [1.16, 0.28, 1.08], [0.82, 0.2, 0.78]];
+    let y = 0;
+    SLABS.forEach(([w, h, d], i) => {
+      const hh = h * (1 + jelly), ww = 1 - jelly * 0.8;
+      const slab = joint(body, [0, y + hh / 2, 0], Math.sin(t * 1.7 + i * 1.3) * 0.12, 0, 0);
+      box(slab, [0, 0, 0], [w * ww, hh, d * ww], P.slabs[i]);
+      // Polka dots on the sides and back, a pale tummy with a button in front.
+      const dot = P.dots[i];
+      for (const s of [-1, 1]) {
+        box(slab, [s * w * ww / 2, 0.01, (i % 2 ? 0.2 : -0.16) * s], [0.05, h * 0.6, 0.16], dot);
+        box(slab, [s * w * 0.24, 0, -d * ww / 2], [0.16, h * 0.55, 0.05], dot);
+      }
+      if (i === 1 || i === 2) box(slab, [0, 0, d * ww / 2], [w * 0.62, hh * 0.98, 0.07], P.belly);
+      if (i === 1) {
+        box(slab, [0, 0.05, d * ww / 2 + 0.04], [0.15, 0.15, 0.06], P.slabs[0]);
+        box(slab, [0, 0.05, d * ww / 2 + 0.08], [0.06, 0.06, 0.03], WB_BLACK);
+      }
+      y += hh;
+    });
+
+    // Tail: a fan of feathers, each ending in an eye that stares and blinks.
+    for (let i = 0; i < 5; i++) {
+      const k = i - 2;
+      const f = joint(body, [k * 0.09, 0.42, -0.46 - Math.abs(k) * 0.02], 0,
+        -0.6 + Math.sin(t * 2 + i) * 0.07, -k * 0.42 + Math.sin(t * (angry ? 8 : 1.5) + i * 0.9) * 0.09);
+      const len = 0.95 + (i % 2) * 0.16;
+      box(f, [0, len / 2, 0], [0.09, len, 0.06], P.tail[i]);
+      box(f, [0, len, 0], [0.32, 0.32, 0.1], P.tail[(i + 2) % 5]);
+      const shut = Math.sin(t * 0.9 + i * 2.3) > 0.93;
+      box(f, [0, len, 0], [0.2, shut ? 0.04 : 0.2, 0.16], shut ? WB_BLACK : P.eye);
+      if (!shut) box(f, [Math.sin(t * 1.1 + i) * 0.04, len + Math.cos(t * 0.8 + i) * 0.04, 0], [0.09, 0.09, 0.2], P.pupil, angry);
     }
 
-    // Tail, hanging down behind, with dark bars and a pale tip.
-    const tail = [0, hip + 0.15, -0.34];
-    const tailSwish = Math.sin(now * 1.6 + m.id) * 0.06 + (m.angry ? Math.sin(now * 7) * 0.08 : 0);
-    part(tail, tailSwish, 0.65, [0, -0.44, 0], [0.56, 0.88, 0.1], P.back);
-    part(tail, tailSwish, 0.65, [0, -0.3, 0], [0.6, 0.07, 0.14], P.tip);
-    part(tail, tailSwish, 0.65, [0, -0.62, 0], [0.6, 0.07, 0.14], P.tip);
-    part(tail, tailSwish, 0.65, [0, -0.86, 0], [0.6, 0.1, 0.14], P.chest);
-
-    // Wings: folded along its sides, half open and flapping when furious,
-    // flung wide in a wing attack. Angry, they're 65% bigger.
-    const k = m.angry ? 1.65 : 1;
-    const baseSpread = m.angry ? 0.32 + Math.sin(now * 5) * 0.14 : 0.06 + walk * 0.04;
-    const spread = baseSpread * (1 - wingT) + (1.3 + Math.sin(now * 16) * 0.35) * wingT;
-    const wPitch = 0.38 * (1 - wingT * 0.8);
-    const shoulderUp = hip + 1.25 * Math.cos(lean), shoulderFwd = 1.25 * Math.sin(lean) - 0.12;
+    // Wings: one titchy, one floppy, with bursts of hopeless flapping.
+    // Furious, both are huge and half open; a wing attack flings them wide.
+    const flutter = Math.max(0, Math.sin(t * 0.7) - 0.6) * 2.5 * (1 - wingT);
     for (const side of [-1, 1]) {
-      const piv = [0.5 * side, shoulderUp, shoulderFwd], roll = spread * side;
-      part(piv, roll, wPitch, [0, -0.64 * k, -0.06], [0.1, 1.3 * k, 0.8 * k], P.wing);
-      part(piv, roll, wPitch, [0, -0.25 * k, -0.06], [0.14, 0.32 * k, 0.86 * k], P.back);
-      part(piv, roll, wPitch, [0, -1.27 * k, -0.12 * k], [0.14, 0.36 * k, 0.56 * k], P.tip, phase === 'calmed');
+      const k = angry ? 1.6 : side < 0 ? 0.5 : 0.82;
+      const rest = angry ? 1.15 + Math.sin(now * 5) * 0.16 : 0.3 + walk * 0.12 + flutter * (0.5 + Math.sin(now * 26 + side) * 0.4);
+      const spread = rest * (1 - wingT) + (1.4 + Math.sin(now * 16) * 0.35) * wingT;
+      const wing = joint(body, [0.5 * side, 0.78, 0], 0, 0.12 * (1 - wingT) - peck * 0.3, spread * side);
+      box(wing, [0, -0.08 * k, 0], [0.2, 0.24 * k, 0.5 * k], P.slabs[3]);
+      for (let i = 0; i < 4; i++) {
+        const len = (1.1 - i * 0.13) * k;
+        const fe = joint(wing, [side * (0.06 - i * 0.04), -0.08 * k, (0.15 - i * 0.1) * k], 0, -0.3 + i * 0.24, 0);
+        box(fe, [0, -len / 2, 0], [0.034, len, 0.22 * k], P.wing[i]);
+        box(fe, [0, -len, 0], [0.07, 0.16 * k, 0.26 * k], P.tip, calmed);
+      }
     }
 
-    // Head: bobs forward and back as it walks, lunges down to peck.
-    const headBob = Math.sin(ph * 2) * 0.06 * walk;
-    const head = [0, hip + 1.4 * Math.cos(lean) - peck * 0.45, 1.4 * Math.sin(lean) + 0.12 + headBob + peck * 0.55];
-    const hp = peck * 0.9 + (m.angry ? 0 : Math.sin(now * 0.6 + m.id) * 0.06 * idle);
-    part(head, 0, hp, [0, 0.27, 0], [0.62, 0.55, 0.66], P.chest);       // pale face
-    part(head, 0, hp, [0, 0.5, -0.02], [0.70, 0.16, 0.76], P.cap);      // slate cap
-    part(head, 0, hp, [0, 0.28, -0.28], [0.66, 0.44, 0.16], P.cap);     // back of the head
-    for (const side of [-1, 1]) {
-      part(head, 0, hp, [0.325 * side, 0.12, 0.12], [0.04, 0.22, 0.12], P.cap);  // dark "moustache"
-      part(head, 0, hp, [0.33 * side, 0.33, 0.17], [0.06, 0.17, 0.17], P.ring);  // yellow eye ring
-      part(head, 0, hp, [0.36 * side, 0.33, 0.18], [0.04, 0.1, 0.1], P.eye, m.angry);
-      if (m.angry) part(head, 0.35 * side, hp, [0.33 * side, 0.45, 0.2], [0.06, 0.05, 0.22], P.cap); // cross brows
+    // Neck: a slinky of hoops. It sways about, and shoots out to peck.
+    let j = joint(body, [0, y - 0.03, 0.06], 0, 0, 0), bend = lean;
+    for (let i = 0; i < 4; i++) {
+      const pitch = peck * 0.36 + Math.sin(t * 1.9 + i * 1.1) * 0.1 * (1 - peck) + (i < 2 ? 0.1 : -0.1) + Math.sin(ph * 2 - i) * 0.1 * walk;
+      const h = 0.13 * (1 + peck * 1.5);
+      j = joint(j, [0, i ? h : 0, 0], 0, pitch, Math.sin(t * 1.4 + i * 0.9) * 0.1 * (1 - peck));
+      bend += pitch;
+      const fat = i % 2 ? 0.2 : 0.29;
+      box(j, [0, h / 2, 0], [fat, h * 1.04, fat], P.neck[i % 2]);
     }
-    part(head, 0, hp, [0, 0.22, 0.39], [0.22, 0.17, 0.16], P.beak);
-    part(head, 0, hp, [0, 0.14, 0.48], [0.13, 0.17, 0.08], P.hook);
-    if (m.angry) {
-      // A crest of feathers standing straight up.
-      for (let i = 0; i < 3; i++) part(head, 0, hp - 0.45, [0, 0.66, -0.06 - i * 0.12], [0.07, 0.24 - i * 0.04, 0.07], P.tip, true);
+
+    // Head: every so often it slowly turns upside down, thinks, and turns back.
+    const cyc = t % 13, ease = (v) => { const c = Math.max(0, Math.min(1, v)); return c * c * (3 - 2 * c); };
+    const flip = angry ? 0 : (ease((cyc - 8) / 0.9) - ease((cyc - 11) / 0.5)) * idle * (1 - peck);
+    const shake = angry ? Math.sin(now * 23) * 0.04 : 0;
+    const head = joint(j, [0, 0.13 * (1 + peck * 1.5) + 0.19, 0.04], Math.sin(t * 0.6) * 0.25 * idle * (1 - peck) + shake,
+      -bend * 0.8 + peck * 0.35, flip * Math.PI + Math.sin(t * 0.8) * 0.12 * (1 - peck));
+    box(head, [0, 0, 0], [0.54, 0.4, 0.5], P.head);
+    for (const side of [-1, 1]) box(head, [0.27 * side, -0.08, 0.1], [0.05, 0.13, 0.15], P.cheek);
+
+    // Goggle eyes on stalks: one far too big, each minding its own business.
+    for (const side of [-1, 1]) {
+      const big = side > 0 ? 0.34 : 0.22;
+      const stalk = joint(head, [0.19 * side, 0.17, 0.1], 0, Math.sin(t * 2.3 + side) * 0.1, -side * 0.28 + Math.sin(t * 1.7 + side * 2) * 0.1);
+      const up = 0.1 + big / 2;
+      box(stalk, [0, 0.07, 0], [0.08, 0.2, 0.08], P.neck[0]);
+      box(stalk, [0, up, 0], [big, big, big], P.eye);
+      const blink = Math.sin(t * 1.3 + side * 1.1) > 0.985;
+      const roam = big * 0.22, front = big / 2;
+      if (blink) box(stalk, [0, up, 0.01], [big * 1.1, big * 1.06, big * 1.1], P.lid);
+      else {
+        const spin = angry ? now * 9 * side : t * (side > 0 ? 0.9 : -1.4) + Math.sin(t * 0.7) * 2;
+        box(stalk, [Math.cos(spin) * roam, up + Math.sin(spin) * roam, front], [big * 0.42, big * 0.42, 0.05], P.pupil, angry);
+        // Furious, the lids slant down into a scowl; otherwise one droops.
+        if (angry) box(joint(stalk, [0, up + big * 0.42, 0.02], 0, 0, side * 0.4), [0, 0, 0], [big * 1.25, big * 0.28, big * 1.15], P.lid);
+        else if (side > 0) box(stalk, [0, up + big * 0.42, 0], [big * 1.1, big * 0.24, big * 1.1], P.lid);
+      }
+    }
+
+    // Beak: a striped banana, hinged so it can gabble, with a lolling tongue.
+    const gabble = Math.max(0, Math.sin(t * 0.8 + 1)) * Math.abs(Math.sin(t * 7)) * 0.22;
+    const gape = angry ? 0.3 + Math.sin(now * 11) * 0.08 + wingT * 0.25 : 0.07 + gabble;
+    let up = joint(head, [0, -0.01, 0.22], 0, -gape * 0.5, 0);
+    for (let i = 0; i < 4; i++) {
+      const w = 0.32 - i * 0.055;
+      box(up, [0, 0.015, 0.09], [w, w * 0.62, 0.2], P.beak[i]);
+      if (angry && i < 3) for (const s of [-1, 1]) box(up, [s * w * 0.34, -w * 0.31 - 0.02, 0.1], [0.04, 0.08, 0.05], WB_WHITE);
+      up = joint(up, [0, 0, 0.165], 0, i < 1 ? 0.06 : 0.24, 0);
+    }
+    const jaw = joint(head, [0, -0.12, 0.2], 0, gape, 0);
+    box(jaw, [0, 0, 0.14], [0.24, 0.07, 0.32], P.beak[1]);
+    box(jaw, [0, 0, 0.34], [0.17, 0.055, 0.12], P.beak[2]);
+    let tongue = joint(jaw, [0.07, 0.045, 0.2], 0.7, 0.25, 0);
+    for (let i = 0; i < 3; i++) {
+      box(tongue, [0, 0, 0.07], [0.1 + i * 0.012, 0.035 + i * 0.006, 0.15], P.tongue);
+      tongue = joint(tongue, [0, 0, 0.13], Math.sin(t * 4 - i) * 0.18, 0.5 + Math.sin(t * 5 - i) * 0.15, 0);
+    }
+
+    if (angry) {
+      // Its head is on fire, and steam puffs out where its ears would be.
+      for (let i = 0; i < 5; i++) {
+        const h = 0.2 + Math.abs(Math.sin(now * 8 + i * 1.9)) * 0.22;
+        box(head, [(i % 2 ? 0.07 : -0.07), 0.18 + h / 2, 0.02 - i * 0.07], [0.11, h, 0.1], P.wing[i % 2], true);
+      }
+      for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
+        const a = (now * 1.6 + i / 3) % 1, s = 0.07 + Math.sin(a * Math.PI) * 0.1;
+        box(head, [side * (0.3 + a * 0.5), 0.04 + a * 0.22, -0.08], [s, s, s], WB_STEAM);
+      }
+    } else if (calmed) {
+      // A daisy, nodding.
+      const stem = joint(head, [-0.04, 0.19, -0.1], 0, Math.sin(t * 2) * 0.1, 0.12 + Math.sin(t * 1.5) * 0.12);
+      box(stem, [0, 0.24, 0], [0.05, 0.5, 0.05], P.dots[3]);
+      const bloom = joint(stem, [0, 0.52, 0], 0, 0, t * 0.5);
+      for (let i = 0; i < 6; i++) box(joint(bloom, [0, 0, 0], 0, 0, i * Math.PI / 3), [0, 0.13, 0], [0.09, 0.14, 0.04], WB_WHITE);
+      box(bloom, [0, 0, 0], [0.14, 0.14, 0.09], P.tip, true);
+    } else {
+      // Half its own eggshell, jagged and speckled, with a propeller on top.
+      const shell = joint(head, [0, 0.2, -0.1], 0, -0.15, 0.1);
+      box(shell, [0, 0.08, 0], [0.34, 0.14, 0.3], WB_SHELL);
+      box(shell, [0, 0.18, 0], [0.22, 0.08, 0.2], WB_SHELL);
+      RAINBOW.slice(0, 4).forEach((c, i) => {
+        box(shell, [-0.12 + i * 0.08, 0.06 + (i % 2) * 0.05, 0], [0.05, 0.05, 0.335], c);
+        box(shell, [-0.13 + i * 0.087, -0.01, 0], [0.05, 0.08, 0.32], WB_SHELL);
+      });
+      box(shell, [0, 0.26, 0], [0.035, 0.12, 0.035], WB_BLACK);
+      const prop = joint(shell, [0, 0.32, 0], m._wbProp, 0, 0);
+      box(prop, [0.13, 0, 0], [0.24, 0.025, 0.07], P.sock[0]);
+      box(prop, [-0.13, 0, 0], [0.24, 0.025, 0.07], P.dots[0]);
     }
   }
 
@@ -9660,7 +9827,8 @@
       `<p><b>Reason #2:</b> Things that roll go far. So the eggs went VERY far.</p>`,
       `<p><b>Reason #3:</b> Far is where the corners of the world are.</p>` +
       `<p><b>Reason #4:</b> Anything that rolls into a corner falls into a hole, and the hole fills itself in. ` +
-      `Everybody knows this.</p><p><b>Reason #5:</b> So the eggs are buried in the corners. Bring a shovel. And snacks.</p>`
+      `Everybody knows this.</p><p><b>Reason #5:</b> So the eggs are buried in the corners. Bring a shovel. And snacks.</p>` +
+      `<p><b>Reason #5½:</b> Each hole has a StickPowMan standing next to it. Nobody knows why. Bring a sword too.</p>`
     ];
     GOOSE_EGG_IDS.forEach((id, i) => {
       const c = g[i];

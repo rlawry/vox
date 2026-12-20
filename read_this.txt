@@ -33,6 +33,8 @@ WHAT YOU CAN DO TOGETHER
   * Make beds. Sleep in one at night and you come back there when you
     die. If EVERYONE gets in bed at night, the night is skipped and
     it's morning.
+  * Find little wooden huts out in the wild, a few hundred blocks
+    apart. Each has a bed and a chest with food, wool or coal in it.
   * Store things in chests (8 oak planks makes one). Right-click a
     chest to open it: 27 slots, shared with everyone and saved. Break
     a chest and whatever is inside spills out.
@@ -145,7 +147,8 @@ PLAY TIME RULES
 CONTROLS
 =====================================================================
   W A S D ............ walk
-  Mouse .............. look around
+  Mouse .............. look around (too fast or slow? Use the
+                       Look Speed slider in the menu)
   Space .............. jump (walking into a 1-block step hops up
                        by itself; turn Auto-Jump off in the menu)
   Ctrl ............... sprint

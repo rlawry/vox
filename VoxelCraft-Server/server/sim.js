@@ -22,6 +22,12 @@ const CHUNK_KEEP = 20;           // server keeps generated chunks this many chun
 const BOSS_SPIN = 2.4;           // StickPowMan turns this many radians a second
 const BOSS_ARROW_SPEED = 26;
 const BOSS_AIM_ERROR = 0.09;
+const HUT_CELL = 450;             // one hut in each square this many blocks across
+const HUT_BUILD_RANGE = 240;     // built when someone comes this close (past anyone's view)
+const HUT_CHECK_SECONDS = 2;
+const HUT_GROUND = new Set([1, 2, 8, 20]); // grass, dirt, sand, snow
+const HUT_BED_ID = 70;
+const GUARD_GROUND = new Set([1, 2, 3, 4, 8, 20, 27, 29]); // grass, dirt, stone, sand, snow, gravel, clay
 const MOB_TYPE_INDEX = Object.fromEntries(MOB_TYPES.map((t, i) => [t, i]));
 
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -139,6 +145,7 @@ class Sim {
     for (const c of state.flow || []) if (Array.isArray(c) && c.length === 3) this.flow.schedule(c[0], c[1], c[2]);
     this.evictTimer = 30;
     this.spawnStickPowMan();
+    this.spawnGooseGuards();
 
     // Incubators with the Rainbow Egg in them: "x,y,z" -> seconds kept warm.
     if (!state.incubators || typeof state.incubators !== 'object') state.incubators = {};
@@ -158,7 +165,8 @@ class Sim {
   //                   (beaten down to 1 health: the Blessings are open)
   //   hp, told, eaten whether it told players to eat the Goose Eggs, and
   //                   which of the four kinds have been eaten
-  //   goose           the four buried chests [{ x, y, z }]
+  //   goose           the four buried chests [{ x, y, z, guard, guardDown }]:
+  //                   guard is where its StickPowMan stands, guardDown once beaten
   updateIncubators(dt) {
     this.incubatorTimer += dt;
     if (this.incubatorTimer < 1) return;
@@ -201,6 +209,7 @@ class Sim {
     };
     this.dirty = true;
     this.spawnWhoopsie();
+    this.spawnGooseGuards();
     this.net.broadcast({ t: 'sparkle', ...this.birdMiddle(spot), big: true });
     this.net.broadcast({ t: 'chat', system: true,
       text: '✨ The Rainbow Egg hatched! A giant Whoopsie_Bird stepped out of the sparkles. Right-click it to trade.' });
@@ -244,6 +253,188 @@ class Sim {
   // Where the bird spits sparkles from: the middle of its body.
   birdMiddle(m) {
     return { x: r2(m.x), y: r2(m.y + V.WHOOPSIE_HEIGHT * 0.45), z: r2(m.z) };
+  }
+
+  // ---- Huts --------------------------------------------------------------------
+  // Little wooden huts dotted about the surface, one in each HUT_CELL square
+  // of the world (so roughly 400-500 blocks apart). Each has log corners,
+  // plank walls with glass windows, a pointed log roof, a bed and a chest of
+  // cooked meat, wool and coal inside, and torches on the ground outside.
+  // A hut is built (as ordinary block edits) the first time someone comes
+  // within HUT_BUILD_RANGE of its spot, which is further than anyone can see.
+  // state.huts remembers each square: "i,j" -> [x, y, z] of its floor
+  // middle, or 0 if no good spot was found there.
+  hutCellCentre(i, j) {
+    const T = this.world.terrain;
+    return {
+      x: Math.round(i * HUT_CELL + HUT_CELL * (0.38 + 0.24 * T.hash2(i * 7.31 + 0.5, j * 3.17 + 0.25))),
+      z: Math.round(j * HUT_CELL + HUT_CELL * (0.38 + 0.24 * T.hash2(i * 2.71 + 0.75, j * 5.93 + 0.5)))
+    };
+  }
+
+  updateHuts(players) {
+    if (!this.state.huts) this.state.huts = {};
+    for (const p of players) {
+      const ci = Math.floor(p.s.x / HUT_CELL), cj = Math.floor(p.s.z / HUT_CELL);
+      for (let i = ci - 1; i <= ci + 1; i++) {
+        for (let j = cj - 1; j <= cj + 1; j++) {
+          const key = `${i},${j}`;
+          if (key in this.state.huts) continue;
+          const c = this.hutCellCentre(i, j);
+          if (Math.hypot(c.x - p.s.x, c.z - p.s.z) > HUT_BUILD_RANGE) continue;
+          this.state.huts[key] = this.buildHutNear(c.x, c.z) || 0;
+          this.dirty = true;
+        }
+      }
+    }
+  }
+
+  // The highest solid ground (not leaves, logs or plants) in a column, or
+  // null for water, or anything that isn't plain dirt, grass, sand or snow.
+  hutGround(x, z) {
+    const T = this.world.terrain;
+    const h = T.getSurfaceHeight(x, z);
+    if (h <= SEA_LEVEL + 1 || h + 9 >= MAX_Y) return null;
+    if (!HUT_GROUND.has(this.world.getBlock(x, h, z))) return null;
+    if (V.IS_WATER[this.world.getBlock(x, h + 1, z)]) return null;
+    return h;
+  }
+
+  // Look around (x, z) for a flat, dry, untouched patch and build there.
+  buildHutNear(x, z) {
+    const lo = WORLD_MIN_BOUND + 12, hi = WORLD_MAX_BOUND - 12;
+    const avoid = [[0, 0, 40], [28, -18, 20], [-32, -28, 20], [V.SKY_FORTRESS.x, V.SKY_FORTRESS.z, 30]];
+    const W = this.state.whoopsie;
+    if (W && W.home) avoid.push([W.home.x, W.home.z, 24]);
+    for (let r = 0; r <= 72; r += 6) {
+      const n = r ? Math.round(r / 2) : 1;
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const hx = Math.round(x + Math.cos(a) * r), hz = Math.round(z + Math.sin(a) * r);
+        if (hx < lo || hx > hi || hz < lo || hz > hi) continue;
+        if (avoid.some(([ax, az, ar]) => Math.hypot(hx - ax, hz - az) < ar)) continue;
+        const floor = this.hutSite(hx, hz);
+        if (floor === null) continue;
+        this.buildHut(hx, floor, hz);
+        return [hx, floor, hz];
+      }
+    }
+    return null;
+  }
+
+  // The floor height for a hut centred on (x, z), or null if the ground there
+  // is too steep, wet, wooded or has anything a player built or dug nearby.
+  hutSite(x, z) {
+    let min = Infinity, max = -Infinity;
+    for (let dx = -4; dx <= 4; dx++) {
+      for (let dz = -4; dz <= 4; dz++) {
+        const h = this.hutGround(x + dx, z + dz);
+        if (h === null) return null;
+        min = Math.min(min, h); max = Math.max(max, h);
+        if (max - min > 2) return null;
+        // No tree trunks or cacti where the hut and its roof go.
+        if (Math.abs(dx) <= 3 && Math.abs(dz) <= 3) {
+          for (let y = h + 1; y <= h + 8; y++) {
+            const id = this.world.getBlock(x + dx, y, z + dz);
+            if (id === 5 || id === V.BIRCH_LOG_ID || id === V.CACTUS_ID) return null;
+          }
+        }
+      }
+    }
+    // Nothing anybody built or dug within a few blocks.
+    const x0 = Math.floor((x - 7) / CHUNK_SIZE), x1 = Math.floor((x + 7) / CHUNK_SIZE);
+    const z0 = Math.floor((z - 7) / CHUNK_SIZE), z1 = Math.floor((z + 7) / CHUNK_SIZE);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const mods = this.world.modsByChunk.get(`${cx},${cz}`);
+        if (!mods) continue;
+        for (const [mx, , mz] of mods.values()) {
+          if (Math.abs(mx - x) <= 7 && Math.abs(mz - z) <= 7) return null;
+        }
+      }
+    }
+    return max;
+  }
+
+  buildHut(x, F, z) {
+    const rot = Math.floor(this.world.terrain.hash2(x * 0.37 + 0.5, z * 0.53 + 0.5) * 4) % 4;
+    // Local (u, v): v = +2 is the front wall with the door. Turned by rot.
+    const at = (u, v) => {
+      const [a, b] = [[u, v], [-v, u], [-u, -v], [v, -u]][rot];
+      return [x + a, z + b];
+    };
+    const want = new Map(); // "x,y,z" -> [x, y, z, id]
+    const put = (u, y, v, id) => {
+      const [wx, wz] = at(u, v);
+      want.set(`${wx},${y},${wz}`, [wx, y, wz, id]);
+    };
+    const LOG = 5, PLANK = 6, GLASS = 10, DIRT = 2;
+
+    for (let u = -3; u <= 3; u++) {
+      for (let v = -3; v <= 3; v++) {
+        const [wx, wz] = at(u, v);
+        const inside = Math.abs(u) <= 2 && Math.abs(v) <= 2;
+        // Clear the space for the hut and its roof (leaves, grass bumps).
+        for (let y = F + 1; y <= F + 8; y++) put(u, y, v, 0);
+        if (!inside) continue;
+        // Plank floor, with dirt packed under any low corners or cave mouths.
+        put(u, F, v, PLANK);
+        for (let y = F - 1; y >= F - 4 && !this.world.isSolidAt(wx, y, wz); y--) put(u, y, v, DIRT);
+        // Walls: logs at the corners, planks between.
+        if (Math.abs(u) === 2 || Math.abs(v) === 2) {
+          const corner = Math.abs(u) === 2 && Math.abs(v) === 2;
+          for (let y = F + 1; y <= F + 3; y++) put(u, y, v, corner ? LOG : PLANK);
+        }
+      }
+    }
+    // Door (front middle) and windows (both sides and the back).
+    put(0, F + 1, 2, 0); put(0, F + 2, 2, 0);
+    put(-2, F + 2, 0, GLASS); put(2, F + 2, 0, GLASS); put(0, F + 2, -2, GLASS);
+
+    // Pointed roof: two steps per layer, overhanging one block all round;
+    // the front and back gables are filled with planks.
+    for (let k = 0; k <= 2; k++) {
+      const y = F + 4 + k;
+      for (let v = -3; v <= 3; v++) {
+        for (const u of [3 - k, 2 - k, -(3 - k), -(2 - k)]) put(u, y, v, LOG);
+      }
+      for (let u = -(1 - k); u <= 1 - k; u++) { put(u, y, 2, PLANK); put(u, y, -2, PLANK); }
+    }
+    for (let v = -3; v <= 3; v++) put(0, F + 7, v, LOG); // ridge
+
+    // Inside: a bed and a chest against the back wall.
+    put(-1, F + 1, -1, HUT_BED_ID);
+    put(1, F + 1, -1, V.CHEST_ID);
+
+    // A couple of torches on the ground outside the door, one at the back.
+    for (const [u, v] of [[-2, 4], [2, 4], [3, -4]]) {
+      const [wx, wz] = at(u, v);
+      for (let y = F + 1; y >= F - 3; y--) {
+        if (this.world.isSolidAt(wx, y - 1, wz) && !want.has(`${wx},${y - 1},${wz}`)) {
+          if (this.world.getBlock(wx, y, wz) === 0 || this.world.getBlock(wx, y, wz) === 7) put(u, y, v, TORCH_ID);
+          break;
+        }
+      }
+    }
+
+    const edits = [];
+    for (const e of want.values()) if (this.world.getBlock(e[0], e[1], e[2]) !== e[3]) edits.push(e);
+    this.placeBlocks(edits);
+
+    // The chest: some of cooked meat, wool and coal (always at least one).
+    const [cx, cz] = at(1, -1);
+    const key = `${cx},${F + 1},${cz}`;
+    const slots = new Array(V.CHEST_SLOTS).fill(null);
+    const loot = [];
+    if (rand() < 0.75) loot.push({ id: rand() < 0.5 ? 34 : 38, count: 2 + Math.floor(rand() * 5) });
+    if (rand() < 0.6) loot.push({ id: 21, count: 2 + Math.floor(rand() * 5) });
+    if (rand() < 0.7) loot.push({ id: 31, count: 3 + Math.floor(rand() * 8) });
+    if (!loot.length) loot.push({ id: 38, count: 3 });
+    const free = Array.from({ length: V.CHEST_SLOTS }, (_, i) => i);
+    for (const st of loot) slots[free.splice(Math.floor(rand() * free.length), 1)[0]] = st;
+    if (!this.state.chests) this.state.chests = {};
+    this.state.chests[key] = { slots };
+    this.net.broadcast({ t: 'chest', key, slots });
   }
 
   // A chest of Goose Eggs buried 6 blocks down near each far corner, under a
@@ -491,6 +682,47 @@ class Sim {
       aggro: false, target: null, onGround: true
     };
     this.mobs.set(m.id, m);
+  }
+
+  // A StickPowMan guarding each buried Goose Egg chest: standing on the
+  // surface a few blocks from the gravel X, it fights exactly like the one
+  // on the sky fortress, but drops Magic Beans instead of Biscuits. A guard
+  // that is beaten stays beaten (W.goose[i].guardDown).
+  spawnGooseGuards() {
+    const W = this.state.whoopsie;
+    if (!W || !Array.isArray(W.goose)) return;
+    W.goose.forEach((g, i) => {
+      if (g.guardDown) return;
+      if ([...this.mobs.values()].some(m => m.guard === i + 1)) return;
+      if (!g.guard) { g.guard = this.guardSpotNear(g.x, g.z); this.dirty = true; }
+      const m = {
+        id: this.nextId++, type: V.STICKPOWMAN, boss: true, guard: i + 1,
+        x: g.guard.x + 0.5, y: g.guard.y, z: g.guard.z + 0.5, vx: 0, vy: 0, vz: 0, yaw: 0,
+        hp: V.STICKPOWMAN_HP, hurtTimer: 0, alertTimer: 0, volleyCd: V.STICKPOWMAN_VOLLEY,
+        aggro: false, target: null, onGround: true
+      };
+      this.mobs.set(m.id, m);
+    });
+  }
+
+  // Open ground (not a treetop or water) about 7 blocks from (x, z), with
+  // room above for StickPowMan's 3-block body. Returns where its feet go.
+  guardSpotNear(x, z) {
+    const lo = WORLD_MIN_BOUND + 4, hi = WORLD_MAX_BOUND - 4;
+    for (const r of [7, 9, 5, 11, 13]) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2 + 0.4;
+        const gx = Math.max(lo, Math.min(hi, Math.round(x + Math.cos(a) * r)));
+        const gz = Math.max(lo, Math.min(hi, Math.round(z + Math.sin(a) * r)));
+        let y = MAX_Y - 2;
+        while (y > MIN_Y + 2 && !this.world.isSolidAt(gx, y, gz) && !V.IS_WATER[this.world.getBlock(gx, y, gz)]) y--;
+        const top = this.world.getBlock(gx, y, gz);
+        if (!GUARD_GROUND.has(top) || y <= SEA_LEVEL) continue;
+        if ([1, 2, 3, 4].some(dy => this.world.getBlock(gx, y + dy, gz) !== 0)) continue;
+        return { x: gx, y: y + 1, z: gz };
+      }
+    }
+    return { x, y: Math.max(SEA_LEVEL + 1, this.world.terrain.getSurfaceHeight(x, z)) + 1, z };
   }
 
   updateStickPowMan(m, dt, players) {
@@ -791,6 +1023,18 @@ class Sim {
 
   killMob(m, byName) {
     if (m.unique) return; // the Whoopsie_Bird can't be killed, only calmed
+    if (m.guard) {
+      // A chest guard: a handful of Magic Beans, and the chest is unguarded.
+      const [lo, hi] = V.GUARD_BEANS, n = lo + Math.floor(rand() * (hi - lo + 1));
+      this.addDrop({ x: m.x, y: m.y + 1.2, z: m.z, vy: 3.5, age: 0, itemId: V.MAGIC_BEANS_ID, count: n });
+      const g = this.state.whoopsie && this.state.whoopsie.goose[m.guard - 1];
+      if (g) g.guardDown = true;
+      this.dirty = true;
+      this.removeMob(m, 'killed', byName);
+      this.net.broadcast({ t: 'chat', system: true,
+        text: `⚔ A StickPowMan guarding a Goose Egg chest was defeated${byName ? ' by ' + byName : ''}! It dropped ${n} Magic Beans.` });
+      return;
+    }
     if (m.boss) {
       // One Everburning Biscuit for every player on the server.
       const n = Math.max(1, this.net.players().length);
@@ -1059,6 +1303,11 @@ class Sim {
       else this.updateMob(m, dt, players);
     }
     this.updateIncubators(dt);
+    this.hutTimer = (this.hutTimer || 0) - dt;
+    if (this.hutTimer <= 0) {
+      this.hutTimer = HUT_CHECK_SECONDS;
+      this.updateHuts(players);
+    }
     this.evictTimer -= dt;
     if (this.evictTimer <= 0) {
       this.evictTimer = 30;

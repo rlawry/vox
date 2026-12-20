@@ -63,6 +63,8 @@
   const WHOOPSIE_FOOT = 1;           // it needs this many blocks of room either side of its middle
   const TOME_ID = 94;                // Tome of Reason
   const GOOSE_EGG_IDS = [95, 96, 97, 98]; // one kind buried near each corner
+  const MAGIC_BEANS_ID = 100;        // what a chest guard drops: they do nothing at all
+  const GUARD_BEANS = [3, 6];        // how many (from, to)
   // Blessings the bird can put on a weapon or a piece of armor.
   const BLESSING_KEYS = ['might', 'giant', 'sparkle', 'guard', 'feather'];
   // Keep only blessing names we know, each once.
@@ -1358,7 +1360,7 @@
     STICKPOWMAN, STICKPOWMAN_HP, STICKPOWMAN_HEIGHT, STICKPOWMAN_RANGE, STICKPOWMAN_VOLLEY,
     STICKPOWMAN_ARROWS, STICKPOWMAN_ARROW_DAMAGE, STICKPOWMAN_KNOCKBACK, STICKPOWMAN_LIFT,
     HATCH_SECONDS, WHOOPSIE, WHOOPSIE_HP, WHOOPSIE_HEIGHT, WHOOPSIE_HALF, WHOOPSIE_RANGE,
-    WHOOPSIE_PECK_DAMAGE, WHOOPSIE_WING_DAMAGE, WHOOPSIE_WING_RADIUS, WHOOPSIE_FOOT, TOME_ID, GOOSE_EGG_IDS,
+    WHOOPSIE_PECK_DAMAGE, WHOOPSIE_WING_DAMAGE, WHOOPSIE_WING_RADIUS, WHOOPSIE_FOOT, TOME_ID, GOOSE_EGG_IDS, MAGIC_BEANS_ID, GUARD_BEANS,
     BLESSING_KEYS, cleanBlessings,
     CHEST_ID, BIRCH_LOG_ID, BIRCH_LEAVES_ID, CHEST_SLOTS,
     CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
