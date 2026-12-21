@@ -48,17 +48,20 @@
   // ---- The Whoopsie_Bird -----------------------------------------------------
   // The Rainbow Egg hatches after HATCH_SECONDS in a lit incubator: out steps a
   // giant blocky falcon that trades. Its Tome of Reason sends players to dig
-  // up a chest of Goose Eggs near each far corner of the world; eating all
-  // four kinds makes it furious. Beaten down to 1 health it calms, and its
+  // up a chest of Goose Eggs near each far corner of the world. Each of the
+  // four kinds eaten makes it furious, with its own attack effects, until it is
+  // beaten down to 1 health. Once it has calmed down after the fourth, its
   // Blessing trades open up.
   const HATCH_SECONDS = 60;
   const WHOOPSIE = 'Whoopsie_Bird';
   const WHOOPSIE_HP = 450;
+  const WHOOPSIE_ROUND_HP = [900, 1100, 1300, 1800]; // its health in the 1st to 4th fight: long, so the silliness gets its turn
   const WHOOPSIE_HEIGHT = 8.7;
+  const WHOOPSIE_HEIGHT_BIG = 13;    // in the 4th fight its neck and head grow enormous
   const WHOOPSIE_HALF = 2.4;         // half its width, for hits
   const WHOOPSIE_RANGE = 40;         // when furious, goes after players this close
-  const WHOOPSIE_PECK_DAMAGE = 3;
-  const WHOOPSIE_WING_DAMAGE = 3;
+  const WHOOPSIE_PECK_DAMAGE = 2;     // gentle: its attacks mess with your screen instead
+  const WHOOPSIE_WING_DAMAGE = 2;
   const WHOOPSIE_WING_RADIUS = 10;   // its wing attack hits everyone this close
   const WHOOPSIE_FOOT = 1;           // it needs this many blocks of room either side of its middle
   const TOME_ID = 94;                // Tome of Reason
@@ -565,7 +568,7 @@
   }
 
   // ---- Arrows ---------------------------------------------------------------
-  const ARROW_GRAVITY = 20;
+  const ARROW_GRAVITY = 10;          // well under a falling block, so shots fly fairly flat
   const ARROW_LIFETIME = 8;
   const SKELETON_ARROW_SPEED = 24;
   const SKELETON_ARROW_DAMAGE = 3;   // against a 20-health player
@@ -1359,7 +1362,7 @@
     BISCUIT_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID, RAW_PORKCHOP_ID, RAW_STEAK_ID,
     STICKPOWMAN, STICKPOWMAN_HP, STICKPOWMAN_HEIGHT, STICKPOWMAN_RANGE, STICKPOWMAN_VOLLEY,
     STICKPOWMAN_ARROWS, STICKPOWMAN_ARROW_DAMAGE, STICKPOWMAN_KNOCKBACK, STICKPOWMAN_LIFT,
-    HATCH_SECONDS, WHOOPSIE, WHOOPSIE_HP, WHOOPSIE_HEIGHT, WHOOPSIE_HALF, WHOOPSIE_RANGE,
+    HATCH_SECONDS, WHOOPSIE, WHOOPSIE_HP, WHOOPSIE_ROUND_HP, WHOOPSIE_HEIGHT, WHOOPSIE_HEIGHT_BIG, WHOOPSIE_HALF, WHOOPSIE_RANGE,
     WHOOPSIE_PECK_DAMAGE, WHOOPSIE_WING_DAMAGE, WHOOPSIE_WING_RADIUS, WHOOPSIE_FOOT, TOME_ID, GOOSE_EGG_IDS, MAGIC_BEANS_ID, GUARD_BEANS,
     BLESSING_KEYS, cleanBlessings,
     CHEST_ID, BIRCH_LOG_ID, BIRCH_LEAVES_ID, CHEST_SLOTS,

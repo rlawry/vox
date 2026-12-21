@@ -151,7 +151,8 @@ CONTROLS
                        Look Speed slider in the menu)
   Space .............. jump (walking into a 1-block step hops up
                        by itself; turn Auto-Jump off in the menu)
-  Ctrl ............... sprint
+  R .................. sprint (tap it while walking, or double-tap W;
+                       lasts until you stop)
   Shift .............. sneak (you won't walk off edges; raises
                        your shield if you have one)
   Left mouse (hold) .. dig blocks / hit things

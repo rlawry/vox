@@ -15,6 +15,14 @@ const {
 } = V;
 const PVP_DAMAGE_SCALE = 0.28; // must match the client
 
+// What it shouts as each kind of Goose Egg is eaten.
+const EGG_OUTRAGE = [
+  '"WAIT. That was an EGG?! That was KEVIN! Sit down. No, stand up. I have a LOT to say about this!"',
+  '"That was BRENDA! You have turned my whole world UPSIDE DOWN! SQUAAAWK!"',
+  '"GERALD?! You ate GERALD?! Everything has gone dark. All I can see is MY EGGS. MY EGGS. MY EGGS."',
+  '"That one did not even have a NAME yet! I am going to do ALL of the things AT you!"'
+];
+
 const PASSIVE_PER_PLAYER = 30;   // animals kept within MOB_SPAWN_MAX of each player
 const SNAPSHOT_RANGE = 150;      // mobs sent to a player within this many blocks
 const DROP_LIFETIME = 300;       // seconds before an untouched item vanishes
@@ -162,7 +170,9 @@ class Sim {
   // state.whoopsie holds everything about it that is kept between games:
   //   home, x, y, z   where it hatched and where it is now
   //   phase           'calm' (trades the Tome), 'angry' (fighting), 'calmed'
-  //                   (beaten down to 1 health: the Blessings are open)
+  //                   (all four eggs fought over: the Blessings are open)
+  //   egg, max        while angry: the kind it is upset about, which picks what
+  //                   its attacks do to your screen, and its full health
   //   hp, told, eaten whether it told players to eat the Goose Eggs, and
   //                   which of the four kinds have been eaten
   //   goose           the four buried chests [{ x, y, z, guard, guardDown }]:
@@ -507,7 +517,7 @@ class Sim {
     const W = this.state.whoopsie, m = this.whoopsie;
     if (!W || !m) return { phase: null };
     return {
-      phase: W.phase, id: m.id, hp: m.hp, max: V.WHOOPSIE_HP, told: !!W.told, eaten: W.eaten.slice(),
+      phase: W.phase, id: m.id, hp: m.hp, max: (W.phase === 'angry' && W.max) || V.WHOOPSIE_HP, told: !!W.told, eaten: W.eaten.slice(),
       goose: W.goose.map(g => [g.x, g.y, g.z])
     };
   }
@@ -546,21 +556,23 @@ class Sim {
         moveSpd = best > 4 ? 4.4 : 0;
         // Peck: a quick jab with the beak at whoever is right in front.
         if (best < 6 && Math.abs(target.s.y - m.y) < 5 && !(m.attackCd > 0)) {
-          m.attackCd = 1.4;
+          m.attackCd = 2;
           m.peckAnim = 0.35;
           const len = best || 1;
-          this.net.send(target.ws, { t: 'hurt', amount: V.WHOOPSIE_PECK_DAMAGE, cause: V.WHOOPSIE,
+          this.net.send(target.ws, { t: 'hurt', amount: V.WHOOPSIE_PECK_DAMAGE, cause: V.WHOOPSIE, wb: W.egg ?? 3,
             kx: r2((target.s.x - m.x) / len), kz: r2((target.s.z - m.z) / len) });
         }
         // Wing attack: it beats its huge wings and blasts everyone around it away.
         const close = players.filter(p => this.canBeTargeted(p) && Math.abs(p.s.y - m.y) < 6 &&
           Math.hypot(p.s.x - m.x, p.s.z - m.z) < V.WHOOPSIE_WING_RADIUS);
-        if (!(m.wingCd > 0) && close.length) {
+        // Never right on top of a peck: just after a hit you can't be hit again.
+        if (!(m.wingCd > 0) && !(m.attackCd > 1) && close.length) {
           m.wingCd = 4.5;
+          m.attackCd = Math.max(m.attackCd, 1.2);
           m.wingAnim = 0.7;
           for (const p of close) {
             const dx = p.s.x - m.x, dz = p.s.z - m.z, len = Math.hypot(dx, dz) || 1;
-            this.net.send(p.ws, { t: 'hurt', amount: V.WHOOPSIE_WING_DAMAGE, cause: V.WHOOPSIE,
+            this.net.send(p.ws, { t: 'hurt', amount: V.WHOOPSIE_WING_DAMAGE, cause: V.WHOOPSIE, wb: W.egg ?? 3,
               kx: r2(dx / len * 2.4), kz: r2(dz / len * 2.4), up: 6 });
           }
         }
@@ -608,28 +620,32 @@ class Sim {
 
   calmWhoopsie(byName) {
     const W = this.state.whoopsie, m = this.whoopsie;
-    W.phase = 'calmed';
+    const left = 4 - W.eaten.length;
+    W.phase = left > 0 ? 'calm' : 'calmed';
     m.aggro = false;
     m.talkTimer = 4;
     this.dirty = true;
     this.net.broadcast({ t: 'sparkle', ...this.birdMiddle(m), big: true });
     this.net.broadcast({ t: 'chat', system: true,
-      text: `🕊 ${byName ? byName + ' calmed' : 'Someone calmed'} the Whoopsie_Bird down! It blinks: "Whoopsie! Sorry about that. ` +
-        'I get a bit cranky when people eat eggs in front of me." Its Blessing trades are open now.' });
+      text: `🕊 ${byName ? byName + ' calmed' : 'Someone calmed'} the Whoopsie_Bird down! It blinks: ` + (left > 0
+        ? `"Whoopsie! Sorry about that. I forgive you. Just promise you will NOT eat the other ${left > 1 ? left + ' kinds' : 'kind'}." ` +
+          `(${W.eaten.length}/4 kinds eaten. You know what you have to do.)`
+        : '"Whoopsie! Sorry about that. I get a bit cranky when people eat eggs in front of me." Its Blessing trades are open now.') });
     this.broadcastWhoopsie();
   }
 
-  enrageWhoopsie(byName) {
+  enrageWhoopsie(byName, kind) {
     const W = this.state.whoopsie, m = this.whoopsie;
     W.phase = 'angry';
-    m.hp = W.hp = V.WHOOPSIE_HP;
+    W.egg = kind;
+    m.hp = W.hp = W.max = V.WHOOPSIE_ROUND_HP[Math.max(0, Math.min(3, W.eaten.length - 1))];
     m.wingCd = 2;
     m.talkTimer = 0;
     this.dirty = true;
     this.net.broadcast({ t: 'sparkle', ...this.birdMiddle(m), big: true, angry: true });
     this.net.broadcast({ t: 'chat', system: true,
-      text: '😡 The Whoopsie_Bird turns bright red and its wings grow HUGE! "WAIT. THOSE WERE EGGS?! YOU ATE THE EGGS?!" ' +
-        'It attacks! Beat it down to calm it.' });
+      text: `🥚 ${byName} ate a Goose Egg (${W.eaten.length}/4 kinds). 😡 The Whoopsie_Bird turns bright red and its wings grow HUGE! ` +
+        `${EGG_OUTRAGE[kind]} It attacks! Beat it down to calm it.` });
     this.broadcastWhoopsie();
   }
 
@@ -653,19 +669,14 @@ class Sim {
     this.broadcastWhoopsie();
   }
 
-  // Someone ate a Goose Egg (kind 0-3). All four kinds eaten: it's furious.
+  // Someone ate a Goose Egg (kind 0-3). Each new kind sets off a fight.
   onAteGoose(p, kind) {
     const W = this.state.whoopsie;
     if (!W || W.phase !== 'calm' || !W.told || !Number.isInteger(kind) || kind < 0 || kind > 3) return;
     if (W.eaten.includes(kind)) return;
     W.eaten.push(kind);
     this.dirty = true;
-    if (W.eaten.length >= 4) this.enrageWhoopsie(p.name);
-    else {
-      this.net.broadcast({ t: 'chat', system: true,
-        text: `🥚 ${p.name} ate a Goose Egg (${W.eaten.length}/4 kinds eaten). Somewhere, the Whoopsie_Bird twitches.` });
-      this.broadcastWhoopsie();
-    }
+    this.enrageWhoopsie(p.name, kind);
   }
 
   // ---- StickPowMan ------------------------------------------------------------
@@ -760,7 +771,11 @@ class Sim {
 
   // Is (x, y, z) inside mob m's body?
   hitsMob(m, x, y, z) {
-    if (m.unique) return Math.abs(x - m.x) < V.WHOOPSIE_HALF && Math.abs(z - m.z) < V.WHOOPSIE_HALF && y > m.y - 0.05 && y < m.y + V.WHOOPSIE_HEIGHT;
+    if (m.unique) {
+      const W = this.state.whoopsie;
+      const tall = W.phase === 'angry' && W.eaten.length >= 4 ? V.WHOOPSIE_HEIGHT_BIG : V.WHOOPSIE_HEIGHT;
+      return Math.abs(x - m.x) < V.WHOOPSIE_HALF && Math.abs(z - m.z) < V.WHOOPSIE_HALF && y > m.y - 0.05 && y < m.y + tall;
+    }
     if (m.boss) return Math.abs(x - m.x) < 0.8 && Math.abs(z - m.z) < 0.8 && y > m.y - 0.05 && y < m.y + V.STICKPOWMAN_HEIGHT + 0.1;
     return V.insideBody(x, y, z, m.x, m.y, m.z, !!HOSTILE_TYPES[m.type]);
   }
@@ -1163,7 +1178,7 @@ class Sim {
   addArrow(a) {
     const arrow = { id: this.nextId++, age: 0, ...a };
     this.arrows.set(arrow.id, arrow);
-    this.net.broadcast({ t: 'arrow', id: arrow.id, x: r2(arrow.x), y: r2(arrow.y), z: r2(arrow.z), vx: r2(arrow.vx), vy: r2(arrow.vy), vz: r2(arrow.vz) });
+    this.net.broadcast({ t: 'arrow', id: arrow.id, x: r2(arrow.x), y: r2(arrow.y), z: r2(arrow.z), vx: r2(arrow.vx), vy: r2(arrow.vy), vz: r2(arrow.vz), fire: arrow.boss ? 1 : undefined });
   }
 
   // A player let an arrow fly (their browser already used up the arrow).
@@ -1224,11 +1239,13 @@ class Sim {
         const len = Math.hypot(a.vx, a.vz) || 1;
         const amount = a.owner ? Math.max(1, Math.round(a.dmg * PVP_DAMAGE_SCALE)) : a.dmg;
         const cause = a.boss ? V.STICKPOWMAN : a.ownerMob ? 'skeleton' : 'arrow';
-        // StickPowMan's arrows shove hard and throw you up off your feet.
+        // StickPowMan's arrows shove hard, throw you up off your feet and set
+        // you on fire (the player's browser runs the burn).
         const kb = a.boss ? V.STICKPOWMAN_KNOCKBACK : 0.6;
         this.net.send(p.ws, {
           t: 'hurt', amount, cause, by: a.owner || undefined,
-          kx: r2(a.vx / len * kb), kz: r2(a.vz / len * kb), up: a.boss ? V.STICKPOWMAN_LIFT : undefined
+          kx: r2(a.vx / len * kb), kz: r2(a.vz / len * kb), up: a.boss ? V.STICKPOWMAN_LIFT : undefined,
+          fire: a.boss ? 1 : undefined
         });
         this.endArrow(a, 'hit');
       }

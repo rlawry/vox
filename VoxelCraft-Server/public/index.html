@@ -265,9 +265,43 @@
   #sparkle-flash.flash { animation: sparkle-flash 0.9s ease-out; }
   @keyframes sparkle-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
 
+  /* What the furious Whoopsie_Bird's attacks do to your screen (see birdAttackLanded).
+     They sit under the health, hotbar and boss bar, over everything else. */
+  body, body.touch-mode #glcanvas, body.touch-mode #nametags { transition: rotate 0.5s; }
+  body.wb-flip:not(.touch-mode) { rotate: 180deg; }
+  /* On a phone the buttons must stay under the thumbs, so only the view flips. */
+  body.wb-flip.touch-mode #glcanvas, body.wb-flip.touch-mode #nametags { rotate: 180deg; }
+  #wb-circle, #wb-caption, #wb-squawks, #wb-bubbles { position: fixed; pointer-events: none; z-index: 11; }
+  #wb-squawks, #wb-bubbles { inset: 0; overflow: hidden; }
+  #wb-bubbles { z-index: 14; }
+  #wb-circle { left: 0; top: 0; border-radius: 50%; box-shadow: 0 0 0 300vmax #000; }
+  #wb-circle svg { position: absolute; inset: -17%; width: 134%; height: 134%; overflow: visible; animation: wb-spin 7s linear infinite; }
+  #wb-circle text { fill: #ff4d4d; font: bold 11.5px 'Courier New', monospace; }
+  @keyframes wb-spin { to { transform: rotate(360deg); } }
+  #wb-caption {
+    top: 0; bottom: 0; right: 0; width: 50%; padding: 80px 28px 110px; overflow: hidden;
+    display: flex; flex-direction: column; justify-content: flex-end;
+    transition: background-color 0.4s; background-color: rgba(255, 251, 234, 0);
+    font-size: clamp(14px, 2.6vmin, 24px); line-height: 1.45; font-weight: bold; font-style: italic;
+    color: #fff; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+  }
+  #wb-caption.left { right: auto; left: 0; }
+  #wb-caption.blank { background-color: #fffbea; color: #3b2a1a; text-shadow: none; }
+  .wb-bubble {
+    position: absolute; max-width: min(300px, 44vw); padding: 8px 12px; border-radius: 14px;
+    background: #fffbea; border: 3px solid #8a1020; color: #3b2a1a; font-size: 15px; font-weight: bold; font-style: italic;
+  }
+  .wb-bubble:empty { visibility: hidden; }
+  .wb-squawk {
+    position: absolute; left: 0; white-space: nowrap; font-weight: bold; color: #ffcf33;
+    text-shadow: 3px 3px 0 #8a1020; animation: wb-fly 1s linear both;
+  }
+  .wb-squawk.back { animation-direction: reverse; }
+  @keyframes wb-fly { from { transform: translateX(-40vw); } to { transform: translateX(110vw); } }
+
   /* Toast Banner */
   /* Damage, low health and death feedback */
-  #hurt-overlay, #lowhealth-overlay {
+  #hurt-overlay, #lowhealth-overlay, #burn-overlay {
     position: fixed;
     inset: 0;
     pointer-events: none;
@@ -283,6 +317,14 @@
     background: radial-gradient(ellipse at center, rgba(160, 0, 0, 0) 50%, rgba(150, 0, 0, 0.55) 100%);
     transition: opacity 0.4s;
   }
+  /* On fire: flames lick up from the bottom of the screen */
+  #burn-overlay {
+    background: radial-gradient(ellipse 75% 60% at 50% 110%, rgba(255, 200, 60, 0.75), rgba(249, 115, 22, 0.55) 45%, rgba(220, 60, 0, 0) 100%);
+    transform-origin: bottom;
+    transition: opacity 0.2s;
+  }
+  #burn-overlay.on { opacity: 1; animation: burn-flicker 0.32s ease-in-out infinite alternate; }
+  @keyframes burn-flicker { 0% { transform: scaleY(0.88); } 100% { transform: scaleY(1.15); } }
   #lowhealth-overlay.on { animation: low-pulse 1.1s ease-in-out infinite; }
   @keyframes low-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.8; } }
   #glcanvas.hurt-shake { animation: hurt-shake 0.38s ease-out; }
@@ -1090,6 +1132,7 @@
 <div id="crosshair"></div>
 <div id="lowhealth-overlay"></div>
 <div id="hurt-overlay"></div>
+<div id="burn-overlay"></div>
 <div id="death-screen" class="hidden">
   <h2>You died!</h2>
   <div id="death-cause"></div>
@@ -1099,12 +1142,19 @@
 <div id="toast"></div>
 <div id="sparkle-flash"></div>
 <div id="boss-bar" class="hidden">
-  <div>😡 Whoopsie_Bird <span id="bb-hp"></span></div>
+  <div>😡 Whoopsie_Bird <span id="bb-egg"></span> <span id="bb-hp"></span></div>
   <div class="bb-track"><div class="bb-fill" id="bb-fill"></div></div>
 </div>
 <div id="sleep-overlay" class="hidden"><div id="sleep-text">Sleeping...</div><div id="sleep-hint">Move to get up</div></div>
 <div id="achievement"><div class="ach-icon"></div><div><div class="ach-title">Recipe Discovered!</div><div class="ach-name"></div></div></div>
 <div id="nametags"></div>
+<div id="wb-circle" class="hidden">
+  <svg viewBox="0 0 134 134"><path id="wb-ring" fill="none" d="M67 12 a55 55 0 1 1 -0.01 0"/>
+    <text><textPath href="#wb-ring" textLength="343">MY EGGS. MY EGGS. MY EGGS. MY EGGS. MY EGGS. </textPath></text></svg>
+</div>
+<div id="wb-caption" class="hidden"><div id="wb-caption-text"></div></div>
+<div id="wb-squawks" class="hidden"></div>
+<div id="wb-bubbles" class="hidden"></div>
 <div id="play-timer" title="Play time left today">⏱ 90:00</div>
 <div id="wait-screen" class="hidden">
   <h2>Waiting for another player…</h2>
@@ -1227,7 +1277,7 @@
     <div class="controls-list mouse-only">
       <b>WASD / Arrows</b><span>Move</span>
       <b>Mouse / Drag</b><span>Look</span>
-      <b>Ctrl or 2× W</b><span>Sprint</span>
+      <b>R or 2× W</b><span>Sprint (tap once; lasts until you stop)</span>
       <b>Space</b><span>Jump &middot; double-tap in Creative to fly</span>
       <b>Shift</b><span>Sneak (won't walk off ledges) &middot; raise shield &middot; fly down</span>
       <b>Left mouse (hold)</b><span>Mine blocks &middot; attack</span>
@@ -1495,8 +1545,13 @@
       });
       pass.addEventListener('keyup', (e) => e.stopPropagation());
       setTimeout(() => input.focus(), 50);
-      window.addEventListener('beforeunload', () => {
+      window.addEventListener('beforeunload', (e) => {
         if (this.inWorld) this.saveProfile(true);
+        // Ctrl+W by accident mid-game: have the browser ask before closing.
+        if (this.inWorld && ctrlDown && !game.paused) {
+          e.preventDefault();
+          e.returnValue = '';
+        }
       });
 
       const chatInput = document.getElementById('chat-input');
@@ -1991,6 +2046,8 @@
       drops.length = 0;
       primedTNT.length = 0;
       arrows.length = 0;
+      stopBurning();
+      clearBirdFx();
       if (this.chatOpen) this.closeChat(false);
       this.showPlayerList(false);
       document.body.classList.remove('in-world');
@@ -2241,7 +2298,10 @@
           if (msg.up) player.vy = Math.max(player.vy, (Number(msg.up) || 0) * 0.4);
           return;
         }
+        const before = game.health;
         damagePlayer(msg.amount, msg.by ? `player:${msg.by}` : msg.cause);
+        if (msg.fire && !game.dead) setOnFire(before / 2);
+        if (Number.isInteger(msg.wb)) birdAttackLanded(msg.wb);
         player.knockX = msg.kx * 7;
         player.knockZ = msg.kz * 7;
         if (msg.up) player.vy = Math.max(player.vy, Number(msg.up) || 0); // thrown up, even mid-air
@@ -2249,7 +2309,7 @@
       },
 
       arrow(msg) {
-        if (this.inWorld) arrows.push({ id: msg.id, x: msg.x, y: msg.y, z: msg.z, vx: msg.vx, vy: msg.vy, vz: msg.vz, age: 0 });
+        if (this.inWorld) arrows.push({ id: msg.id, x: msg.x, y: msg.y, z: msg.z, vx: msg.vx, vy: msg.vy, vz: msg.vz, fire: !!msg.fire, age: 0 });
       },
 
       arrowEnd(msg) {
@@ -2439,7 +2499,7 @@
     34: { name: 'Cooked Porkchop',isBlock: false, icon: '🍖', food: 8, heal: 4, iconColor: '#d97b66' },
     35: { name: 'Diamond Pickaxe',isBlock: false, icon: '⛏️', damage: 14, iconColor: '#3ad4de', toolClass: 'pickaxe', toolSpeed: 12 },
     36: { name: 'Bone',           isBlock: false, icon: '🦴', iconColor: '#f0efe9' },
-    37: { name: 'Arrow',          isBlock: false, icon: '➶', iconColor: '#9c7850' },
+    37: { name: 'Arrow',          isBlock: false, icon: '➶', iconColor: '#ffffff' },
     38: { name: 'Cooked Steak',   isBlock: false, icon: '🥩', food: 8, heal: 4, iconColor: '#b53b3b' },
     39: { name: 'Emerald Gem',    isBlock: false, icon: '❇️', iconColor: '#22c55e' },
 
@@ -4655,7 +4715,7 @@
       const boss = m.type === VoxelShared.STICKPOWMAN;
       const bird = m.type === VoxelShared.WHOOPSIE;
       const hw = (bird ? VoxelShared.WHOOPSIE_HALF : boss ? 0.8 : tall ? 0.42 : 0.62) + PAD; // animals: body plus the head sticking out front
-      const h = (bird ? VoxelShared.WHOOPSIE_HEIGHT : boss ? VoxelShared.STICKPOWMAN_HEIGHT : tall ? 1.95 : 1.15) + PAD;
+      const h = (bird ? (birdIsHuge(m) ? VoxelShared.WHOOPSIE_HEIGHT_BIG : VoxelShared.WHOOPSIE_HEIGHT) : boss ? VoxelShared.STICKPOWMAN_HEIGHT : tall ? 1.95 : 1.15) + PAD;
       const d = rayBoxDistance(player.x, eyeY, player.z, dir,
         m.x - hw, m.y - 0.05, m.z - hw, m.x + hw, m.y + h, m.z + hw);
       if (d < bestDist) {
@@ -4958,6 +5018,13 @@
       if (VoxelShared.stepArrow(a, dt, isSolidAt, null) === 'block') {
         a.stuck = true;
         a.age = 0;
+      } else if (a.fire && gfx.particles && particles.length < 400 && Math.random() < dt * 30) {
+        // A flaming arrow leaves a trail of sparks.
+        particles.push({
+          x: a.x, y: a.y, z: a.z,
+          vx: (Math.random() - 0.5) * 0.6, vy: 0.3 + Math.random() * 0.6, vz: (Math.random() - 0.5) * 0.6,
+          r: 1, g: 0.4 + Math.random() * 0.4, b: 0.08, life: 0.3 + Math.random() * 0.3, grav: -0.6, size: 0.07, glow: true
+        });
       }
     }
   }
@@ -5190,6 +5257,8 @@
     }
 
     if (held && held.id === BOW_ID) {
+      player.swinging = false; // drawing the bow is a steady pull, not a swing
+      player.swingAnim = 0;
       startDrawingBow();
       return;
     }
@@ -5390,7 +5459,7 @@
   }
 
   function updateHungerAndRegen(dt) {
-    if (game.mode !== 'survival' || game.dead) {
+    if (game.mode !== 'survival' || game.dead || burning) { // no healing while on fire
       regenTimer = 0;
       return;
     }
@@ -5431,6 +5500,7 @@
       updateSleep(dt);
       return;
     }
+    updateBurning(dt);
     updateHungerAndRegen(dt);
     if (game.boundaryToastCooldown > 0) game.boundaryToastCooldown -= dt;
 
@@ -5499,7 +5569,7 @@
 
     if (forwardInput <= 0) {
       player.sprinting = false;
-    } else if (keys.has('ControlLeft') || keys.has('ControlRight')) {
+    } else if (keys.has('KeyR')) { // not Ctrl: Ctrl+W closes the browser tab, and no page can stop that
       player.sprinting = !player.crouching;
     }
 
@@ -5787,6 +5857,41 @@
     if (game.health <= 0) killPlayer(cause);
   }
 
+  // On fire (StickPowMan's arrows): health drains steadily down to `to` over
+  // BURN_SECONDS, straight through armor. It never kills by itself, but being
+  // hit again starts a new burn from whatever is left.
+  const BURN_SECONDS = 2;
+  let burning = null; // { from, to, t }
+
+  function setOnFire(to) {
+    if (game.mode === 'creative' || game.dead) return;
+    burning = { from: game.health, to: Math.min(game.health, Math.max(0.5, to)), t: 0 };
+    document.getElementById('burn-overlay').classList.add('on');
+  }
+
+  function stopBurning() {
+    burning = null;
+    document.getElementById('burn-overlay').classList.remove('on');
+  }
+
+  function updateBurning(dt) {
+    if (!burning) return;
+    if (game.dead || game.mode === 'creative') { stopBurning(); return; }
+    burning.t = Math.min(BURN_SECONDS, burning.t + dt);
+    const { from, to, t } = burning;
+    const heartsBefore = Math.ceil(game.health / 2);
+    game.health = Math.min(game.health, from + (to - from) * (t / BURN_SECONDS));
+    if (t >= BURN_SECONDS) {
+      game.health = Math.max(0.5, Math.round(game.health * 2) / 2);
+      stopBurning();
+    }
+    if (Math.ceil(game.health / 2) !== heartsBefore) {
+      sfx.hurt();
+      restartAnim(document.getElementById('hearts-bar'), 'hurt');
+      renderStatusBars();
+    }
+  }
+
   const MOB_NAMES = {
     zombie: 'a Zombie', skeleton: 'a Skeleton', cow: 'a Cow', pig: 'a Pig',
     sheep: 'a Sheep', wolf: 'a Wolf', fox: 'a Fox', StickPowMan: 'StickPowMan', Whoopsie_Bird: 'the Whoopsie_Bird'
@@ -5796,6 +5901,8 @@
   function killPlayer(cause) {
     game.dead = true;
     game.health = 0;
+    stopBurning();
+    clearBirdFx();
     lmbHeld = false;
     keyMinePulse = 0;
     keys.clear();
@@ -6456,7 +6563,7 @@
                        [[0, 0.15, -0.035], [0.035, 0.16, 0.035], mat], [[0, -0.15, -0.035], [0.035, 0.16, 0.035], mat],
                        [[0, 0.28, -0.09], [0.03, 0.12, 0.03], mat], [[0, -0.28, -0.09], [0.03, 0.12, 0.03], mat],
                        [[0, 0, -0.12], [0.01, 0.62, 0.01], hexRgb('#f5f5f4')]]; // limbs and string
-      case 37: return [[[0, 0, 0], [0.022, 0.42, 0.022], WOOD],  // Arrow
+      case 37: return [[[0, 0, 0], [0.022, 0.42, 0.022], mat],   // Arrow
                        [[0, 0.22, 0], [0.05, 0.06, 0.02], hexRgb('#9ca3af')],
                        [[0, -0.19, 0], [0.06, 0.07, 0.012], hexRgb('#f3f4f6')]];
       case 36: return [[[0, 0, 0], [0.04, 0.3, 0.04], mat],    // Bone
@@ -6853,7 +6960,9 @@
       }
     }
 
-    // Arrows: a shaft pointing along the flight path, grey head, white feathers
+    // Arrows: a white shaft pointing along the flight path, grey head, white
+    // feathers. Always drawn fully lit, so they can be seen coming in the dark.
+    // StickPowMan's have a flickering flame for a head.
     for (const a of arrows) {
       const sp = Math.hypot(a.vx, a.vy, a.vz) || 1;
       const B = [a.vx / sp, a.vy / sp, a.vz / sp];
@@ -6861,10 +6970,16 @@
       const al = Math.hypot(A[0], A[2]) || 1;
       A = [A[0] / al, 0, A[2] / al];
       const C = [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]];
-      setDynLight(a.x, a.y, a.z);
-      appendOrientedBox(dynColored, [a.x, a.y, a.z], A, B, C, [0, -0.25, 0], [0.035, 0.5, 0.035], WOOD, dynSkyLight, dynBlockLight);
-      appendOrientedBox(dynColored, [a.x, a.y, a.z], A, B, C, [0, 0.02, 0], [0.07, 0.08, 0.03], [0.62, 0.64, 0.68], dynSkyLight, dynBlockLight);
-      appendOrientedBox(dynColored, [a.x, a.y, a.z], A, B, C, [0, -0.46, 0], [0.09, 0.1, 0.012], [0.95, 0.95, 0.93], dynSkyLight, dynBlockLight);
+      const part = (c, s, rgb) => appendOrientedBox(dynColored, [a.x, a.y, a.z], A, B, C, c, s, rgb, 1, 1);
+      part([0, -0.25, 0], [0.05, 0.5, 0.05], [1, 1, 1]);
+      part([0, -0.46, 0], [0.12, 0.12, 0.016], [1, 1, 1]);
+      if (a.fire) {
+        const f = Math.sin(performance.now() * 0.03 + a.id) * 0.03;
+        part([0, -0.04, 0], [0.17 + f, 0.24 - f, 0.17 + f], [0.98, 0.4, 0.06]);
+        part([0, 0.06, 0], [0.1 - f, 0.18 + f, 0.1 - f], [1, 0.82, 0.25]);
+      } else {
+        part([0, 0.02, 0], [0.08, 0.08, 0.035], [0.62, 0.64, 0.68]);
+      }
     }
 
     // First-person held block / tool / arm viewmodel
@@ -8620,11 +8735,22 @@
   });
 
   window.addEventListener('wheel', (e) => {
+    if (e.ctrlKey && game.started && !game.paused) e.preventDefault(); // Ctrl+scroll would zoom the page
     if (!game.started || game.paused || game.invOpen || game.dead) return;
     const dir = e.deltaY > 0 ? 1 : -1;
     game.selectedSlot = (game.selectedSlot + dir + 9) % 9;
     renderHotbar();
-  }, { passive: true });
+  }, { passive: false });
+
+  // While playing, keep the browser's Ctrl shortcuts (save, bookmark, find,
+  // print...) from popping up over the game. Ctrl+W, T and N can't be blocked.
+  let ctrlDown = false;
+  window.addEventListener('keydown', (e) => {
+    ctrlDown = e.ctrlKey;
+    if (e.ctrlKey && game.started && !game.paused && !net.chatOpen) e.preventDefault();
+  }, { capture: true });
+  window.addEventListener('keyup', (e) => { ctrlDown = e.ctrlKey; }, { capture: true });
+  window.addEventListener('blur', () => { ctrlDown = false; });
 
   let lastSpaceTapTime = 0;
   let lastWTapTime = 0;
@@ -9362,6 +9488,7 @@
       if (was) sfx.screech();
       if (game.openBird) closeBirdModal();
     }
+    if (whoopsie.phase !== 'angry') endBirdEffect(); // calmed down: give everyone their screen back
     if (game.openBird) renderBirdModal();
     if (game.reading) renderBook();
     updateBossBar();
@@ -9413,7 +9540,8 @@
   // feathers that stare and blink. It wears a bit of its own eggshell with a
   // propeller on top, and now and then its head turns upside down.
   // Furious it goes red and purple, loses the hat, catches fire, steams and
-  // grows teeth and huge wings; calmed down, it wears a daisy and its
+  // grows teeth and huge wings (and in the fourth fight a towering neck and
+  // an enormous head); calmed down, it wears a daisy and its
   // wingtips glow gold.
   const WB_COLORS = {
     calm:   { slabs: ['#ff7eb6', '#2ec4b6', '#ffd23f', '#9b5de5'], dots: ['#fff275', '#ff4d6d', '#5ad2f4', '#7bf1a8'], belly: '#fff1d6',
@@ -9436,6 +9564,8 @@
   // detail sticks out of the part beneath it by a clear margin: two faces at
   // (almost) the same spot would flicker and stripe as they fight to be seen.
   const WB_SCALE = 3;
+  const WB_GROW_SECONDS = 2.5;
+  const birdIsHuge = (m) => !!m.angry && whoopsie.eaten.length >= 4;
   function appendWhoopsieBird(arr, m, an) {
     const now = performance.now() / 1000;
     const dtf = Math.min(0.1, Math.max(0, now - (m._wbAt ?? now)));
@@ -9451,6 +9581,9 @@
     m._peckT = m.peck ? Math.min(1, (m._peckT || 0) + dtf * 9) : Math.max(0, (m._peckT || 0) - dtf * 5);
     m._wingT = m.wing ? Math.min(1, (m._wingT || 0) + dtf * 6) : Math.max(0, (m._wingT || 0) - dtf * 2.5);
     const peck = Math.sin(m._peckT * Math.PI / 2), wingT = m._wingT;
+    // Fourth fight: the neck and head swell up, wobbling, and shrink back after.
+    m._wbGrow = Math.max(0, Math.min(1, (m._wbGrow || 0) + (birdIsHuge(m) ? dtf : -dtf) / WB_GROW_SECONDS));
+    const grow = m._wbGrow * m._wbGrow * (3 - 2 * m._wbGrow) + Math.sin(m._wbGrow * Math.PI * 7) * 0.07 * (1 - m._wbGrow);
     const angry = !!m.angry;
     const calmed = !angry && whoopsie.phase === 'calmed';
     const P = WB_RGB[angry ? 'angry' : calmed ? 'calmed' : 'calm'];
@@ -9460,9 +9593,10 @@
     const S = WB_SCALE;
 
     // A joint is a spot and the three directions (right, up, forward) there.
+    // `k` makes everything hung off a joint that many times bigger.
     // `joint` hangs a new one off another at `p`, turned by `yaw` (+ to its
     // right), `pitch` (+ tips the top forward) and `roll` (+ lifts the right).
-    const at = (j, v) => [0, 1, 2].map(i => j.o[i] + (j.A[i] * v[0] + j.B[i] * v[1] + j.C[i] * v[2]) * S);
+    const at = (j, v) => [0, 1, 2].map(i => j.o[i] + (j.A[i] * v[0] + j.B[i] * v[1] + j.C[i] * v[2]) * S * j.k);
     const joint = (j, p, yaw = 0, pitch = 0, roll = 0) => {
       const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
       const turn = (x, y, z) => {
@@ -9471,15 +9605,15 @@
         const x3 = x1 * cy + z2 * sy, z3 = z2 * cy - x1 * sy;
         return [0, 1, 2].map(i => j.A[i] * x3 + j.B[i] * y2 + j.C[i] * z3);
       };
-      return { o: at(j, p), A: turn(1, 0, 0), B: turn(0, 1, 0), C: turn(0, 0, 1) };
+      return { k: j.k, o: at(j, p), A: turn(1, 0, 0), B: turn(0, 1, 0), C: turn(0, 0, 1) };
     };
     const box = (j, c, sz, col, glow = false) => appendOrientedBox(arr, j.o, j.A, j.B, j.C,
-      [c[0] * S, c[1] * S, c[2] * S], [sz[0] * S, sz[1] * S, sz[2] * S], glow ? col : tint(col), sky, glow ? 1.0 : blk);
+      c.map(v => v * S * j.k), sz.map(v => v * S * j.k), glow ? col : tint(col), sky, glow ? 1.0 : blk);
 
     const walk = m._wbWalk, ph = m._wbPh, idle = 1 - walk;
     const t = now + (m.id % 50) * 1.7;
     const cyw = Math.cos(m.yaw), syw = Math.sin(m.yaw);
-    const root = { o: [m.x, m.y, m.z], A: [cyw, 0, -syw], B: [0, 1, 0], C: [-syw, 0, -cyw] };
+    const root = { k: 1, o: [m.x, m.y, m.z], A: [cyw, 0, -syw], B: [0, 1, 0], C: [-syw, 0, -cyw] };
     const hip = 0.66 + Math.abs(Math.sin(ph)) * 0.07 * walk;
 
     // Legs: stripy stockings, kicked up high. Left foot: a welly. Right: huge toes.
@@ -9560,13 +9694,16 @@
     }
 
     // Neck: a slinky of hoops. It sways about, and shoots out to peck.
-    let j = joint(body, [0, y - 0.03, 0.06], 0, 0, 0), bend = lean;
-    for (let i = 0; i < 4; i++) {
-      const pitch = peck * 0.36 + Math.sin(t * 1.9 + i * 1.1) * 0.1 * (1 - peck) + (i < 2 ? 0.1 : -0.1) + Math.sin(ph * 2 - i) * 0.1 * walk;
-      const h = 0.13 * (1 + peck * 1.5);
-      j = joint(j, [0, i ? h : 0, 0], 0, pitch, Math.sin(t * 1.4 + i * 0.9) * 0.1 * (1 - peck));
+    // Six more hoops slide out of it as it grows.
+    let j = joint(body, [0, y - 0.03, 0.06], 0, 0, 0), bend = lean, last = 0;
+    const hoops = grow > 0.01 ? 10 : 4;
+    for (let i = 0; i < hoops; i++) {
+      const pitch = peck * 0.36 * (4 / (4 + 6 * grow)) + Math.sin(t * 1.9 + i * 1.1) * 0.1 * (1 - peck) + (i < 2 ? 0.1 : i < 4 ? -0.1 : 0) + Math.sin(ph * 2 - i) * 0.1 * walk;
+      const h = 0.13 * (1 + peck * (1.5 - grow)) * (i < 4 ? 1 : Math.max(0.01, grow));
+      j = joint(j, [0, last, 0], 0, pitch, Math.sin(t * 1.4 + i * 0.9) * 0.1 * (1 - peck));
       bend += pitch;
-      const fat = i % 2 ? 0.2 : 0.29;
+      last = h;
+      const fat = (i % 2 ? 0.2 : 0.29) * (1 + grow * 0.5);
       box(j, [0, h / 2, 0], [fat, h * 1.04, fat], P.neck[i % 2]);
     }
 
@@ -9574,8 +9711,10 @@
     const cyc = t % 13, ease = (v) => { const c = Math.max(0, Math.min(1, v)); return c * c * (3 - 2 * c); };
     const flip = angry ? 0 : (ease((cyc - 8) / 0.9) - ease((cyc - 11) / 0.5)) * idle * (1 - peck);
     const shake = angry ? Math.sin(now * 23) * 0.04 : 0;
-    const head = joint(j, [0, 0.13 * (1 + peck * 1.5) + 0.19, 0.04], Math.sin(t * 0.6) * 0.25 * idle * (1 - peck) + shake,
+    const headK = 1 + grow * 1.2;
+    const head = joint(j, [0, last + 0.19 * headK, 0.04], Math.sin(t * 0.6) * 0.25 * idle * (1 - peck) + shake,
       -bend * 0.8 + peck * 0.35, flip * Math.PI + Math.sin(t * 0.8) * 0.12 * (1 - peck));
+    head.k = headK;
     box(head, [0, 0, 0], [0.54, 0.4, 0.5], P.head);
     for (const side of [-1, 1]) box(head, [0.27 * side, -0.08, 0.1], [0.05, 0.13, 0.15], P.cheek);
 
@@ -9655,13 +9794,286 @@
   function updateBossBar() {
     const bird = mobs.find(m => m.type === VoxelShared.WHOOPSIE);
     const show = net.inWorld && whoopsie.phase === 'angry' && !!bird && Math.hypot(bird.x - player.x, bird.z - player.z) < 72;
-    const key = show ? `${whoopsie.hp}/${whoopsie.max}` : '';
+    const key = show ? `${whoopsie.hp}/${whoopsie.max}/${whoopsie.eaten.length}` : '';
     if (key === bossBarKey) return;
     bossBarKey = key;
     document.getElementById('boss-bar').classList.toggle('hidden', !show);
     if (!show) return;
     document.getElementById('bb-fill').style.width = `${Math.max(0, Math.min(1, whoopsie.hp / whoopsie.max)) * 100}%`;
     document.getElementById('bb-hp').textContent = `${whoopsie.hp} / ${whoopsie.max}`;
+    document.getElementById('bb-egg').textContent = `(egg ${whoopsie.eaten.length} of 4)`;
+  }
+
+  // ---- Its attacks' side effects ---------------------------------------------------
+  // The bird hits softly but its attacks mess with your screen. Which way
+  // depends on the egg it is upset about (msg.wb, the kind 0-3), and only when
+  // the hit lands: a raised shield stops the effect along with the damage.
+  // Every effect also brings the next chapter of that egg's story.
+  //   0 Speckled  sermon  half the screen goes blank while it tells you off
+  //   1 Sky-Blue  flip    the whole window hangs upside down amid SQUAWKs
+  //   2 Mossy     circle  all black but for a bouncing porthole: "MY EGGS."
+  //   3 Plum      all three, taking turns
+  // Hits landing during an effect add speech bubbles instead of restarting it,
+  // and there is a short breather after each one.
+  const FX_SECONDS = 10, FX_BREATHER = 2.5, FX_ORDER = ['sermon', 'flip', 'circle'];
+  const SPEECH_CPS = 38, SPEECH_LINGER = 6, BUBBLE_LINGER = 3.5, MAX_BUBBLES = 4;
+
+  // One story per kind of egg, told a chapter at a time: a new chapter starts
+  // each time an effect does. After the last one it loses its place (`again`)
+  // and starts over. The eggs can be eaten in any order.
+  const STORIES = [
+    { // Speckled: Kevin, the dentist
+      chapters: [
+        'Do you know what an egg IS? It is a whole bird, folded up very small. And you put it in your MOUTH. ' +
+          'That one was KEVIN. Kevin was going to be a dentist. We don\'t even have teeth! He was going to be the FIRST.',
+        'My grandmother kept Kevin warm for NINE years. She knitted him a hat. Then she knitted the hat a hat. ' +
+          'By the end you could not see the egg at all. We just said good morning to the wool.',
+        'He practised, you know. Through the shell. At night you could hear a tiny voice saying "open wide". ' +
+          'The whole family opened wide. We stood there for HOURS. Uncle Bartholomew swallowed a moth.',
+        'And now who will look at my teeth? NOBODY. Because I have none. But he would have looked ANYWAY. That is who he was. ' +
+          'So promise me. No more eggs. Not even a little one. Not even with toast.'
+      ],
+      again: 'Where was I? Oh yes. KEVIN.',
+      bubbles: ['Kevin would have been SO tall.', 'He had a tiny toothbrush!', 'Open wide. OPEN WIDE!', 'Who will wear the hat\'s hat now?',
+        'Did you even FLOSS after eating him?', 'He had an appointment on Tuesday.', 'Dr. Kevin. It had such a ring to it.', 'NINE YEARS of knitting!']
+    },
+    { // Sky-Blue: Brenda, who flew upside down
+      chapters: [
+        'That was BRENDA! Brenda was going to be the first bird EVER to fly upside down! ' +
+          'Everyone said it could not be done. Everyone said "why?" Brenda said nothing. She was an egg. But it was a BRAVE nothing.',
+        'We practised every day. I turned her over. Then I turned her back. Then I forgot which way was up, so I turned MYSELF over. ' +
+          'I fell off the nest. It was the best day of my life.',
+        'She had a poster and everything. "BRENDA THE UPSIDE-DOWN BIRD." We hung it the wrong way up, so it looked normal. ' +
+          'Nobody came. We sold one ticket. It was to me. I sat in the front row and I CHEERED.',
+        'How do YOU like being upside down? Hmm? Not so easy, is it? Brenda would have LOVED this. ' +
+          'She would have said "wheee". You are not saying "wheee". You are just hitting me. Please don\'t eat another one.'
+      ],
+      again: 'Which way up was I? Never mind. BRENDA.',
+      bubbles: ['Say "wheee"! Say it for BRENDA!', 'The sky is down there now. You did that.', 'I still have my ticket.', 'Are your shoes falling off? GOOD.',
+        'She was going to do a loop!', 'Up is a state of mind.', 'All the worms fell out of my pockets.', 'Brenda never hit ANYONE.']
+    },
+    { // Mossy: Gerald, who was afraid of the dark
+      chapters: [
+        'Shhh. It is dark. GERALD was afraid of the dark. And where does an egg live? INSIDE AN EGG. ' +
+          'It is VERY dark in there. He was the bravest of us all, and he was scared the whole time.',
+        'So every night I held up a lantern and told him a story. It was always the same story. It was about an egg. ' +
+          'He liked it because he knew the main character. It was one of MY EGGS. They were all MY EGGS.',
+        'He grew the moss himself, for a blanket. It took him all winter. I said "Gerald, that is lovely moss." ' +
+          'And now there is no moss. There is no Gerald. There is only dark, and MY EGGS. I mean no eggs. MY EGGS.',
+        'Can you see him? I can\'t see him. I can only see a circle. Is it an egg? It is ROUND like an egg. MY EGGS. ' +
+          'Come back, circle! Sorry. What I am trying to say is MY EGGS. Do not eat MY EGGS. Thank you. MY EGGS.'
+      ],
+      again: 'Who said that? Is somebody there? Oh. It was me. GERALD.',
+      bubbles: ['MY EGGS.', 'Did you bring a lantern? Gerald would have liked a lantern.', 'My. Eggs.', 'Is that you, Gerald? No. It is a foot.',
+        'It was SUCH good moss.', 'Something touched my wing. It was my other wing.', 'Follow the circle! No, not THAT way!', 'Eggs. Mine. MY EGGS.']
+    },
+    { // Plum: the one without a name
+      chapters: [
+        'That one didn\'t even have a NAME yet! I was still choosing! I had a list! It was going to be Susan. Or Big Susan. ' +
+          'Or Trevor. I was going to look into its little face and just KNOW. And now I will never know. TREVOR!',
+        'It was the quiet one. It never wanted to be a dentist, like Brenda. Or fly upside down, like Gerald. ' +
+          'Wait. Gerald was the one with the hat. No, the HAT was the one with the hat. Stop hitting me, I am losing COUNT.',
+        'Maybe Pamela? Pamela the Plum. Oh, that\'s good. That\'s VERY good. Why do I only think of the good ones when I am sad? ' +
+          'Somebody write that down. Not you. You will only eat the paper.',
+        'And WHO told you to eat them? Who would say such a terrible thing? What sort of feathery, enormous, good-looking... ' +
+          'Oh. Oh no. It was ME. I said "have you tried eating them?" I remember it now. Well. This is awkward. I am STILL going to peck you.'
+      ],
+      again: 'Sorry, I have forgotten who I am cross with. Let me start again.',
+      bubbles: ['Nigel? No. Not a Nigel.', 'Susan the Second!', 'What about "Eggbert"? Too obvious?', 'Hold still, I am thinking of names.',
+        'I was going to throw it a party. With a CAKE.', 'Is there egg in cake? DON\'T TELL ME.', 'Which one was the dentist again?', 'Pamela would have been kind to you.']
+    }
+  ];
+  const BUBBLES = [ // said about any of them
+    'Do NOT eat another one!', 'Are you even listening to me?', 'And ANOTHER thing...', 'Who eats an egg? With their FACE?',
+    'I am going to tell your mother.', 'You smell like breakfast. UNFORGIVABLE.', 'This hurts me more than it hurts you. Ow. See?',
+    'Stop poking me, I am GRIEVING.', 'Put the fork DOWN.', 'I will never love again. Is that a sandwich?'
+  ];
+  const SQUAWKS = ['SQUAWK!', 'HONK!', 'SKREEEE!', 'BAWK!', 'MY EGGS!', 'SQUAAAWK!', '🐦💨', 'HONK HONK!', 'WHOOPSIE!'];
+
+  const birdFx = {
+    active: null, left: 0, breather: 0, turn: 0, lastBubble: '',
+    kind: 0,        // the egg it is upset about
+    told: [0, 0, 0, 0], // chapters told of each story
+    side: 'left',   // the half of the screen the story is on
+    caption: null,  // the story so far: { kind, text, shown, linger }
+    bubbles: [],    // { el, text, shown, linger }
+    squawkTimer: 0, screechTimer: 0, chatterTimer: 0, blipTimer: 0,
+    ball: { x: 0, y: 0, vx: 1, vy: 1 }
+  };
+  const fxEl = (id) => document.getElementById(id);
+
+  function birdAttackLanded(kind) {
+    if (game.dead || game.mode === 'creative') return;
+    birdFx.kind = STORIES[kind] ? kind : 3;
+    if (birdFx.active || birdFx.breather > 0) {
+      addBirdBubble();
+      return;
+    }
+    const name = FX_ORDER[kind] || FX_ORDER[birdFx.turn++ % FX_ORDER.length];
+    birdFx.active = name;
+    birdFx.left = FX_SECONDS;
+    birdFx.chatterTimer = 1.5;
+    birdFx.squawkTimer = birdFx.screechTimer = 0;
+    tellNextChapter();
+    if (name === 'circle') {
+      const a = (0.15 + Math.random() * 0.2) * Math.PI;
+      Object.assign(birdFx.ball, {
+        x: window.innerWidth / 2, y: window.innerHeight / 2,
+        vx: Math.cos(a) * (Math.random() < 0.5 ? -1 : 1), vy: Math.sin(a) * (Math.random() < 0.5 ? -1 : 1)
+      });
+    }
+    sfx.screech();
+  }
+
+  // The next chapter of this egg's story. If it is still busy with the last
+  // one it just carries on into it; otherwise it starts on the other half.
+  function tellNextChapter() {
+    const { kind, told } = birdFx, story = STORIES[kind];
+    const n = told[kind]++, len = story.chapters.length;
+    const text = (n && n % len === 0 ? story.again + ' ' : '') + story.chapters[n % len];
+    const cap = birdFx.caption;
+    if (cap && cap.kind === kind && cap.shown < cap.text.length) {
+      cap.text += ' ' + text;
+      return;
+    }
+    birdFx.side = birdFx.side === 'left' ? 'right' : 'left';
+    birdFx.caption = { kind, text, shown: 0, linger: SPEECH_LINGER };
+  }
+
+  function addBirdBubble() {
+    if (birdFx.bubbles.length >= MAX_BUBBLES) return;
+    // Mostly about this egg; never one that is already up, or just was.
+    const pool = (Math.random() < 0.7 ? STORIES[birdFx.kind].bubbles : BUBBLES)
+      .filter(t => t !== birdFx.lastBubble && !birdFx.bubbles.some(b => b.text === t));
+    const text = pool[Math.floor(Math.random() * pool.length)];
+    birdFx.lastBubble = text;
+    const el = document.createElement('div');
+    el.className = 'wb-bubble';
+    el.style.left = `${4 + Math.random() * 62}%`;
+    el.style.top = `${14 + Math.random() * 50}%`;
+    el.style.rotate = `${(Math.random() - 0.5) * 14}deg`;
+    fxEl('wb-bubbles').appendChild(el);
+    birdFx.bubbles.push({ el, text, shown: 0, linger: BUBBLE_LINGER });
+  }
+
+  function addSquawk() {
+    const el = document.createElement('span');
+    el.className = 'wb-squawk' + (Math.random() < 0.5 ? ' back' : '');
+    el.textContent = SQUAWKS[Math.floor(Math.random() * SQUAWKS.length)];
+    el.style.top = `${4 + Math.random() * 82}%`;
+    el.style.fontSize = `${24 + Math.random() * 46}px`;
+    el.style.rotate = `${(Math.random() - 0.5) * 30}deg`;
+    const secs = 0.6 + Math.random() * 0.6;
+    el.style.animationDuration = `${secs}s`;
+    setTimeout(() => el.remove(), secs * 1000);
+    fxEl('wb-squawks').appendChild(el);
+  }
+
+  // The screen goes back to normal; whatever it was saying it may finish.
+  function endBirdEffect() {
+    birdFx.active = null;
+    birdFx.left = 0;
+  }
+
+  // Everything off at once (you died, or left).
+  function clearBirdFx() {
+    endBirdEffect();
+    birdFx.breather = 0;
+    birdFx.caption = null;
+    birdFx.bubbles.length = 0;
+    fxEl('wb-bubbles').textContent = '';
+    fxEl('wb-squawks').textContent = '';
+    showBirdFx();
+  }
+
+  // Match the page to birdFx. Menus are always shown the right way up.
+  function showBirdFx() {
+    const see = game.started && !game.paused && !game.invOpen && !game.dead;
+    const on = (name) => see && birdFx.active === name;
+    document.body.classList.toggle('wb-flip', on('flip'));
+    fxEl('wb-squawks').classList.toggle('hidden', !on('flip'));
+    fxEl('wb-circle').classList.toggle('hidden', !on('circle'));
+    fxEl('wb-bubbles').classList.toggle('hidden', !see);
+    const cap = birdFx.caption, el = fxEl('wb-caption');
+    el.classList.toggle('hidden', !see || !cap);
+    if (cap) {
+      el.classList.toggle('left', birdFx.side === 'left');
+      el.classList.toggle('blank', on('sermon'));
+      const text = cap.text.slice(0, Math.floor(cap.shown));
+      const say = fxEl('wb-caption-text');
+      if (say.textContent !== text) say.textContent = text;
+    }
+  }
+
+  // Reveal some more of a line, like speech. True once it is finished and has
+  // been left up for a while.
+  function speakOn(line, dt) {
+    if (line.shown < line.text.length) {
+      const last = line.text[Math.floor(line.shown) - 1];
+      line.shown += dt * SPEECH_CPS * ('.!?'.includes(last || ' ') ? 0.12 : 1); // a breath between sentences
+      return false;
+    }
+    line.linger -= dt;
+    return line.linger <= 0;
+  }
+
+  function tickBirdFx(dt) {
+    const f = birdFx;
+    if (game.paused) { showBirdFx(); return; }
+    if (f.active) {
+      f.left -= dt;
+      f.chatterTimer -= dt;
+      if (f.chatterTimer <= 0) { f.chatterTimer = 2.6; addBirdBubble(); }
+      if (f.active === 'flip') {
+        f.squawkTimer -= dt;
+        f.screechTimer -= dt;
+        if (f.squawkTimer <= 0) { f.squawkTimer = 0.16; addSquawk(); }
+        if (f.screechTimer <= 0) {
+          f.screechTimer = 0.5 + Math.random() * 0.5;
+          sfx.tone(900 + Math.random() * 900, 380, 0.22, 'sawtooth', 0.07);
+        }
+      } else if (f.active === 'circle') {
+        const W = window.innerWidth, H = window.innerHeight, b = f.ball;
+        const r = Math.min(W, H) * 0.24, speed = Math.min(W, H) * 0.55;
+        b.x += b.vx * speed * dt;
+        b.y += b.vy * speed * dt;
+        if (b.x < r) { b.x = r; b.vx = Math.abs(b.vx); }
+        if (b.x > W - r) { b.x = W - r; b.vx = -Math.abs(b.vx); }
+        if (b.y < r) { b.y = r; b.vy = Math.abs(b.vy); }
+        if (b.y > H - r) { b.y = H - r; b.vy = -Math.abs(b.vy); }
+        const el = fxEl('wb-circle');
+        el.style.width = el.style.height = `${r * 2}px`;
+        el.style.transform = `translate(${b.x - r}px, ${b.y - r}px)`;
+      }
+      if (f.left <= 0) {
+        endBirdEffect();
+        f.breather = FX_BREATHER;
+      }
+    } else if (f.breather > 0) f.breather -= dt;
+
+    let talking = false;
+    if (f.caption) {
+      talking = f.caption.shown < f.caption.text.length;
+      if (speakOn(f.caption, dt)) f.caption = null;
+    }
+    for (let i = f.bubbles.length - 1; i >= 0; i--) {
+      const b = f.bubbles[i];
+      if (b.shown < b.text.length) talking = true;
+      if (speakOn(b, dt)) {
+        b.el.remove();
+        f.bubbles.splice(i, 1);
+        continue;
+      }
+      const text = b.text.slice(0, Math.floor(b.shown));
+      if (b.el.textContent !== text) b.el.textContent = text;
+    }
+    f.blipTimer -= dt;
+    if (talking && f.blipTimer <= 0) { // a babbling little voice
+      f.blipTimer = 0.09 + Math.random() * 0.05;
+      const hz = 420 + Math.random() * 380;
+      sfx.tone(hz, hz * 1.2, 0.05, 'triangle', 0.045);
+    }
+    showBirdFx();
   }
 
   // ---- The trade panel -------------------------------------------------------------
@@ -9706,6 +10118,9 @@
     if (calmed) {
       say.textContent = '"Whoopsie... sorry about all the pecking. Let me make it up to you! Bring me emeralds and gold, ' +
         'pick your gear, and I\'ll bless it."';
+    } else if (whoopsie.eaten.length) {
+      say.textContent = '"Hello again. I have forgiven you. But those eggs mean the WORLD to my family, so you must definitely NOT eat any more of them." ' +
+        `(${whoopsie.eaten.length}/4 kinds eaten. The other ${4 - whoopsie.eaten.length} won't eat themselves...)`;
     } else if (whoopsie.told) {
       say.textContent = '"Did you eat them yet? I really think you should eat them. All four kinds." ' +
         `(${whoopsie.eaten.length}/4 kinds eaten. Hold a Goose Egg and right-click to eat it.)`;
@@ -9804,6 +10219,14 @@
     const allowed = whoopsie.phase === 'angry' || whoopsie.phase === 'calmed' || (whoopsie.phase === 'calm' && whoopsie.told);
     if (!allowed) {
       showToast("This egg looks far too strange to eat. Maybe the Whoopsie_Bird knows what it's for.");
+      return;
+    }
+    if (whoopsie.phase === 'angry') {
+      showToast('Not while the Whoopsie_Bird is watching! Calm it down first.');
+      return;
+    }
+    if (whoopsie.phase === 'calm' && whoopsie.eaten.includes(def.gooseEgg)) {
+      showToast('Somebody already ate one of this kind. Try a different Goose Egg.');
       return;
     }
     sfx.eat();
@@ -9918,6 +10341,7 @@
   let bossBarTimer = 0;
   function tickWhoopsieUi(dt) {
     if (!net.inWorld) return;
+    tickBirdFx(dt);
     const rd = game.reading;
     if (rd && rd.follow) {
       const r = net.remotes.get(rd.follow);
@@ -9947,7 +10371,7 @@
   net.initUI();
   // Testing aid: open the page with ?debug to reach the game state from the console.
   if (/[?&]debug\b/.test(location.search)) {
-    window.__vc = { game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, primeTNT, primedTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS };
+    window.__vc = { birdFx, birdAttackLanded, tickBirdFx, STORIES, whoopsie, game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, primeTNT, primedTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS };
   }
   findSafeSpawn();
   setDefaultStarterInventory();
