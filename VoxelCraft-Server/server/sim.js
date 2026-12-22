@@ -34,7 +34,6 @@ const HUT_CELL = 450;             // one hut in each square this many blocks acr
 const HUT_BUILD_RANGE = 240;     // built when someone comes this close (past anyone's view)
 const HUT_CHECK_SECONDS = 2;
 const HUT_GROUND = new Set([1, 2, 8, 20]); // grass, dirt, sand, snow
-const HUT_BED_ID = 70;
 const GUARD_GROUND = new Set([1, 2, 3, 4, 8, 20, 27, 29]); // grass, dirt, stone, sand, snow, gravel, clay
 const MOB_TYPE_INDEX = Object.fromEntries(MOB_TYPES.map((t, i) => [t, i]));
 
@@ -412,8 +411,13 @@ class Sim {
     }
     for (let v = -3; v <= 3; v++) put(0, F + 7, v, LOG); // ridge
 
-    // Inside: a bed and a chest against the back wall.
-    put(-1, F + 1, -1, HUT_BED_ID);
+    // Inside: a bed with its head against the back wall, and a chest.
+    {
+      const [hx, hz] = at(-1, -1), [fx, fz] = at(-1, 0);
+      const d = V.BED_DIRS.findIndex(([dx, dz]) => dx === hx - fx && dz === hz - fz);
+      put(-1, F + 1, 0, V.bedId(d, false));
+      put(-1, F + 1, -1, V.bedId(d, true));
+    }
     put(1, F + 1, -1, V.CHEST_ID);
 
     // A couple of torches on the ground outside the door, one at the back.
@@ -674,6 +678,14 @@ class Sim {
     const W = this.state.whoopsie;
     if (!W || W.phase !== 'calm' || !W.told || !Number.isInteger(kind) || kind < 0 || kind > 3) return;
     if (W.eaten.includes(kind)) return;
+    // Only at the bird, with everyone online there (the browser checks first;
+    // this stops an out-of-date page starting a fight from far away).
+    const m = this.whoopsie;
+    const away = this.net.players().filter(q => !m || !q.s || Math.hypot(q.s.x - m.x, q.s.z - m.z) > V.GOOSE_EAT_RANGE + 2);
+    if (away.length) {
+      if (p.ws) this.net.send(p.ws, { t: 'toast', text: `The Whoopsie_Bird didn't see that. Everyone has to be here with it. Still missing: ${away.map(q => q.name).join(', ')}.` });
+      return;
+    }
     W.eaten.push(kind);
     this.dirty = true;
     this.enrageWhoopsie(p.name, kind);

@@ -2567,6 +2567,14 @@
   // Torches on the side of a block (see VoxelShared.WALL_TORCH_BASE): world
   // blocks only; breaking one gives back a normal Glow Torch.
   for (let i = 0; i < 4; i++) ITEMS[VoxelShared.WALL_TORCH_BASE + i] = { ...ITEMS[25], drop: 25 };
+  // The two halves of a placed bed (see VoxelShared.BED_BASE): world blocks
+  // only; breaking either half gives back one Bed.
+  for (let i = 0; i < 8; i++) ITEMS[VoxelShared.BED_BASE + i] = { ...ITEMS[70], drop: 70 };
+  // Sea floor plants: world blocks only, growing in still water (see
+  // VoxelShared.SEAGRASS_ID). The cell draws as water with the plant inside;
+  // breaking the plant leaves plain water behind and drops nothing.
+  ITEMS[VoxelShared.SEAGRASS_ID] = { name: 'Seagrass', isBlock: true, tex: 10, plantTex: 54, drop: 0, swatch: '#2f8f46', hardness: 0, seaPlant: true };
+  ITEMS[VoxelShared.KELP_ID] = { name: 'Kelp', isBlock: true, tex: 10, plantTex: 55, drop: 0, swatch: '#4d7a1f', hardness: 0, seaPlant: true };
   // Armor: four pieces in three tiers. Each piece adds armor points (shown as
   // shields over the hearts; 20 = all ten). Full wood = 7, iron = 15,
   // diamond = 20. Each point blocks 4% of a hit, so full diamond blocks 80%.
@@ -2590,7 +2598,8 @@
   }
   const IS_WATER = VoxelShared.IS_WATER;
   const BUCKET_ID = 53, WATER_BUCKET_ID = 54;
-  const BED_ID = 70;
+  const { BED_ID, IS_BED, BED_DIRS, bedId, bedPart, bedOtherHalf } = VoxelShared;
+  const { SEAGRASS_ID, KELP_ID, IS_SEA_PLANT } = VoxelShared;
   const { BISCUIT_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID } = VoxelShared;
   const CHEST_ID = VoxelShared.CHEST_ID, CHEST_SLOTS = VoxelShared.CHEST_SLOTS;
   const BIRCH_LOG_ID = VoxelShared.BIRCH_LOG_ID, BIRCH_LEAVES_ID = VoxelShared.BIRCH_LEAVES_ID;
@@ -3133,6 +3142,70 @@
     for (const [x, y, w] of [[5, 5, 3], [9, 10, 4], [2, 10, 2], [11, 6, 2]]) rect(47, x, y, w, 1, '#ff7a1a');
     frame(47, '#a86a2c');
 
+    // 50-53, 56-57: the two-block bed. Its top tiles have row 0 towards the head;
+    // its sides only show rows 7-15 (the bed is 9/16 tall).
+    // 56: foot top: quilted red blanket, hemmed at the foot end
+    fillNoise(56, '#b91c1c', 10, '#991b1b', 0.25);
+    for (const y of [5, 11]) rect(56, 0, y, 16, 1, '#a11818');
+    rect(56, 7, 0, 1, 16, '#a11818');
+    rect(56, 0, 14, 16, 2, '#7f1d1d');
+    // 57: head top: white sheet, the blanket folded back over its lower part
+    fillNoise(57, '#f4f4f5', 6, '#e4e4e7', 0.2);
+    {
+      const [tx, ty] = tileXY(57);
+      ctx.fillStyle = '#b91c1c'; ctx.fillRect(tx, ty + 10, 16, 6);
+      ctx.fillStyle = '#7f1d1d'; ctx.fillRect(tx, ty + 10, 16, 1);
+      ctx.fillStyle = '#fafafa'; ctx.fillRect(tx, ty + 9, 16, 1);
+      ctx.fillStyle = '#a11818'; ctx.fillRect(tx + 7, ty + 11, 1, 5);
+    }
+    // 50: foot side: blanket hanging over a wooden frame
+    fillNoise(50, '#8a6236', 10);
+    rect(50, 0, 7, 16, 5, '#b91c1c');
+    rect(50, 0, 12, 16, 1, '#7f1d1d');
+    rect(50, 0, 13, 16, 1, '#6b4a2a');
+    rect(50, 0, 15, 2, 1, '#4a3018'); rect(50, 14, 15, 2, 1, '#4a3018');
+    // 51: head side: sheet and mattress over the frame
+    fillNoise(51, '#8a6236', 10);
+    rect(51, 0, 7, 16, 5, '#e4e4e7');
+    rect(51, 0, 7, 16, 1, '#f4f4f5');
+    rect(51, 0, 12, 16, 1, '#a1a1aa');
+    rect(51, 0, 13, 16, 1, '#6b4a2a');
+    rect(51, 0, 15, 2, 1, '#4a3018'); rect(51, 14, 15, 2, 1, '#4a3018');
+    // 52: head and foot boards: framed wooden panel
+    fillNoise(52, '#8a6236', 10);
+    rect(52, 0, 7, 16, 1, '#5a3a1c'); rect(52, 0, 15, 16, 1, '#4a3018');
+    rect(52, 0, 7, 2, 9, '#5a3a1c'); rect(52, 14, 7, 2, 9, '#5a3a1c');
+    rect(52, 4, 10, 8, 1, '#6b4a2a');
+    // 53: pillow
+    fillNoise(53, '#fafafa', 5, '#e4e4e7', 0.15);
+    frame(53, '#d4d4d8');
+
+    // 54: Seagrass: thin blades on a clear background (drawn as crossed planes)
+    // 55: Kelp: a wavy stalk with leaves and small air bladders
+    {
+      const blade = (i, x0, lean, top, col) => {
+        const [tx, ty] = tileXY(i);
+        ctx.fillStyle = col;
+        for (let y = 15; y >= top; y--) {
+          const x = Math.round(x0 + lean * (15 - y) / 15 * 3 + Math.sin(y * 0.7 + x0) * 0.6);
+          ctx.fillRect(tx + Math.max(0, Math.min(15, x)), ty + y, 1, 1);
+        }
+      };
+      for (const [x, lean, top, col] of [[2, 0.6, 3, '#2f8f46'], [4, -0.4, 0, '#3fa457'], [6, 0.3, 5, '#28783b'],
+        [8, -0.7, 1, '#3fa457'], [10, 0.5, 2, '#2f8f46'], [12, -0.3, 6, '#28783b'], [13, 0.8, 4, '#4cb865'], [7, 0.1, 8, '#4cb865']]) {
+        blade(54, x, lean, top, col);
+        blade(54, x + 1, lean, top + 2, col);
+      }
+      const [kx, ky] = tileXY(55);
+      for (let y = 0; y < 16; y++) {
+        const x = 7 + Math.round(Math.sin(y * 0.45) * 1.2);
+        ctx.fillStyle = '#3f6b18'; ctx.fillRect(kx + x, ky + y, 2, 1);
+        if (y % 4 === 1) { ctx.fillStyle = '#5c8f26'; ctx.fillRect(kx + x + 2, ky + y, 4, 1); ctx.fillRect(kx + x + 5, ky + y - 1, 2, 1); }
+        if (y % 4 === 3) { ctx.fillStyle = '#4d7a1f'; ctx.fillRect(kx + x - 4, ky + y, 4, 1); ctx.fillRect(kx + x - 6, ky + y + 1, 2, 1); }
+      }
+      for (const [x, y] of [[10, 1], [4, 6], [11, 9], [3, 13]]) { ctx.fillStyle = '#9bb53a'; ctx.fillRect(kx + x, ky + y, 2, 2); }
+    }
+
     return c;
   }
 
@@ -3187,6 +3260,8 @@
     uniform float uFogEnd;
     uniform float uLightLevel;
     uniform float uCaveAmbient;
+    uniform float uWaterFog;      // 1 with the camera under water
+    uniform vec3 uWaterFogColor;
     varying vec2 vUV;
     varying vec4 vColor;
     varying float vDist;
@@ -3211,7 +3286,7 @@
       // Fog fades toward the sky only where the sky is actually visible; deep
       // underground the distance haze goes black instead of sky blue.
       float fogFactor = clamp((vDist - uFogStart) / (uFogEnd - uFogStart), 0.0, 1.0);
-      vec3 fogColor = uSkyColor * max(sky, uCaveAmbient);
+      vec3 fogColor = mix(uSkyColor * max(sky, uCaveAmbient), uWaterFogColor, uWaterFog);
       vec3 finalColor = mix(lit, fogColor, fogFactor);
       gl_FragColor = vec4(finalColor, base.a);
     }
@@ -3248,6 +3323,8 @@
   const uFogEndLoc = gl.getUniformLocation(prog, 'uFogEnd');
   const uLightLevelLoc = gl.getUniformLocation(prog, 'uLightLevel');
   const uCaveAmbientLoc = gl.getUniformLocation(prog, 'uCaveAmbient');
+  const uWaterFogLoc = gl.getUniformLocation(prog, 'uWaterFog');
+  const uWaterFogColorLoc = gl.getUniformLocation(prog, 'uWaterFogColor');
 
   const atlasTexture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
@@ -3393,6 +3470,7 @@
   LIGHT_PASSABLE[LADDER_ID] = 1;
   LIGHT_PASSABLE[ROPE_ID] = 1;
   LIGHT_PASSABLE[CHEST_ID] = 1; // a chest is a little smaller than its cell
+  for (let id = 0; id < 256; id++) if (bedPart(id)) LIGHT_PASSABLE[id] = 1; // a bed is half height
   LIGHT_PASSABLE[EGG_ID] = LIGHT_PASSABLE[INCUBATOR_ID] = LIGHT_PASSABLE[INCUBATOR_EGG_ID] = 1;
 
   // Blocks that do not hide the faces of the blocks next to them.
@@ -3402,6 +3480,7 @@
   SEE_THROUGH[LADDER_ID] = 1;
   SEE_THROUGH[ROPE_ID] = 1;
   SEE_THROUGH[CHEST_ID] = 1;
+  for (let id = 0; id < 256; id++) if (bedPart(id)) SEE_THROUGH[id] = 1;
   SEE_THROUGH[EGG_ID] = SEE_THROUGH[INCUBATOR_ID] = SEE_THROUGH[INCUBATOR_EGG_ID] = 1;
 
   // Flat emission table for the hot lighting loop; id 13 (Furnace) is stateful
@@ -3673,6 +3752,17 @@
           this.chests.delete(key);
         }
         if (game.openChest === key) closeChestModal();
+      }
+      // A bed is two blocks: whatever removes one half (mining, TNT, a bucket
+      // of water...) takes the other with it. The player who did it sends
+      // both edits, so a remote edit doesn't need to repeat this.
+      if (bedPart(prevId) && blockId !== prevId && !net.applyingRemote) {
+        const [ox, oy, oz, oid] = bedOtherHalf(wx, y, wz, prevId);
+        if (this.getBlock(ox, oy, oz) === oid) this.setBlock(ox, oy, oz, 0);
+      }
+      // Kelp above a broken piece of kelp has nothing to grow from: it goes too.
+      if (prevId === KELP_ID && blockId !== KELP_ID && !net.applyingRemote && this.getBlock(wx, y + 1, wz) === KELP_ID) {
+        this.setBlock(wx, y + 1, wz, VoxelShared.WATER_ID);
       }
     }
 
@@ -4010,6 +4100,97 @@
         meshOpaque.n = n;
       };
 
+      // One half of a two-block bed: a 9/16-tall box, plus a pillow on the
+      // head half. Its top tiles turn with the bed; its sides show the
+      // bottom 9/16 of their tile instead of squashing the whole tile.
+      const BED_H = 9 / 16;
+      const emitBed = (wx, y, wz, part, blockNorm, skyNorm) => {
+        const [fx, fz] = BED_DIRS[part.dir]; // towards the head
+        const rx = -fz, rz = fx;              // to its right
+        const cx0 = wx + 0.5, cz0 = wz + 0.5;
+        meshOpaque.reserve(72 * VERTEX_FLOATS);
+        const out = meshOpaque.a;
+        let n = meshOpaque.n;
+        const box = (x0, y0, z0, x1, y1, z1, tileOf) => {
+          for (let f = 0; f < 6; f++) {
+            const tile = tileOf(f);
+            if (tile < 0) continue;
+            const dir = FACE_DIRS[f];
+            const tc = tile % ATLAS_COLS, tr = Math.floor(tile / ATLAS_COLS);
+            for (let q = 0; q < 6; q++) {
+              const qi = QUAD_ORDER[q];
+              const v = dir.verts[qi];
+              const px = v[0] ? x1 : x0, py = v[1] ? y1 : y0, pz = v[2] ? z1 : z0;
+              let s, t;
+              if (f === 2 || f === 3) {
+                const ox = px - cx0, oz = pz - cz0;
+                s = 0.5 + rx * ox + rz * oz;
+                t = 0.5 - (fx * ox + fz * oz);
+              } else {
+                s = (qi === 0 || qi === 3) ? 0 : 1;
+                t = 1 - (py - y);
+              }
+              s = Math.min(1, Math.max(0, s)); t = Math.min(1, Math.max(0, t));
+              out[n++] = px; out[n++] = py; out[n++] = pz;
+              out[n++] = tc * uStep + eps + s * (uStep - 2 * eps);
+              out[n++] = tr * vStep + eps + t * (vStep - 2 * eps);
+              out[n++] = dir.shade; out[n++] = dir.shade; out[n++] = dir.shade; out[n++] = 1;
+              out[n++] = blockNorm;
+              out[n++] = skyNorm;
+            }
+          }
+        };
+        const { head } = part;
+        box(wx, y, wz, wx + 1, y + BED_H, wz + 1, (f) => {
+          if (f === 2) return head ? 57 : 56;
+          if (f === 3) return 7;
+          const d = FACE_DIRS[f];
+          const along = d.dx * fx + d.dz * fz;
+          if (along === 1) return head ? 52 : -1;   // the inside face where the halves meet is hidden
+          if (along === -1) return head ? -1 : 52;
+          return head ? 51 : 50;
+        });
+        if (head) {
+          // Across the bed at its head end: forward 0.06-0.44, sideways +-0.38.
+          const xs = [cx0 + fx * 0.06 + rx * -0.38, cx0 + fx * 0.44 + rx * 0.38];
+          const zs = [cz0 + fz * 0.06 + rz * -0.38, cz0 + fz * 0.44 + rz * 0.38];
+          box(Math.min(...xs), y + BED_H, Math.min(...zs), Math.max(...xs), y + BED_H + 2 / 16, Math.max(...zs),
+            (f) => (f === 3 ? -1 : 53));
+        }
+        meshOpaque.n = n;
+      };
+
+      // A sea plant: two crossed planes of its tile, h tall, nudged a little
+      // off centre so a meadow doesn't look like a grid.
+      const emitCross = (wx, y, wz, h, tile, ox, oz, blockNorm, skyNorm) => {
+        const tc = tile % ATLAS_COLS, tr = Math.floor(tile / ATLAS_COLS);
+        const u0 = tc * uStep + eps, u1 = (tc + 1) * uStep - eps;
+        const v0 = tr * vStep + eps, v1 = (tr + 1) * vStep - eps;
+        meshOpaque.reserve(12 * VERTEX_FLOATS);
+        const out = meshOpaque.a;
+        let n = meshOpaque.n;
+        const cx = wx + 0.5 + ox, cz = wz + 0.5 + oz, r = 0.45;
+        for (const [ax, az] of [[r, r], [r, -r]]) {
+          // Corners: bottom-left, bottom-right, top-right, top-left.
+          const c = [[cx - ax, y, cz - az, u0, v1], [cx + ax, y, cz + az, u1, v1],
+                     [cx + ax, y + h, cz + az, u1, v0], [cx - ax, y + h, cz - az, u0, v0]];
+          for (const qi of QUAD_ORDER) {
+            const p = c[qi];
+            out[n++] = p[0]; out[n++] = p[1]; out[n++] = p[2];
+            out[n++] = p[3]; out[n++] = p[4];
+            out[n++] = 0.9; out[n++] = 0.9; out[n++] = 0.9; out[n++] = 1;
+            out[n++] = blockNorm;
+            out[n++] = skyNorm;
+          }
+        }
+        meshOpaque.n = n;
+      };
+      const cellHash = (x, y, z, k) => {
+        let h = (x * 374761393 + y * 668265263 + z * 2147483647 + k * 1274126177) | 0;
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+      };
+
       for (let y = MIN_Y; y < MAX_Y; y++) {
         for (let lz = 0; lz < CHUNK_SIZE; lz++) {
           for (let lx = 0; lx < CHUNK_SIZE; lx++) {
@@ -4112,6 +4293,26 @@
               // every frame (see appendFireFlames), not baked in here.
               if (bId === INCUBATOR_EGG_ID) egg(mx, y + 0.09, mz, 0.85);
               fires.push([wx, y, wz, bId, skyN]);
+              continue;
+            }
+            if (IS_SEA_PLANT[bId]) {
+              // The plant goes in the opaque mesh; the water around it is
+              // drawn below like any other water cell.
+              let h, ox = 0, oz = 0;
+              if (bId === KELP_ID) {
+                // Kelp stalks run straight up; only the top one is shorter.
+                const above = y + 1 < MAX_Y ? blocks[lIdx(lx + pad, y + 1, lz + pad)] : 0;
+                h = above === KELP_ID ? 1 : 0.35 + 0.55 * cellHash(wx, y, wz, 1);
+              } else {
+                h = 0.18 + 0.8 * cellHash(wx, y, wz, 1) ** 1.4; // mostly short, some nearly full height
+                ox = (cellHash(wx, y, wz, 2) - 0.5) * 0.3;
+                oz = (cellHash(wx, y, wz, 3) - 0.5) * 0.3;
+              }
+              emitCross(wx, y, wz, h, ITEMS[bId].plantTex, ox, oz, light[padIdx] / BLOCK_LIGHT_MAX, sky[padIdx] / MAX_LIGHT);
+            }
+            const bp = bedPart(bId);
+            if (bp) {
+              emitBed(wx, y, wz, bp, light[padIdx] / BLOCK_LIGHT_MAX, sky[padIdx] / MAX_LIGHT);
               continue;
             }
             if (bId === CHEST_ID) {
@@ -4659,7 +4860,7 @@
       const bz = Math.floor(rz);
 
       const bId = world.getBlock(bx, by, bz);
-      if (bId !== 0 && !IS_WATER[bId]) {
+      if (bId !== 0 && (!IS_WATER[bId] || IS_SEA_PLANT[bId])) {
         return {
           x: bx, y: by, z: bz,
           nx: prevX - bx, ny: prevY - by, nz: prevZ - bz,
@@ -4748,7 +4949,7 @@
     if (game.mode === 'survival' && def && def.drop) {
       spawnDrop(bx, by, bz, def.drop, 1);
     }
-    world.setBlock(bx, by, bz, 0);
+    world.setBlock(bx, by, bz, IS_SEA_PLANT[blockId] ? VoxelShared.WATER_ID : 0);
     cancelMining();
     updateQuests();
   }
@@ -5078,7 +5279,7 @@
   function updateSleep(dt) {
     const s = game.sleeping;
     s.since += dt;
-    if (world.getBlock(s.bed.x, s.bed.y, s.bed.z) !== BED_ID) {
+    if (!IS_BED[world.getBlock(s.bed.x, s.bed.y, s.bed.z)]) {
       wakeUp(true);
       showToast('Your bed is gone!');
       return;
@@ -5091,7 +5292,7 @@
   // Where to put a player respawning at their bed, or null if it's gone/blocked.
   function bedRespawnSpot() {
     const sp = game.spawnPoint;
-    if (!sp || world.getBlock(sp.x, sp.y, sp.z) !== BED_ID) return null;
+    if (!sp || !IS_BED[world.getBlock(sp.x, sp.y, sp.z)]) return null;
     const free = (x, y, z) => !isSolidAt(x, y, z) && !isSolidAt(x, y + 1, z);
     if (free(sp.x, sp.y + 1, sp.z)) return { x: sp.x + 0.5, y: sp.y + 1, z: sp.z + 0.5 };
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -5171,7 +5372,7 @@
       return;
     }
 
-    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || t.blockId === BED_ID || t.blockId === CHEST_ID ||
+    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || IS_BED[t.blockId] || t.blockId === CHEST_ID ||
                          t.blockId === INCUBATOR_ID || t.blockId === INCUBATOR_EGG_ID);
     if (held && (held.id === BUCKET_ID || held.id === WATER_BUCKET_ID) && !usable) {
       useBucket(held, t);
@@ -5195,7 +5396,7 @@
         primeTNT(t.x, t.y, t.z);
         return;
       }
-      if (t.blockId === BED_ID && !player.crouching) { // sneak to place blocks against a bed
+      if (IS_BED[t.blockId] && !player.crouching) { // sneak to place blocks against a bed
         trySleep(t);
         return;
       }
@@ -5207,6 +5408,11 @@
         if (held.count <= 0) game.inventory[game.selectedSlot] = null;
         renderHotbar();
         showToast('The Rainbow Egg is warm in the incubator.');
+        return;
+      }
+      // A Goose Egg won't hatch: a hint that they're meant for something else.
+      if (t.blockId === INCUBATOR_ID && held && ITEMS[held.id]?.gooseEgg !== undefined && !player.crouching) {
+        showToast(`You set the ${ITEMS[held.id].name} in the incubator and wait... Nothing happens.`);
         return;
       }
       if (t.blockId === INCUBATOR_EGG_ID && !player.crouching) {
@@ -5243,8 +5449,27 @@
           const d = WALL_TORCH_DIRS.findIndex(([dx, dz]) => dx === -t.nx && dz === -t.nz);
           if (d >= 0) placeId = WALL_TORCH_BASE + d;
         }
+        // A bed lies along the way you face: its foot where you clicked, its
+        // head one block further on, so you see it end on with the pillow
+        // at the far end.
+        let head = null;
+        if (held.id === BED_ID) {
+          const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+          const d = Math.abs(fx) > Math.abs(fz) ? (fx > 0 ? 0 : 1) : (fz > 0 ? 2 : 3);
+          const hx = px + BED_DIRS[d][0], hz = pz + BED_DIRS[d][1];
+          const hInto = world.getBlock(hx, py, hz);
+          const hInBody = Math.abs((hx + 0.5) - player.x) < 0.72 && Math.abs((hz + 0.5) - player.z) < 0.72 &&
+                          py >= Math.floor(player.y) && py <= Math.floor(player.y + 1.6);
+          if (hInBody || !(hInto === 0 || IS_WATER[hInto])) {
+            if (!inBody && (into === 0 || IS_WATER[into])) showToast('There is no room for the bed there.');
+            return;
+          }
+          placeId = bedId(d, false);
+          head = [hx, py, hz, bedId(d, true)];
+        }
         if (!inBody && (into === 0 || IS_WATER[into])) {
           world.setBlock(px, py, pz, placeId);
+          if (head) world.setBlock(...head);
           sfx.blockPlace();
           if (game.mode === 'survival') {
             held.count--;
@@ -6477,16 +6702,22 @@
       appendOrientedBox(arr, shoulder, R, B, C, [0, -0.13, 0], [0.22, 0.28, 0.24], shirt, sky, blk);
       for (const [part, c, sz, col] of armor) if (part === 'arm') appendOrientedBox(arr, shoulder, R, B, C, c, sz, tint(col), sky, blk);
 
-      // What they're holding, in the right hand
-      if (side === 1 && r.h && ITEMS[r.h]) {
-        const def = ITEMS[r.h];
-        const col = def.swatch ? hexRgb(def.swatch) : [0.6, 0.6, 0.6];
-        if (def.isBlock) {
-          appendOrientedBox(arr, shoulder, R, B, C, [0, -0.66, 0.12], [0.2, 0.2, 0.2], col, sky, blk);
-        } else if (r.b & 2) { // a Giant-blessed weapon: twice the size
-          appendOrientedBox(arr, shoulder, R, B, C, [0, -0.64, 0.45], [0.14, 0.14, 1.0], col, sky, blk);
-        } else {
-          appendOrientedBox(arr, shoulder, R, B, C, [0, -0.64, 0.2], [0.07, 0.07, 0.5], col, sky, blk);
+      // What they're holding, in the right hand. Only things worth seeing
+      // from across the room are shown: tools, weapons, buckets, torches and
+      // the bow. Anything else (blocks, food, ingots...) leaves the hand empty.
+      // They use the same models as your own first-person hand
+      // (heldItemParts). Tools and weapons point forward out of the fist;
+      // buckets, torches and the bow are held upright. A model's grip is at
+      // b = -0.13.
+      const hDef = side === 1 && r.h ? ITEMS[r.h] : null;
+      const pointy = !!hDef && (!!hDef.damage || !!hDef.toolClass);
+      if (hDef && (pointy || r.h === BUCKET_ID || r.h === WATER_BUCKET_ID || r.h === TORCH_ID || hDef.bow)) {
+        const k = 1.25 * (pointy && (r.b & 2) ? 1.9 : 1); // a Giant-blessed weapon: about twice the size
+        const hand = add(shoulder, B, -0.68);
+        const [IA, IB, IC] = pointy ? [B, C, R] : [R, B, C];
+        const o = add(hand, IB, 0.13 * k);
+        for (const [c, sz, rgb, bright] of heldItemParts(r.h)) {
+          appendOrientedBox(arr, o, IA, IB, IC, c.map(v => v * k), sz.map(v => v * k), rgb, bright ? 1.0 : sky, bright ? 1.0 : blk);
         }
       }
       // Shield on the left arm: held out in front while sneaking, otherwise
@@ -6786,8 +7017,20 @@
     const skyB = 0.98 * dayFactor;
 
     const eyeY = player.y + (player.crouching ? 1.32 : 1.62);
+    // Under water a murky mist closes in (a Deep Sight helmet sees further),
+    // darker the deeper you are, and it hides the sky as well.
+    const eyeBx = Math.floor(player.x), eyeBy = Math.floor(eyeY), eyeBz = Math.floor(player.z);
+    const underwater = IS_WATER[world.getBlock(eyeBx, eyeBy, eyeBz)] === 1;
+    let mistR = 0, mistG = 0, mistB = 0;
+    if (underwater) {
+      let depth = 0;
+      while (depth < 48 && IS_WATER[world.getBlock(eyeBx, eyeBy + depth + 1, eyeBz)]) depth++;
+      const dim = Math.max(CAVE_AMBIENT, dayFactor * Math.max(0.22, 1 - depth / 36));
+      mistR = 0.06 * dim; mistG = 0.24 * dim; mistB = 0.40 * dim;
+    }
     // The sky is always the sky: it does not dim when the camera is in a cave.
-    gl.clearColor(skyR, skyG, skyB, 1.0);
+    if (underwater) gl.clearColor(mistR, mistG, mistB, 1.0);
+    else gl.clearColor(skyR, skyG, skyB, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const draw = game.bowCharge >= 0 ? Math.min(1, game.bowCharge / 0.9) : 0;
     const fovDeg = (player.sprinting ? 78 : 72) - draw * 9;
@@ -6800,8 +7043,16 @@
     gl.uniform3f(uSkyColorLoc, skyR, skyG, skyB);
     // Fog ends just inside the last drawn chunks (68 / 148 at Far).
     const fogEnd = VIEW_RADIUS_CHUNKS * CHUNK_SIZE + 4;
-    gl.uniform1f(uFogStartLoc, fogEnd * 0.46);
-    gl.uniform1f(uFogEndLoc, fogEnd);
+    if (underwater) {
+      const seeFar = hasBlessing(game.armor[0], 'deepsight') ? DEEP_SIGHT_VIEW : UNDERWATER_VIEW;
+      gl.uniform1f(uFogStartLoc, seeFar * 0.12);
+      gl.uniform1f(uFogEndLoc, seeFar);
+    } else {
+      gl.uniform1f(uFogStartLoc, fogEnd * 0.46);
+      gl.uniform1f(uFogEndLoc, fogEnd);
+    }
+    gl.uniform1f(uWaterFogLoc, underwater ? 1 : 0);
+    gl.uniform3f(uWaterFogColorLoc, mistR, mistG, mistB);
     gl.uniform1f(uLightLevelLoc, dayFactor);
     gl.uniform1f(uCaveAmbientLoc, CAVE_AMBIENT);
 
@@ -9408,6 +9659,8 @@
   // What the server last said about the bird (see sim.js whoopsieView).
   const whoopsie = { phase: null, id: null, hp: 0, max: VoxelShared.WHOOPSIE_HP, told: false, eaten: [], goose: [] };
   const GOLD_ID = 41, EMERALD_ID = 39;
+  // How far you can see under water (blocks), and with a Deep Sight helmet.
+  const UNDERWATER_VIEW = 14, DEEP_SIGHT_VIEW = 40;
   const GOOSE_EGG_IDS = VoxelShared.GOOSE_EGG_IDS;
   const GOOSE_PLACES = ['far north-west', 'far north-east', 'far south-east', 'far south-west'];
 
@@ -9417,7 +9670,9 @@
     giant:   { name: 'Giant',   icon: '🗿', desc: 'The weapon grows twice as big and reaches 3 blocks further.', cost: [[EMERALD_ID, 3]], fits: 'weapon' },
     sparkle: { name: 'Sparkle', icon: '✨', desc: 'Sparkles swirl around you while you hold or wear it. Everyone sees them!', cost: [[GOLD_ID, 1], [EMERALD_ID, 1]], fits: 'any' },
     guard:   { name: 'Guard',   icon: '🛡️', desc: '2 more armor points: hits hurt less.', cost: [[GOLD_ID, 3], [EMERALD_ID, 2]], fits: 'armor' },
-    feather: { name: 'Feather', icon: '🪶', desc: 'Never take fall damage again.', cost: [[EMERALD_ID, 2]], fits: 'boots' }
+    feather: { name: 'Feather', icon: '🪶', desc: 'Never take fall damage again.', cost: [[EMERALD_ID, 2]], fits: 'boots' },
+    deepsight: { name: 'Deep Sight', icon: '🤿', desc: `See ${DEEP_SIGHT_VIEW} blocks under water instead of ${UNDERWATER_VIEW}.`,
+                 cost: [[GOLD_ID, 2], [EMERALD_ID, 2]], fits: 'helmet' }
   };
 
   function withBlessings(stack, bl) {
@@ -9437,6 +9692,7 @@
     if (fits === 'weapon' && !weapon) return 'Only for swords, axes and pickaxes.';
     if (fits === 'armor' && !armor) return 'Only for armor.';
     if (fits === 'boots' && def.armorSlot !== 3) return 'Only for boots.';
+    if (fits === 'helmet' && def.armorSlot !== 0) return 'Only for helmets.';
     if (fits === 'any' && !weapon && !armor && !def.bow) return 'Only for weapons and armor.';
     if (hasBlessing(st, key)) return 'Already blessed with this.';
     return null;
@@ -10214,6 +10470,7 @@
   }
 
   // ---- Goose Eggs ----------------------------------------------------------------------
+  const GOOSE_EAT_RANGE = VoxelShared.GOOSE_EAT_RANGE;
   function eatGooseEgg(held) {
     const def = ITEMS[held.id];
     const allowed = whoopsie.phase === 'angry' || whoopsie.phase === 'calmed' || (whoopsie.phase === 'calm' && whoopsie.told);
@@ -10228,6 +10485,25 @@
     if (whoopsie.phase === 'calm' && whoopsie.eaten.includes(def.gooseEgg)) {
       showToast('Somebody already ate one of this kind. Try a different Goose Egg.');
       return;
+    }
+    // Eating a new kind starts a fight, so it has to happen at the bird with
+    // everyone online there too (the server checks this as well).
+    if (whoopsie.phase === 'calm') {
+      const bird = mobs.find(m => m.type === VoxelShared.WHOOPSIE);
+      const near = (x, z) => !!bird && Math.hypot(x - bird.x, z - bird.z) <= GOOSE_EAT_RANGE;
+      if (!near(player.x, player.z)) {
+        showToast('You need to be with the Whoopsie_Bird to eat this.');
+        return;
+      }
+      const missing = net.players.filter(n => {
+        if (n === net.name) return false;
+        const r = net.remotes.get(n);
+        return !r || !near(r.tx ?? r.x, r.tz ?? r.z);
+      });
+      if (missing.length) {
+        showToast(`Everyone has to be here with the Whoopsie_Bird. Still missing: ${missing.join(', ')}.`);
+        return;
+      }
     }
     sfx.eat();
     game.hunger = Math.min(20, game.hunger + def.food);

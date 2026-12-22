@@ -66,10 +66,11 @@
   const WHOOPSIE_FOOT = 1;           // it needs this many blocks of room either side of its middle
   const TOME_ID = 94;                // Tome of Reason
   const GOOSE_EGG_IDS = [95, 96, 97, 98]; // one kind buried near each corner
+  const GOOSE_EAT_RANGE = 20;        // eating a new kind needs everyone online this close to the bird
   const MAGIC_BEANS_ID = 100;        // what a chest guard drops: they do nothing at all
   const GUARD_BEANS = [3, 6];        // how many (from, to)
   // Blessings the bird can put on a weapon or a piece of armor.
-  const BLESSING_KEYS = ['might', 'giant', 'sparkle', 'guard', 'feather'];
+  const BLESSING_KEYS = ['might', 'giant', 'sparkle', 'guard', 'feather', 'deepsight'];
   // Keep only blessing names we know, each once.
   function cleanBlessings(bl) {
     if (!Array.isArray(bl)) return null;
@@ -93,6 +94,30 @@
   const IS_TORCH = new Uint8Array(256);
   IS_TORCH[TORCH_ID] = 1;
   for (let i = 0; i < 4; i++) IS_TORCH[WALL_TORCH_BASE + i] = 1;
+  // Beds: the Bed item (70) is placed as two half-height blocks, a foot and a
+  // head, lying along one of BED_DIRS (the direction from foot to head).
+  // id = BED_BASE + dir * 2 + (head ? 1 : 0). Old single-block beds (70)
+  // already in a world keep working as beds.
+  const BED_ID = 70;
+  const BED_BASE = 104;              // 104-111 (82-93 are armor)
+  const BED_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const IS_BED = new Uint8Array(256);
+  IS_BED[BED_ID] = 1;
+  for (let i = 0; i < 8; i++) IS_BED[BED_BASE + i] = 1;
+  const bedId = (dir, head) => BED_BASE + dir * 2 + (head ? 1 : 0);
+  // { dir, head } of a two-block bed half, or null (old beds and other blocks).
+  function bedPart(id) {
+    if (id < BED_BASE || id >= BED_BASE + 8) return null;
+    return { dir: (id - BED_BASE) >> 1, head: ((id - BED_BASE) & 1) === 1 };
+  }
+  // The other half of a two-block bed: [x, y, z, id it should have], or null.
+  function bedOtherHalf(x, y, z, id) {
+    const p = bedPart(id);
+    if (!p) return null;
+    const [dx, dz] = BED_DIRS[p.dir];
+    const s = p.head ? -1 : 1;
+    return [x + dx * s, y, z + dz * s, bedId(p.dir, !p.head)];
+  }
   const PASSABLE = new Uint8Array(256);
   for (let id = 0; id < 256; id++) if (IS_TORCH[id]) PASSABLE[id] = 1;
   PASSABLE[LADDER_ID] = 1;
@@ -365,6 +390,7 @@
       }
     }
     LIGHT_THRU[71] = 1; // a chest is smaller than its cell
+    for (let i = 0; i < 8; i++) LIGHT_THRU[BED_BASE + i] = 1; // so is a bed
     LIGHT_THRU[EGG_ID] = LIGHT_THRU[INCUBATOR_ID] = LIGHT_THRU[INCUBATOR_EGG_ID] = 1;
     thruReady = true;
   }
@@ -462,12 +488,22 @@
   const IS_WATER = new Uint8Array(256);
   IS_WATER[WATER_ID] = 1;
   for (let i = FLOW_BASE; i <= FALLING_WATER_ID; i++) IS_WATER[i] = 1;
+  // Plants on the sea floor. Each one is a cell of still water with a plant
+  // growing in it, so it counts as water for everything (swimming, light,
+  // flow, fog) and acts like a water source to its neighbours. Water never
+  // flows into or out of them. Seagrass is one block, from very short to
+  // nearly full height; kelp grows in tall columns.
+  const SEAGRASS_ID = 112;
+  const KELP_ID = 113;
+  const IS_SEA_PLANT = new Uint8Array(256);
+  IS_SEA_PLANT[SEAGRASS_ID] = IS_SEA_PLANT[KELP_ID] = 1;
+  IS_WATER[SEAGRASS_ID] = IS_WATER[KELP_ID] = 1;
 
   const isFlowingWater = (id) => id >= FLOW_BASE && id <= FALLING_WATER_ID;
 
   // How full a water cell looks, 0..1 (sources sit a little below the brim).
   function waterHeight(id) {
-    if (id === WATER_ID || id === FALLING_WATER_ID) return 0.88;
+    if (id === WATER_ID || id === FALLING_WATER_ID || IS_SEA_PLANT[id]) return 0.88;
     const level = id - FLOW_BASE + 1;
     return Math.max(0.1, 0.88 * (FLOW_MAX + 1 - level) / (FLOW_MAX + 1));
   }
@@ -528,8 +564,8 @@
       for (const [dx, dz] of dirs) {
         const n = this.get(x + dx, y, z + dz);
         if (!IS_WATER[n] || !this.rests(x + dx, y, z + dz)) continue;
-        if (n === WATER_ID) sources++;
-        const level = (n === WATER_ID || n === FALLING_WATER_ID) ? 0 : n - FLOW_BASE + 1;
+        if (n === WATER_ID || IS_SEA_PLANT[n]) sources++;
+        const level = isFlowingWater(n) && n !== FALLING_WATER_ID ? n - FLOW_BASE + 1 : 0;
         if (level < best) best = level;
       }
       // Two still-water neighbours over solid ground make a new source, so a
@@ -1195,6 +1231,7 @@
 
       this.carveStructures(data, cx, cz);
       this.growPlants(data, cx, cz, colAt);
+      this.growSeaPlants(data, cx, cz, colAt);
       this.buildSkyFortress(data, cx, cz);
       return data;
     }
@@ -1257,6 +1294,38 @@
       put(F.x, floor, F.z, EGG_ID);
       put(F.x + 8, F.cavityY, F.z, 24);
       put(F.x - 8, F.cavityY, F.z, 24);
+    }
+
+    // Seagrass and kelp on the sea floor. A slow noise makes meadows where
+    // they grow thick and bare patches between; kelp needs deeper water and
+    // grows in columns that stop at least a block under the surface.
+    growSeaPlants(data, cx, cz, colAt) {
+      const S = CHUNK_SIZE;
+      const idx = (lx, y, lz) => ((y - MIN_Y) * S + lz) * S + lx;
+      for (let lx = 0; lx < S; lx++) {
+        for (let lz = 0; lz < S; lz++) {
+          const top = colAt(lx, lz).height;
+          const depth = SEA_LEVEL - top; // water cells above the floor
+          if (depth < 2 || top <= MIN_Y + 2) continue;
+          const ground = data[idx(lx, top, lz)];
+          if (ground !== 8 && ground !== GRAVEL_ID && ground !== CLAY_ID) continue;
+          if (data[idx(lx, top + 1, lz)] !== WATER_ID) continue;
+          const wx = cx * S + lx, wz = cz * S + lz;
+          const meadow = this.noise2D(wx * 0.045 - 61.3, wz * 0.045 + 17.9);
+          const roll = this.hash2(wx * 3.7 + 0.31, wz * 2.9 + 0.77);
+          const kelpChance = depth >= 4 ? 0.05 + 0.3 * smooth(0.4, 0.7, meadow) : 0;
+          if (roll < kelpChance) {
+            const maxH = depth - 1;
+            const h = Math.min(maxH, 2 + Math.floor(this.hash2(wx * 1.3, wz * 1.7) * (maxH - 1)));
+            for (let k = 1; k <= h; k++) {
+              if (data[idx(lx, top + k, lz)] !== WATER_ID) break;
+              data[idx(lx, top + k, lz)] = KELP_ID;
+            }
+          } else if (roll < kelpChance + 0.04 + 0.42 * smooth(0.35, 0.65, meadow)) {
+            data[idx(lx, top + 1, lz)] = SEAGRASS_ID;
+          }
+        }
+      }
     }
 
     // Trees, pines and cacti. Trees grow in groves: a slow "grove" noise
@@ -1363,16 +1432,18 @@
     STICKPOWMAN, STICKPOWMAN_HP, STICKPOWMAN_HEIGHT, STICKPOWMAN_RANGE, STICKPOWMAN_VOLLEY,
     STICKPOWMAN_ARROWS, STICKPOWMAN_ARROW_DAMAGE, STICKPOWMAN_KNOCKBACK, STICKPOWMAN_LIFT,
     HATCH_SECONDS, WHOOPSIE, WHOOPSIE_HP, WHOOPSIE_ROUND_HP, WHOOPSIE_HEIGHT, WHOOPSIE_HEIGHT_BIG, WHOOPSIE_HALF, WHOOPSIE_RANGE,
-    WHOOPSIE_PECK_DAMAGE, WHOOPSIE_WING_DAMAGE, WHOOPSIE_WING_RADIUS, WHOOPSIE_FOOT, TOME_ID, GOOSE_EGG_IDS, MAGIC_BEANS_ID, GUARD_BEANS,
+    WHOOPSIE_PECK_DAMAGE, WHOOPSIE_WING_DAMAGE, WHOOPSIE_WING_RADIUS, WHOOPSIE_FOOT, TOME_ID, GOOSE_EGG_IDS, GOOSE_EAT_RANGE, MAGIC_BEANS_ID, GUARD_BEANS,
     BLESSING_KEYS, cleanBlessings,
     CHEST_ID, BIRCH_LOG_ID, BIRCH_LEAVES_ID, CHEST_SLOTS,
     CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
     STONE_LINE, SNOW_LINE, WORLD_MIN_BOUND, WORLD_MAX_BOUND,
     TORCH_ID, WATER_ID, FURNACE_ID, DAY_LENGTH_SECONDS,
     WALL_TORCH_BASE, WALL_TORCH_DIRS, IS_TORCH,
+    BED_ID, BED_BASE, BED_DIRS, IS_BED, bedId, bedPart, bedOtherHalf,
     STRING_ID, LADDER_ID, ROPE_ID, PASSABLE, CLIMBABLE, leadsIntoWater, shoreYaw, landSpawnY,
     EMIT, FURNACE_LIGHT, exposedToSky, blockLit, isDarkSpot, hostileSpawnY,
     SMELT_RECIPES, FUEL_VALUES, SMELT_SECONDS, furnaceCanOutput, tickFurnace,
+    SEAGRASS_ID, KELP_ID, IS_SEA_PLANT,
     FLOW_BASE, FLOW_MAX, FALLING_WATER_ID, FLOW_STEP_SECONDS, IS_WATER, isFlowingWater, waterHeight, WaterFlow,
     ARROW_ID, BOW_ID, rollMobDrops, moveMob, MOB_JUMP,
     ARROW_GRAVITY, ARROW_LIFETIME, SKELETON_ARROW_SPEED, SKELETON_ARROW_DAMAGE, SKELETON_AIM_ERROR,
