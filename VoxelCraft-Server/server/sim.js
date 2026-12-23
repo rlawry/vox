@@ -163,6 +163,119 @@ class Sim {
     this.whoopsie = null;   // the bird's mob, once it has hatched
     this.whoopsieSaveTimer = 0;
     this.spawnWhoopsie();
+    this.spawnMounts();
+  }
+
+  // ---- Riding pigs ------------------------------------------------------------
+  // A pig wearing a saddle (m.saddled) belongs to the world for good: it never
+  // despawns, waits where it was left and is saved in state.mounts. m.rider is
+  // the name of whoever is on it. While ridden, it goes wherever its rider's
+  // browser says they are (their state's `ri` is the pig's id).
+  spawnMounts() {
+    for (const s of Array.isArray(this.state.mounts) ? this.state.mounts : []) {
+      if (!s || ![s.x, s.y, s.z].every(Number.isFinite)) continue;
+      const m = this.createMob('pig', s.x, s.z, s.y);
+      m.yaw = Number(s.yaw) || 0;
+      m.saddled = true;
+      m.hp = Math.max(1, Math.min(V.MOUNT_HP, Number(s.hp) || V.MOUNT_HP));
+    }
+  }
+
+  mountsState() {
+    return Array.from(this.mobs.values()).filter(m => m.saddled)
+      .map(m => ({ x: r2(m.x), y: r2(m.y), z: r2(m.z), yaw: r2(m.yaw), hp: m.hp }));
+  }
+
+  mountOf(name) {
+    for (const m of this.mobs.values()) if (m.rider === name) return m;
+    return null;
+  }
+
+  // The pig with this id, if the player is close enough to touch it.
+  pigInReach(p, id) {
+    const m = this.mobs.get(id);
+    if (!m || m.type !== 'pig' || !p.s || p.s.d) return null;
+    return Math.hypot(m.x - p.s.x, m.y - p.s.y, m.z - p.s.z) < 9 ? m : null;
+  }
+
+  onSaddle(p, id) {
+    const m = this.pigInReach(p, id);
+    if (!m || m.saddled) return;
+    m.saddled = true;
+    m.hp += V.MOUNT_HP - V.PIG_HP;
+    this.dirty = true;
+    this.net.send(p.ws, { t: 'saddled', id });
+  }
+
+  onMount(p, id) {
+    const m = this.pigInReach(p, id);
+    if (!m || !m.saddled || m.rider === p.name) return;
+    if (m.rider) {
+      this.net.send(p.ws, { t: 'toast', text: `${m.rider} is riding that pig.` });
+      return;
+    }
+    this.onDismount(p); // off any other pig first
+    m.rider = p.name;
+    m.riderGrace = 3;
+    m.sentHp = m.hp;
+    this.net.send(p.ws, { t: 'mounted', id, hp: m.hp, max: V.MOUNT_HP });
+  }
+
+  onDismount(p) {
+    const m = this.mountOf(p.name);
+    if (m) this.freeMount(m);
+  }
+
+  freeMount(m) {
+    m.rider = null;
+    m.vx = m.vy = m.vz = 0;
+    this.dirty = true;
+  }
+
+  // The rider was thrown off by the landing; the pig takes the fall.
+  onMountFall(p, speed) {
+    const m = this.mountOf(p.name);
+    if (!m) return;
+    this.freeMount(m);
+    this.hurtPig(m, V.pigFallDamage(Math.min(80, speed)));
+  }
+
+  hurtPig(m, dmg) {
+    if (dmg <= 0) return;
+    m.hp -= dmg;
+    m.hurtTimer = 0.3;
+    if (m.hp <= 0) this.killMob(m, null);
+  }
+
+  // Healing, and following the rider. Returns true while it is being ridden.
+  updatePig(m, dt, players) {
+    if (m.hp < m.seenHp) m.healWait = V.PIG_HEAL_WAIT;
+    else if (m.healWait > 0) m.healWait -= dt;
+    else if (m.hp < (m.saddled ? V.MOUNT_HP : V.PIG_HP)) {
+      m.healTimer = (m.healTimer || 0) + dt;
+      if (m.healTimer >= V.PIG_HEAL_SECONDS) { m.healTimer = 0; m.hp++; }
+    }
+    m.seenHp = m.hp;
+    if (!m.rider) return false;
+
+    const p = players.find(q => q.name === m.rider);
+    // Following stops if they left or died, or their browser isn't riding.
+    if (p && p.s.ri === m.id) m.riderGrace = 3;
+    else m.riderGrace -= dt;
+    if (!p || p.s.d || m.riderGrace <= 0) {
+      if (p) this.net.send(p.ws, { t: 'unmounted' });
+      this.freeMount(m);
+      return false;
+    }
+    if (p.s.ri === m.id) {
+      m.x = p.s.x; m.y = p.s.y; m.z = p.s.z; m.yaw = p.s.yaw;
+      m.vx = m.vy = m.vz = 0;
+    }
+    if (m.hp !== m.sentHp) {
+      m.sentHp = m.hp;
+      this.net.send(p.ws, { t: 'mountHp', hp: m.hp });
+    }
+    return true;
   }
 
   // ---- The Whoopsie_Bird ---------------------------------------------------
@@ -834,7 +947,7 @@ class Sim {
       type, x, y, z,
       vx: 0, vy: 0, vz: 0,
       yaw: rand() * Math.PI * 2,
-      hp: HOSTILE_TYPES[type] ? 20 : 12,
+      hp: HOSTILE_TYPES[type] ? 20 : V.PIG_HP,
       hurtTimer: 0, aiTimer: rand() * 2, alertTimer: 0, attackCd: 0, shootCd: 1 + rand(),
       aggro: false, target: null, onGround: false
     };
@@ -858,13 +971,13 @@ class Sim {
     const night = V.isNightTime(this.state.timeOfDay);
 
     for (const m of Array.from(this.mobs.values())) {
-      if (!m.boss && !m.unique && this.nearestPlayerDist(m.x, m.z, players) > MOB_LEASH) this.mobs.delete(m.id);
+      if (!m.boss && !m.unique && !m.saddled && this.nearestPlayerDist(m.x, m.z, players) > MOB_LEASH) this.mobs.delete(m.id);
     }
 
     for (const p of players) {
       let passive = 0, hostile = 0;
       for (const m of this.mobs.values()) {
-        if (m.boss || m.unique || Math.hypot(m.x - p.s.x, m.z - p.s.z) > MOB_SPAWN_MAX) continue;
+        if (m.boss || m.unique || m.saddled || Math.hypot(m.x - p.s.x, m.z - p.s.z) > MOB_SPAWN_MAX) continue;
         if (HOSTILE_TYPES[m.type]) hostile++;
         else passive++;
       }
@@ -962,6 +1075,7 @@ class Sim {
     if (m.alertTimer > 0) m.alertTimer -= dt;
     if (m.attackCd > 0) m.attackCd -= dt;
     m.aiTimer -= dt;
+    if (m.type === 'pig' && this.updatePig(m, dt, players)) return;
 
     // Aggro: notice the nearest player who comes too close (and is in sight),
     // then keep chasing them until they get well away.
@@ -1017,13 +1131,16 @@ class Sim {
         if (yaw !== null) { m.yaw = yaw; m.aiTimer = 2.5; }
       }
     }
+    if (m.saddled && !m.inWater) m.resting = true; // waits where it was left
     if (!target && m.resting) moveSpd = 0;
 
     m.vx = m.vx * 0.85 + (-Math.sin(m.yaw) * moveSpd) * 0.15;
     m.vz = m.vz * 0.85 + (-Math.cos(m.yaw) * moveSpd) * 0.15;
+    const wasFalling = m.onGround ? 0 : -m.vy;
     V.moveMob(m, dt, (x, y, z) => this.world.isSolidAt(x, y, z),
       (x, y, z) => V.IS_WATER[this.world.getBlock(x, y, z)] === 1);
     if (!m.inWater) m.toShore = false;
+    if (m.type === 'pig' && m.onGround && !m.inWater) this.hurtPig(m, V.pigFallDamage(wasFalling));
 
     if (plan && plan.shoot) {
       const v = V.aimArrow(m.x, m.y + 1.5, m.z, target.s.x, target.s.y + 1.2, target.s.z, SKELETON_ARROW_SPEED, SKELETON_AIM_ERROR);
@@ -1035,6 +1152,12 @@ class Sim {
     if (plan && plan.melee && dist < 1.45 && Math.abs(target.s.y - m.y) < 1.8 && !(m.attackCd > 0)) {
       const st = HOSTILE_STATS[m.type];
       m.attackCd = st.attackEvery;
+      // Someone on a pig: about half the blows land on the pig instead.
+      const mount = this.mountOf(target.name);
+      if (mount && rand() < 0.5) {
+        this.hurtPig(mount, st.damage);
+        return;
+      }
       const len = dist || 1;
       this.net.send(target.ws, {
         t: 'hurt', amount: st.damage, cause: m.type,
@@ -1077,6 +1200,10 @@ class Sim {
       return;
     }
     for (const [id, n] of V.rollMobDrops(m.type)) this.spawnDrop(m.x - 0.5, m.y, m.z - 0.5, id, n);
+    if (m.saddled) {
+      this.spawnDrop(m.x - 0.5, m.y, m.z - 0.5, V.SADDLE_ID, 1);
+      this.dirty = true;
+    }
     this.removeMob(m, 'killed', byName);
   }
 
@@ -1221,12 +1348,12 @@ class Sim {
       const shooter = a.owner ? players.find(p => p.name === a.owner) : null;
       const result = V.stepArrow(a, dt, (x, y, z) => this.world.isSolidAt(x, y, z), (x, y, z) => {
         for (const m of this.mobs.values()) {
-          if (m.id === a.ownerMob) continue;
+          if (m.id === a.ownerMob || (a.owner && m.rider === a.owner)) continue; // not the pig you're on
           if (this.hitsMob(m, x, y, z)) return { mob: m };
         }
         for (const p of players) {
           if (p.name === a.owner || p.s.d || p.s.m) continue;
-          if (V.insideBody(x, y, z, p.s.x, p.s.y, p.s.z, true)) return { player: p };
+          if (V.insideBody(x, y, z, p.s.x, p.s.y + (p.s.ri ? V.MOUNT_SEAT : 0), p.s.z, true)) return { player: p };
         }
         return null;
       });
@@ -1329,6 +1456,7 @@ class Sim {
     for (const m of Array.from(this.mobs.values())) {
       if (m.boss) this.updateStickPowMan(m, dt, players);
       else if (m.unique) this.updateWhoopsie(m, dt, players);
+      else if (m.saddled && !m.rider && this.nearestPlayerDist(m.x, m.z, players) > MOB_LEASH) continue; // nobody near: it waits
       else this.updateMob(m, dt, players);
     }
     this.updateIncubators(dt);
@@ -1361,7 +1489,7 @@ class Sim {
           if (Math.hypot(m.x - p.s.x, m.z - p.s.z) > SNAPSHOT_RANGE) continue;
           const flags = (m.hurtTimer > 0 ? 1 : 0) | (m.aggro ? 2 : 0) | (m.alertTimer > 0 ? 4 : 0) |
             (m.peckAnim > 0 ? 8 : 0) | (m.wingAnim > 0 ? 16 : 0) |
-            (m.unique && this.state.whoopsie.phase === 'angry' ? 32 : 0);
+            (m.unique && this.state.whoopsie.phase === 'angry' ? 32 : 0) | (m.saddled ? 64 : 0);
           list.push([m.id, MOB_TYPE_INDEX[m.type], r2(m.x), r2(m.y), r2(m.z), r2(m.yaw), flags]);
         }
         this.net.send(p.ws, { t: 'mobs', list });

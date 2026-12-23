@@ -237,6 +237,7 @@
   // Pigs and cows drop raw meat; a furnace cooks it.
   const RAW_PORKCHOP_ID = 80, RAW_STEAK_ID = 81;
   const MOB_DROPS = { pig: RAW_PORKCHOP_ID, cow: RAW_STEAK_ID, sheep: 21, wolf: 36, fox: 39, zombie: 31, skeleton: 37 };
+  const LEATHER_ID = 101, SADDLE_ID = 102; // cows drop leather; leather + string makes a saddle
   const ARROW_ID = 37;
   const BOW_ID = 52;
   const BONE_ID = 36;
@@ -249,8 +250,25 @@
       if (Math.random() < 0.5) out.push([BONE_ID, 1]);
     } else {
       out.push([MOB_DROPS[type] || 34, 1 + Math.floor(Math.random() * 2)]);
+      if (type === 'cow') out.push([LEATHER_ID, 1 + Math.floor(Math.random() * 2)]);
     }
     return out;
+  }
+
+  // ---- Riding pigs ----------------------------------------------------------
+  // A pig with a saddle on can be ridden. The rider's browser moves the pair
+  // (their position is the pig's); the server owns the pig's health.
+  const PIG_HP = 12;
+  const MOUNT_HP = 20;               // with a saddle on
+  const PIG_HEAL_SECONDS = 4;        // one health point back this often...
+  const PIG_HEAL_WAIT = 6;           // ...once it hasn't been hurt for this long
+  const MOUNT_SPEED = 12;            // 1.5 x a player's sprint (8)
+  const MOUNT_SEAT = 0.25;           // how much higher a rider's body sits than standing
+  const SAFE_FALL_SPEED = 14.5;      // landing slower than this never hurts
+  // Half of what the same landing does to a player.
+  function pigFallDamage(speed) {
+    if (!(speed > SAFE_FALL_SPEED)) return 0;
+    return Math.max(1, Math.floor((speed - 13.5) * 1.3 * 0.5));
   }
 
   // ---- Mob movement -------------------------------------------------------
@@ -302,7 +320,12 @@
     const nz = m.z + m.vz * dt;
     if (tryAxis(m.x, nz)) m.z = nz;
 
-    const ny = m.y + m.vy * dt;
+    let ny = m.y + m.vy * dt;
+    // A fast fall covers more than a block per step: stop at the first solid
+    // one on the way down instead of passing through it.
+    for (let y = Math.floor(m.y); y > Math.floor(ny); y--) {
+      if (isSolid(Math.floor(m.x), y, Math.floor(m.z))) { ny = y; break; }
+    }
     if (!isSolid(Math.floor(m.x), Math.floor(ny), Math.floor(m.z)) && ny > MIN_Y + 2) {
       m.y = ny;
       m.onGround = false;
@@ -1448,6 +1471,7 @@
     ARROW_ID, BOW_ID, rollMobDrops, moveMob, MOB_JUMP,
     ARROW_GRAVITY, ARROW_LIFETIME, SKELETON_ARROW_SPEED, SKELETON_ARROW_DAMAGE, SKELETON_AIM_ERROR,
     aimArrow, stepArrow, insideBody, hostilePlan,
+    LEATHER_ID, SADDLE_ID, PIG_HP, MOUNT_HP, PIG_HEAL_SECONDS, PIG_HEAL_WAIT, MOUNT_SPEED, MOUNT_SEAT, SAFE_FALL_SPEED, pigFallDamage,
     PASSIVE_TYPES, HOSTILE_TYPES, MOB_TYPES, MOB_SPAWN_MIN, MOB_SPAWN_MAX, MOB_LEASH, MOB_REST_CHANCE, PASSIVE_RESPAWN_INTERVAL, MOB_RESPAWN_MIN,
     NIGHT_HOSTILE_CAP, HOSTILE_SPAWN_INTERVAL, HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX,
     CAVE_SPAWN_MIN, CAVE_SPAWN_MAX, HOSTILE_SPAWN_TRIES, hostileSpawnRing,

@@ -478,6 +478,8 @@
     z-index: 15;
     pointer-events: auto;
   }
+  #mount-bar { font-size: 13px; text-shadow: 1px 1px 0 #000; white-space: nowrap; pointer-events: none; }
+  #mount-bar.hurt { animation: hearts-shake 0.4s; }
   #status-bars {
     width: 100%;
     display: flex;
@@ -1188,6 +1190,7 @@
 <!-- Bottom: health & 9-slot hotbar -->
 <div id="hud-bottom">
   <div id="held-name"></div>
+  <div id="mount-bar" class="hidden"></div>
   <div id="status-bars">
     <div id="hearts-bar">❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️</div>
   </div>
@@ -1270,6 +1273,7 @@
       <b>SPRINT</b><span>On / off: run while moving forward</span>
       <b>JUMP</b><span>Jump &middot; climb ladders &middot; double-tap in Creative to fly</span>
       <b>SNEAK</b><span>On / off: won't walk off ledges &middot; climb down &middot; raise shield</span>
+      <b>Ride a pig</b><span>USE a saddle on a pig, USE again to get on &middot; SNEAK to get off</span>
       <b>Tap a hotbar slot</b><span>Hold that item (works while running)</span>
       <b>Hold a stack</b><span>In the backpack: slide to split it, let go, then tap where it goes</span>
       <b>Top buttons</b><span>Menu &middot; inventory &middot; drop one &middot; chat &middot; full screen</span>
@@ -1283,6 +1287,7 @@
       <b>Left mouse (hold)</b><span>Mine blocks &middot; attack</span>
       <b>Right mouse</b><span>Place &middot; use crafting table (3x3 crafting) / furnace / TNT &middot; eat</span>
       <b>1&ndash;9 / Scroll</b><span>Pick hotbar slot</span>
+      <b>Ride a pig</b><span>Right-click a pig with a saddle, right-click again to get on &middot; Shift to get off</span>
       <b>Q</b><span>Drop held item</span>
       <b>E</b><span>Backpack &amp; 2x2 crafting (drag items; hold a stack, then slide, to split it)</span>
       <b>F5</b><span>Quick-save</span>
@@ -1465,7 +1470,7 @@
   // The game is always played on a server: open it from the address the
   // server window shows (http://...), then join the shared world.
   // =========================================================================
-  const NET_PROTOCOL = 14; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 15; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -1606,6 +1611,7 @@
           a: game.armor.map(st => (st ? st.id : 0)),
           r: game.reading ? game.reading.page + 1 : 0,
           b: visibleBlessingFlags(),
+          ri: game.mount ? game.mount.id : 0,
           m: game.mode === 'creative',
           d: !!game.dead,
           hu: game.hurtCooldown > 0.5 && !game.dead // just took a hit: others see a red flash
@@ -1648,8 +1654,21 @@
       }
 
       // Mobs glide toward the server's latest positions between snapshots.
+      // A ridden pig is drawn exactly under its rider instead.
       const km = Math.min(1, dt * 10);
+      const riders = new Map();
+      for (const r of this.remotes.values()) if (r.ri && !r.d) riders.set(r.ri, r);
       for (const m of mobs) {
+        const mine = game.mount && game.mount.id === m.id;
+        const rider = mine ? player : riders.get(m.id);
+        m.ridden = !!rider;
+        if (rider) {
+          m.x = rider.x; m.z = rider.z;
+          m.y = rider.y + (mine ? game.mount.lift : 0);
+          m.yaw = rider.yaw;
+          if (m.hurtTimer > 0) m.hurtTimer -= dt;
+          continue;
+        }
         const dx = m.tx - m.x, dz = m.tz - m.z;
         if (dx * dx + dz * dz > 36) { m.x = m.tx; m.y = m.ty; m.z = m.tz; }
         else { m.x += dx * km; m.y += (m.ty - m.y) * km; m.z += dz * km; }
@@ -1690,6 +1709,7 @@
       r.a = Array.isArray(st.a) ? st.a : null;
       r.r = st.r | 0;
       r.b = st.b | 0;
+      r.ri = st.ri | 0;
     },
 
     removeRemote(name) {
@@ -1720,7 +1740,7 @@
         }
         const label = r.r ? `${r.name} 📖` : r.name;
         if (r.tag.textContent !== label) r.tag.textContent = label;
-        const wx = r.x, wy = r.y + (r.c ? 1.9 : 2.1), wz = r.z;
+        const wx = r.x, wy = r.y + (r.c ? 1.9 : 2.1) + (r.ri ? VoxelShared.MOUNT_SEAT : 0), wz = r.z;
         const vx = view[0] * wx + view[4] * wy + view[8] * wz + view[12];
         const vy = view[1] * wx + view[5] * wy + view[9] * wz + view[13];
         const vz = view[2] * wx + view[6] * wy + view[10] * wz + view[14];
@@ -2041,6 +2061,7 @@
 
     showTitle() {
       this.setWaiting(false);
+      endRiding();
       this.clearRemotes();
       this.clearMobs();
       drops.length = 0;
@@ -2217,6 +2238,7 @@
           m.peck = !!(flags & 8);
           m.wing = !!(flags & 16);
           m.angry = !!(flags & 32);
+          m.saddled = !!(flags & 64);
           const alert = !!(flags & 4);
           if (alert && !m.alerted && Math.hypot(m.x - player.x, m.z - player.z) < 24) {
             m.alertTimer = 0.9;
@@ -2239,6 +2261,10 @@
           this.mobById.delete(msg.id);
           const i = mobs.indexOf(m);
           if (i !== -1) mobs.splice(i, 1);
+        }
+        if (game.mount && game.mount.id === msg.id) {
+          endRiding();
+          showToast('Your pig is gone! It dropped its saddle.');
         }
         const near = Math.hypot(msg.x - player.x, msg.z - player.z) < 64;
         if (msg.how === 'poof' && near) poofMob(m || msg);
@@ -2278,6 +2304,43 @@
 
       sparkle(msg) {
         if (this.inWorld) sparkleBurst(msg.x, msg.y, msg.z, !!msg.big, !!msg.angry);
+      },
+
+      // ---- riding pigs ----
+      saddled(msg) {
+        const held = game.inventory[game.selectedSlot];
+        const slot = held && held.id === VoxelShared.SADDLE_ID ? game.selectedSlot
+          : game.inventory.findIndex(st => st && st.id === VoxelShared.SADDLE_ID);
+        if (slot >= 0) {
+          game.inventory[slot].count--;
+          if (game.inventory[slot].count <= 0) game.inventory[slot] = null;
+          renderHotbar();
+        }
+        const m = this.mobById.get(msg.id);
+        if (m) m.saddled = true;
+        sfx.oink();
+        showToast('Saddle on! Use the pig again to ride it.');
+      },
+
+      mounted(msg) {
+        startRiding(msg);
+      },
+
+      unmounted() {
+        endRiding();
+      },
+
+      mountHp(msg) {
+        if (!game.mount) return;
+        const hurt = msg.hp < game.mount.hp;
+        game.mount.hp = msg.hp;
+        renderMountBar();
+        if (hurt) {
+          sfx.oink();
+          const m = this.mobById.get(game.mount.id);
+          if (m) m.hurtTimer = 0.3;
+          restartAnim(document.getElementById('mount-bar'), 'hurt');
+        }
       },
 
       mobHit(msg) {
@@ -2417,6 +2480,7 @@
     swing()      { this.noise(0.09, 1600, 0.09); }
     hurt()       { this.tone(210, 85, 0.18, 'sawtooth', 0.2); }
     shieldBlock(){ this.noise(0.1, 900, 0.22); this.tone(150, 110, 0.12, 'square', 0.12); }
+    oink()       { this.tone(190, 300, 0.09, 'sawtooth', 0.09); setTimeout(() => this.tone(260, 150, 0.14, 'sawtooth', 0.09), 90); }
     kill()       { this.tone(320, 60, 0.28, 'sawtooth', 0.22); }
     growl()      { this.tone(130, 62, 0.42, 'sawtooth', 0.13); }
     pickup()     { this.tone(520, 880, 0.09, 'sine', 0.12); }
@@ -2472,7 +2536,7 @@
     24: { name: 'Glow Lantern',   isBlock: true,  tex: 26, drop: 24, swatch: '#fbbf24', lightLevel: 28, hardness: 0.6 },
     // A stick with a glowing tip: lights like a dimmer lantern, but has no
     // collision, so it can be walked through.
-    26: { name: 'Scorched Stone', isBlock: true,  tex: 29, drop: 26, swatch: '#2b2527', hardness: 11.0, toolClass: 'pickaxe' },
+    26: { name: 'Scorched Stone', isBlock: true,  tex: 29, drop: 26, swatch: '#62514d', hardness: 11.0, toolClass: 'pickaxe' },
     27: { name: 'Gravel',         isBlock: true,  tex: 30, drop: 27, swatch: '#8a817c', hardness: 1.0,  toolClass: 'shovel' },
     28: { name: 'Cactus',         isBlock: true,  tex: 31, drop: 28, swatch: '#3f8f3a', hardness: 0.6 },
     29: { name: 'Clay',           isBlock: true,  tex: 33, drop: 29, swatch: '#a3a8b8', hardness: 0.9,  toolClass: 'shovel' },
@@ -2556,7 +2620,11 @@
     99: { name: 'Shield',         isBlock: false, icon: '🛡️', iconColor: '#a67c46', shield: true, armorSlot: 4 },
     // Dropped by the StickPowMan guards by the Goose Egg chests. They look
     // magic. They do absolutely nothing.
-    100: { name: 'Magic Beans',   isBlock: false, icon: '🫘', iconColor: '#a855f7' }
+    100: { name: 'Magic Beans',   isBlock: false, icon: '🫘', iconColor: '#a855f7' },
+    // Cows drop leather. With string it makes a saddle: right-click a pig with
+    // it to put it on, then right-click the pig to ride.
+    [VoxelShared.LEATHER_ID]: { name: 'Leather', isBlock: false, iconColor: '#a8643a' },
+    [VoxelShared.SADDLE_ID]:  { name: 'Saddle',  isBlock: false, iconColor: '#8a4b26', single: true }
   };
   // Water running out of a source (see VoxelShared.WaterFlow). These are world
   // blocks only: they can't be mined, picked up or carried.
@@ -2645,7 +2713,8 @@
     { name: 'String (x4)',        ingredients: [{ id: 21, count: 1 }], output: { id: 55, count: 4 } },
     { name: 'Ladder (x4)',        ingredients: [{ id: 30, count: 4 }, { id: 55, count: 2 }], output: { id: 74, count: 4 } },
     { name: 'Climbing Rope (x4)', ingredients: [{ id: 55, count: 8 }], output: { id: 75, count: 4 } },
-    { name: 'Incubator',          ingredients: [{ id: 56, count: 1 }, { id: 31, count: 2 }, { id: 30, count: 2 }], output: { id: 58, count: 1 } }
+    { name: 'Incubator',          ingredients: [{ id: 56, count: 1 }, { id: 31, count: 2 }, { id: 30, count: 2 }], output: { id: 58, count: 1 } },
+    { name: 'Saddle',             ingredients: [{ id: VoxelShared.LEATHER_ID, count: 3 }, { id: 55, count: 2 }], output: { id: VoxelShared.SADDLE_ID, count: 1 } }
   ];
   // Armor: helmet 5, chestplate 8, leggings 7, boots 4 of the material.
   // Wooden armor is laced with a String, so it can't clash with the
@@ -2662,7 +2731,7 @@
   // Where each ingredient goes, one item per cell. A shape may sit anywhere it
   // fits in the grid, and may be mirrored. Up to 2x2 can be made from the
   // backpack; anything bigger needs a Crafting Table.
-  const SHAPE_KEY = { O: 5, B: 72, P: 6, S: 30, C: 4, K: 31, L: 24, I: 40, D: 32, A: 8, R: 2, W: 21, T: 55, E: 56 };
+  const SHAPE_KEY = { O: 5, B: 72, P: 6, S: 30, C: 4, K: 31, L: 24, I: 40, D: 32, A: 8, R: 2, W: 21, T: 55, E: 56, H: VoxelShared.LEATHER_ID };
   const toolShapes = (tier, m) => ({
     [`${tier} Pickaxe`]: [m + m + m, ' S ', ' S '],
     [`${tier} Axe`]: [m + m, m + 'S'],
@@ -2699,6 +2768,7 @@
     'Ladder (x4)': ['STS', 'STS'],
     'Climbing Rope (x4)': ['TTT', 'T T', 'TTT'],
     'Incubator': ['KEK', 'S S'],
+    'Saddle': ['HHH', 'T T'],
     ...fillShapes(armorShapes('Wooden'), 'P', 'T'),
     ...fillShapes(armorShapes('Iron'), 'I', ' '),
     ...fillShapes(armorShapes('Diamond'), 'D', ' ')
@@ -3013,10 +3083,24 @@
     fillNoise(27, '#7a5530', 14, '#5b3d1f', 0.3);
     // 28: Torch glow tip
     fillNoise(28, '#fbbf24', 12, '#fff7d6', 0.35);
-    // 29: Scorched Stone (deepest layer): near-black plates with ember cracks
+    // 29: Scorched Stone (deepest layer) sides and underside / 58: its top.
+    // Burnt brown rock, light enough for the face shading to show by torch
+    // light. Soft marks and a chiselled rim on every block, with only a few
+    // ember flecks: bright cracks that run from block to block hide the shape
+    // of a cave. The paler, ashy top sets floors and ledges apart from walls.
     {
       const v = voronoi(7);
-      drawPlates(29, '#2b2527', v, pickTones(v, [-4, 0, 4]), '#7a2e1c', 2);
+      const tones = pickTones(v, [-4, 0, 4]);
+      for (const [tile, base, crack] of [[29, '#62514d', '#4f403d'], [58, '#83746f', '#71635e']]) {
+        drawPlates(tile, base, v, tones, crack, 2);
+        for (let i = 0; i < 16; i++) {
+          rockPx(tile, 15, i, shadeHex(base, -9));
+          rockPx(tile, 0, i, shadeHex(base, 4));
+          rockPx(tile, i, 0, shadeHex(base, 9));
+          rockPx(tile, i, 15, shadeHex(base, -17));
+        }
+      }
+      for (const [x, y] of [[4, 5], [5, 5], [11, 10]]) rockPx(29, x, y, '#a4553a');
     }
     // 30: Gravel: lots of small pebbles
     drawStones(30, '#8a817c', voronoi(16), '#5a524e', [-16, -6, 4, 14], 0.9);
@@ -3217,6 +3301,7 @@
     if (blockId === 13) return faceIdx === 2 || faceIdx === 3 ? 41 : 15;
     if (blockId === CHEST_ID) return faceIdx === 2 || faceIdx === 3 ? 36 : 37;
     if (blockId === BIRCH_LOG_ID) return faceIdx === 2 || faceIdx === 3 ? 39 : 38;
+    if (blockId === VoxelShared.SCORCHED_STONE_ID) return faceIdx === 2 ? 58 : 29;
     if (blockId === 28) return (faceIdx === 2 || faceIdx === 3) ? 32 : 31; // Cactus
     if (blockId === BED_ID) return faceIdx === 2 ? 34 : (faceIdx === 3 ? 7 : 35);
     return ITEMS[blockId] ? ITEMS[blockId].tex : 3;
@@ -4390,7 +4475,10 @@
 
               const target = isWater ? meshWater : meshOpaque;
               const alpha = isWater ? 0.72 : 1.0;
-              const shade = selfEmit > 0 ? 1.0 : dir.shade;
+              // Scorched stone gets stronger shading: it is only ever seen in
+              // the dark, where faces need to differ more to show depth.
+              const shade = selfEmit > 0 ? 1.0
+                          : bId === VoxelShared.SCORCHED_STONE_ID ? dir.shade * dir.shade : dir.shade;
 
               // Corner uv: 0 (u0,v1)  1 (u1,v1)  2 (u1,v0)  3 (u0,v0)
               target.reserve(6 * VERTEX_FLOATS);
@@ -4480,6 +4568,7 @@
     knownRecipes: new Set(), // names of recipes this player has discovered
     spawnPoint: null,        // bed {x, y, z} slept in at night; respawn there
     sleeping: null,          // { since } while lying in a bed
+    mount: null,             // the pig you are riding (see startRiding)
     bowCharge: -1, // seconds the bow has been drawn; -1 when not drawing
     // In-progress dig: which cell is being chewed on and how far along it is.
     mining: { key: null, x: 0, y: 0, z: 0, blockId: 0, progress: 0, total: 0, soundTimer: 0 },
@@ -4672,6 +4761,7 @@
     game.knownRecipes = new Set(data.recipes || []);
     game.spawnPoint = data.spawnPoint || null;
     game.sleeping = null;
+    endRiding();
 
     world = new VoxelWorld(data.seed || 42109);
     world.applySavedModifications(data.modifications || {});
@@ -4834,6 +4924,14 @@
   // =========================================================================
   // 7. RAYCASTING, BLOCK INTERACTION, TNT & COMBAT
   // =========================================================================
+  // The height you see from. On a pig you sit a little higher, and the view
+  // glides over the blocks the pig steps up and down.
+  const RIDE_EYE = 1.85;
+  function playerEyeY(crouched) {
+    if (game.mount) return player.y + RIDE_EYE + game.mount.lift;
+    return player.y + (player.crouching ? crouched : 1.62);
+  }
+
   function getLookDir() {
     const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
     const cy = Math.cos(player.yaw), sy = Math.sin(player.yaw);
@@ -4844,7 +4942,7 @@
   const MOB_ATTACK_REACH = 7.0;
 
   function raycastBlock(maxDist = PLAYER_REACH) {
-    const eyeY = player.y + (player.crouching ? 1.35 : 1.62);
+    const eyeY = playerEyeY(1.35);
     const dir = getLookDir();
     let prevX = Math.floor(player.x);
     let prevY = Math.floor(eyeY);
@@ -4903,7 +5001,7 @@
   // through its body (a slightly padded box), and no solid block may stand
   // between you and it. Nothing off to the side or behind a wall counts.
   function raycastMob(maxDist = MOB_ATTACK_REACH) {
-    const eyeY = player.y + (player.crouching ? 1.35 : 1.62);
+    const eyeY = playerEyeY(1.35);
     const dir = getLookDir();
     const wallDist = rayBlockDistance(player.x, eyeY, player.z, dir, maxDist);
     let best = null;
@@ -4912,6 +5010,7 @@
 
     const targets = mobs.concat(Array.from(net.remotes.values()).filter(r => !r.d));
     for (const m of targets) {
+      if (game.mount && m.id === game.mount.id && !m.isPlayer) continue; // not the pig you're on
       const tall = m.isPlayer || !!HOSTILE_TYPES[m.type];
       const boss = m.type === VoxelShared.STICKPOWMAN;
       const bird = m.type === VoxelShared.WHOOPSIE;
@@ -5187,7 +5286,7 @@
     }
     const dir = getLookDir();
     const speed = 12 + 30 * power;
-    const eyeY = player.y + (player.crouching ? 1.32 : 1.62);
+    const eyeY = playerEyeY(1.32);
     const a = {
       x: player.x + dir.x * 0.6, y: eyeY - 0.1 + dir.y * 0.6, z: player.z + dir.z * 0.6,
       vx: dir.x * speed, vy: dir.y * speed, vz: dir.z * speed
@@ -5247,6 +5346,7 @@
       showToast('There is no room to lie on that bed.');
       return;
     }
+    getOffPig();
     game.spawnPoint = { x: t.x, y: t.y, z: t.z };
     game.sleeping = { since: 0, bed: { x: t.x, y: t.y, z: t.z } };
     player.x = t.x + 0.5; player.y = t.y + 1; player.z = t.z + 0.5;
@@ -5321,7 +5421,7 @@
   // reach, or null.
   function raycastWater(maxDist) {
     const dir = getLookDir();
-    const eyeY = player.y + (player.crouching ? 1.32 : 1.62);
+    const eyeY = playerEyeY(1.32);
     let sawFlowing = false;
     for (let t = 0; t <= maxDist; t += 0.05) {
       const bx = Math.floor(player.x + dir.x * t), by = Math.floor(eyeY + dir.y * t), bz = Math.floor(player.z + dir.z * t);
@@ -5370,6 +5470,18 @@
     if (who && who.isPlayer && who.r) {
       readAlongWith(who);
       return;
+    }
+
+    // A pig: put a saddle on it, or get on if it has one.
+    if (who && who.type === 'pig' && !game.mount) {
+      if (who.saddled) {
+        net.send({ t: 'mount', id: who.id });
+        return;
+      }
+      if (held && held.id === VoxelShared.SADDLE_ID) {
+        net.send({ t: 'saddle', id: who.id });
+        return;
+      }
     }
 
     const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || IS_BED[t.blockId] || t.blockId === CHEST_ID ||
@@ -5488,6 +5600,11 @@
       return;
     }
 
+    if (held && held.id === VoxelShared.SADDLE_ID) {
+      showToast(game.mount ? 'This pig already has a saddle.' : 'Find a pig and use the saddle on it.');
+      return;
+    }
+
     if (held && held.id === VoxelShared.TOME_ID) {
       openBook(null);
       return;
@@ -5541,7 +5658,7 @@
     const held = game.inventory[game.selectedSlot];
     if (!held) return;
     const dir = getLookDir();
-    const eyeY = player.y + (player.crouching ? 1.32 : 1.62);
+    const eyeY = playerEyeY(1.32);
     const thrown = {
       x: player.x + dir.x * 1.1,
       y: eyeY - 0.25,
@@ -5589,7 +5706,7 @@
 
   function collidesAt(px, py, pz) {
     const hw = 0.3;
-    const h = player.crouching ? 1.48 : 1.75;
+    const h = game.mount ? 1.95 : player.crouching ? 1.48 : 1.75;
     const minX = Math.floor(px - hw), maxX = Math.floor(px + hw);
     const minY = Math.floor(py),      maxY = Math.floor(py + h);
     const minZ = Math.floor(pz - hw), maxZ = Math.floor(pz + hw);
@@ -5615,6 +5732,122 @@
       }
     }
     return false;
+  }
+
+  // ---- Riding a pig ----------------------------------------------------------
+  // While you ride, player.x/y/z are the pig's feet and this browser moves the
+  // pair; the server keeps the pig's health (see "Riding pigs" in sim.js).
+  // game.mount: { id, hp, max,
+  //   lift    height the view and pig still have to glide after a step,
+  //   air     seconds since its feet were last on the ground,
+  //   mayExit Sneak has been up since getting on, so pressing it gets off }
+  const { MOUNT_SPEED, SAFE_FALL_SPEED } = VoxelShared;
+  const MOUNT_BACK_SPEED = 5, MOUNT_SWIM_SPEED = 5;
+
+  function startRiding(msg) {
+    const m = net.mobById.get(msg.id);
+    if (!m || game.dead || game.sleeping || game.mount) {
+      net.send({ t: 'dismount' });
+      return;
+    }
+    game.mount = { id: msg.id, hp: msg.hp, max: msg.max, lift: 0, air: 1, mayExit: false };
+    // Sit where the pig stands; if that's too tight for a rider, the pig
+    // comes to you instead.
+    const y = m.ty + 0.001;
+    const spot = [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3], [0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3]]
+      .map(([dx, dz]) => [m.tx + dx, y, m.tz + dz])
+      .concat([[player.x, player.y, player.z]])
+      .find(p => !collidesAt(p[0], p[1], p[2]));
+    if (!spot) {
+      endRiding();
+      net.send({ t: 'dismount' });
+      showToast('There is no room to ride here.');
+      return;
+    }
+    [player.x, player.y, player.z] = spot;
+    player.vx = player.vy = player.vz = 0;
+    player.crouching = player.sprinting = false;
+    renderMountBar();
+    sfx.oink();
+    showToast(touchUI.enabled ? 'Giddy up! Tap SNEAK to get off.' : 'Giddy up! Press Shift to get off.');
+  }
+
+  // No longer riding, whatever the reason. Doesn't tell the server.
+  function endRiding() {
+    game.mount = null;
+    renderMountBar();
+  }
+
+  // Climb down beside the pig, if there is a safe place to stand.
+  function getOffPig() {
+    if (!game.mount) return;
+    endRiding();
+    net.send({ t: 'dismount' });
+    player.vx = player.vz = 0;
+    const c = Math.cos(player.yaw), sn = Math.sin(player.yaw);
+    for (const [a, b] of [[-1, 0], [1, 0], [0, 1]]) { // left, right, behind
+      const x = player.x + c * a + sn * b, z = player.z - sn * a + c * b;
+      if (!collidesAt(x, player.y, z) && hasGroundSupportAt(x, player.y, z)) {
+        player.x = x; player.z = z;
+        break;
+      }
+    }
+  }
+
+  // The pig landed too hard: it takes the fall and throws you off, a few
+  // blocks in a random direction (one with room to fly, if there is any).
+  function thrownOffPig(speed) {
+    net.send({ t: 'mountFall', speed });
+    endRiding();
+    let a = 0;
+    for (let i = 0; i < 12; i++) {
+      a = Math.random() * Math.PI * 2;
+      const open = [0.8, 1.6, 2.4].every(d => !collidesAt(player.x + Math.cos(a) * d, player.y + 0.6, player.z + Math.sin(a) * d));
+      if (open) break;
+    }
+    player.vx = player.vz = 0;
+    player.knockX = Math.cos(a) * 22; // fades out after about 3 blocks
+    player.knockZ = Math.sin(a) * 22;
+    player.vy = 6;
+    player.onGround = false;
+    sfx.oink();
+    restartAnim(canvas, 'hurt-shake');
+    showToast('The pig landed hard and threw you off!');
+  }
+
+  function renderMountBar() {
+    const el = document.getElementById('mount-bar');
+    const m = game.mount;
+    el.classList.toggle('hidden', !m);
+    if (!m) return;
+    const full = Math.max(0, Math.ceil(m.hp / 2));
+    el.textContent = '🐷 ' + '🧡'.repeat(full) + '🖤'.repeat(Math.max(0, m.max / 2 - full));
+  }
+
+  // Blocked at (nx, nz) by a single block: step straight up onto it, without
+  // jumping. The view catches up smoothly through `lift`.
+  function pigStepUp(nx, nz) {
+    const ny = Math.floor(player.y + 1.02) + 0.001;
+    if (collidesAt(nx, ny, nz) || collidesAt(player.x, ny, player.z)) return false;
+    game.mount.lift = Math.max(-1, game.mount.lift + player.y - ny);
+    player.x = nx; player.y = ny; player.z = nz;
+    player.vy = 0;
+    player.onGround = true;
+    game.mount.air = 0;
+    return true;
+  }
+
+  // Walked off a single-block step: put its feet straight down on the next one.
+  function pigStepDown() {
+    if (collidesAt(player.x, player.y - 0.05, player.z)) return;
+    const ny = Math.floor(player.y + 0.02) - 1 + 0.001;
+    if (collidesAt(player.x, ny, player.z) || !collidesAt(player.x, ny - 0.05, player.z)) return;
+    if (IS_WATER[world.getBlock(Math.floor(player.x), Math.floor(ny), Math.floor(player.z))]) return;
+    game.mount.lift = Math.min(1, game.mount.lift + player.y - ny);
+    player.y = ny;
+    player.vy = 0;
+    player.onGround = true;
+    game.mount.air = 0;
   }
 
   const keys = new Set();
@@ -5790,9 +6023,21 @@
                          ((keys.has('KeyA') || keys.has('ArrowLeft')) ? 1 : 0);
 
     const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyC');
-    player.crouching = !player.flying && shiftHeld;
+    // On a pig, Sneak gets you off it.
+    if (game.mount) {
+      if (!shiftHeld) game.mount.mayExit = true;
+      else if (game.mount.mayExit) {
+        getOffPig();
+        if (touchUI.sneakOn) {
+          touchUI.sneakOn = false;
+          document.getElementById('tbtn-sneak').classList.remove('on');
+        }
+      }
+    }
+    const riding = game.mount;
+    player.crouching = !player.flying && shiftHeld && !riding;
 
-    if (forwardInput <= 0) {
+    if (riding || forwardInput <= 0) {
       player.sprinting = false;
     } else if (keys.has('KeyR')) { // not Ctrl: Ctrl+W closes the browser tab, and no page can stop that
       player.sprinting = !player.crouching;
@@ -5813,15 +6058,27 @@
 
     const baseSpeed = player.crouching ? 2.5 : (player.sprinting ? 8.0 : 5.6);
     const speed = player.flying ? (player.sprinting ? 14.5 : 10.5) : baseSpeed;
-    player.vx = moveX * speed;
-    player.vz = moveZ * speed;
-
     const inWater = IS_WATER[world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.5), Math.floor(player.z))] === 1;
+    if (riding) {
+      // A pig takes a moment to get up to speed and to stop.
+      const pace = inWater ? MOUNT_SWIM_SPEED : forwardInput < 0 ? MOUNT_BACK_SPEED : MOUNT_SPEED;
+      const k = 1 - Math.exp(-(moveLen > 0.001 ? 5 : 9) * dt);
+      player.vx += (moveX * pace - player.vx) * k;
+      player.vz += (moveZ * pace - player.vz) * k;
+      riding.lift *= Math.exp(-18 * dt);
+      riding.air = player.onGround ? 0 : riding.air + dt;
+    } else {
+      player.vx = moveX * speed;
+      player.vz = moveZ * speed;
+    }
+    // Feet on the ground, give or take a frame, and not on the way up.
+    const pigGrounded = !!riding && riding.air < 0.08 && player.vy <= 0 && !inWater;
+
     const feetInWater = inWater || IS_WATER[world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.05), Math.floor(player.z))] === 1;
 
     // Ladders and ropes: forward or jump climbs, sneak goes down, and letting
     // go of everything holds you in place (no falling, no fall damage).
-    const climbing = !player.flying && touchingClimbable();
+    const climbing = !player.flying && !riding && touchingClimbable();
     if (climbing && !player.wasClimbing && player.vy < 0) player.vy = 0;
     player.wasClimbing = climbing;
 
@@ -5831,7 +6088,10 @@
     } else if (climbing) {
       const up = keys.has('Space') || forwardInput > 0;
       player.vy = up ? CLIMB_SPEED : (shiftHeld ? -CLIMB_SPEED : 0);
-    } else if (inWater || (feetInWater && player.bumpedWall)) {
+    } else if (riding && inWater) {
+      // Pigs float: it bobs up to the surface and paddles along.
+      player.vy = Math.min(2.2, Math.max(-2, player.vy) + 26 * dt) * Math.exp(-2.5 * dt);
+    } else if (!riding && (inWater || (feetInWater && player.bumpedWall))) {
       player.vy -= 9.0 * dt;
       player.vy = Math.max(-3.5, player.vy);
       if (keys.has('Space')) {
@@ -5842,8 +6102,8 @@
     } else {
       // Full Survival/Walking Gravity
       player.vy -= 24.0 * dt;
-      if (keys.has('Space') && player.onGround) {
-        addExhaustion(EXHAUST_JUMP);
+      if (keys.has('Space') && (player.onGround || pigGrounded)) {
+        if (!riding) addExhaustion(EXHAUST_JUMP); // the pig does the work
         player.vy = 8.4;
         player.onGround = false;
       }
@@ -5860,7 +6120,8 @@
     // bumpedWall remembers whether we walked into something this frame (the
     // swim code above reads last frame's value to climb out at a ledge).
     player.bumpedWall = false;
-    const mayAutoJump = autoJump && player.onGround && !player.crouching && !player.flying && !climbing && !inWater;
+    const mayPigStep = !!riding && (inWater || (pigGrounded && player.vy <= 0)); // (not if it just jumped)
+    const mayAutoJump = !riding && autoJump && player.onGround && !player.crouching && !player.flying && !climbing && !inWater;
     let autoJumpNow = false;
     const dx = (player.vx + player.knockX) * dt;
     if (!collidesAt(player.x + dx, player.y, player.z)) {
@@ -5869,6 +6130,8 @@
       } else {
         player.x += dx;
       }
+    } else if (mayPigStep && pigStepUp(player.x + dx, player.z)) {
+      // up a step without breaking stride
     } else {
       if (Math.abs(player.vx) > 0.5) {
         player.bumpedWall = true;
@@ -5884,6 +6147,8 @@
       } else {
         player.z += dz;
       }
+    } else if (mayPigStep && pigStepUp(player.x, player.z + dz)) {
+      // up a step without breaking stride
     } else {
       if (Math.abs(player.vz) > 0.5) {
         player.bumpedWall = true;
@@ -5891,6 +6156,7 @@
       }
       player.vz = 0;
     }
+    if (pigGrounded && player.vy <= 0) pigStepDown();
     if (autoJumpNow) {
       addExhaustion(EXHAUST_JUMP);
       player.vy = 8.4; // same as a jump; clears one block
@@ -5900,7 +6166,7 @@
     if (player.onGround && !player.flying && Math.hypot(player.vx, player.vz) > 1.2) {
       game.stepTimer -= dt;
       if (game.stepTimer <= 0) {
-        game.stepTimer = player.sprinting ? 0.27 : 0.36;
+        game.stepTimer = riding ? 0.2 : player.sprinting ? 0.27 : 0.36;
         sfx.step();
       }
     }
@@ -5928,7 +6194,11 @@
     } else {
       if (player.vy < 0) {
         player.onGround = true;
-        // Fall damage in Survival mode only
+        // Fall damage in Survival mode only (riding, the pig takes it for you)
+        if (riding && game.mode === 'survival' && !inWater && -prevVy > SAFE_FALL_SPEED) {
+          thrownOffPig(-prevVy);
+          return;
+        }
         if (game.mode === 'survival' && !player.flying && !inWater && prevVy < -14.5) {
           const dmg = Math.floor((-prevVy - 13.5) * 1.3);
           const shoved = net.lastHitBy && performance.now() - net.lastHitBy.at < 5000;
@@ -6126,6 +6396,7 @@
   function killPlayer(cause) {
     game.dead = true;
     game.health = 0;
+    getOffPig();
     stopBurning();
     clearBirdFx();
     lmbHeld = false;
@@ -6536,8 +6807,22 @@
       const wag = Math.sin(an.t * 5) * 0.4;
       part([0, by + 0.12, -0.46], -2.0, wag, [0, -0.07, 0], [0.06, 0.14, 0.06], PINK_D);
       part([0, by + 0.12, -0.46], -2.0, wag, [0, -0.14, 0.05], [0.06, 0.06, 0.1], PINK_D);
-      const hp = an.graze * 0.7;
-      const head = (c, s, col) => part([0, by + 0.04, 0.44], hp, an.lookYaw, c, s, col);
+      if (m.saddled) {
+        // Seat with a raised front and back, straps round the belly, stirrups.
+        const LEATHER = [0.52, 0.28, 0.14], DARK = [0.33, 0.17, 0.08], STEEL = [0.78, 0.78, 0.82];
+        part([0, by, 0], 0, 0, [0, 0.29, 0], [0.5, 0.08, 0.5], LEATHER);
+        part([0, by, 0], 0, 0, [0, 0.36, 0.23], [0.34, 0.1, 0.07], DARK);
+        part([0, by, 0], 0, 0, [0, 0.37, -0.23], [0.44, 0.12, 0.07], DARK);
+        for (const side of [-1, 1]) {
+          part([0, by, 0], 0, 0, [0.325 * side, 0.1, 0], [0.04, 0.34, 0.36], LEATHER);
+          part([0, by, 0], 0, 0, [0.33 * side, -0.16, 0.04], [0.03, 0.22, 0.05], DARK);
+          part([0, by, 0], 0, 0, [0.35 * side, -0.27, 0.04], [0.07, 0.04, 0.14], STEEL);
+        }
+        part([0, by, 0], 0, 0, [0, -0.265, 0], [0.64, 0.03, 0.1], DARK);
+      }
+      const hp = m.ridden ? 0 : an.graze * 0.7;
+      const lookYaw = m.ridden ? 0 : an.lookYaw;
+      const head = (c, s, col) => part([0, by + 0.04, 0.44], hp, lookYaw, c, s, col);
       head([0, 0.06, 0.2], [0.46, 0.44, 0.42], PINK);
       head([0, -0.02, 0.43], [0.24, 0.18, 0.06], SNOUT);
       for (const side of [-1, 1]) {
@@ -6629,6 +6914,9 @@
   const isShield = (id) => !!ITEMS[id]?.shield;
 
   function appendPlayerModel(arr, r) {
+    // Riding a pig: sat up on the saddle with a leg down each side.
+    const riding = !!r.ri;
+    if (riding) r = { ...r, y: r.y + VoxelShared.MOUNT_SEAT };
     setDynLight(r.x, r.y + 1, r.z);
     const sky = dynSkyLight, blk = dynBlockLight;
     const cyw = Math.cos(r.yaw), syw = Math.sin(r.yaw);
@@ -6655,12 +6943,13 @@
     const legLen = 0.7 - crouch * 0.12;
     const bodyH = 0.66, head = 0.46;
     const hip = [r.x, r.y + legLen, r.z];
-    const walk = Math.sin(r.walkPhase) * 0.75 * r.walkAmt;
+    const walk = riding ? 0 : Math.sin(r.walkPhase) * 0.75 * r.walkAmt;
+    const legOut = riding ? 0.42 : 0.125, legSwing = riding ? 0.5 : 0; // how far out and forward each leg goes
 
     // Legs
     for (const side of [-1, 1]) {
-      const [B, C] = axes(walk * side);
-      appendOrientedBox(arr, add(hip, R, 0.125 * side), R, B, C, [0, -legLen / 2, 0], [0.24, legLen, 0.26], PANTS, sky, blk);
+      const [B, C] = axes(walk * side + legSwing);
+      appendOrientedBox(arr, add(hip, R, legOut * side), R, B, C, [0, -legLen / 2, 0], [0.24, legLen, 0.26], PANTS, sky, blk);
     }
 
     const armor = armorParts(r.a, { legLen, bodyH, head });
@@ -6668,8 +6957,8 @@
     for (const [part, c, sz, col] of armor) {
       if (part !== 'leg') continue;
       for (const side of [-1, 1]) {
-        const [B, C] = axes(walk * side);
-        appendOrientedBox(arr, add(hip, R, 0.125 * side), R, B, C, c, sz, tint(col), sky, blk);
+        const [B, C] = axes(walk * side + legSwing);
+        appendOrientedBox(arr, add(hip, R, legOut * side), R, B, C, c, sz, tint(col), sky, blk);
       }
     }
 
@@ -7016,7 +7305,7 @@
     const skyG = 0.66 * dayFactor;
     const skyB = 0.98 * dayFactor;
 
-    const eyeY = player.y + (player.crouching ? 1.32 : 1.62);
+    const eyeY = playerEyeY(1.32);
     // Under water a murky mist closes in (a Deep Sight helmet sees further),
     // darker the deeper you are, and it hides the sky as well.
     const eyeBx = Math.floor(player.x), eyeBy = Math.floor(eyeY), eyeBz = Math.floor(player.z);
@@ -7033,7 +7322,8 @@
     else gl.clearColor(skyR, skyG, skyB, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const draw = game.bowCharge >= 0 ? Math.min(1, game.bowCharge / 0.9) : 0;
-    const fovDeg = (player.sprinting ? 78 : 72) - draw * 9;
+    const galloping = game.mount && Math.hypot(player.vx, player.vz) > 9;
+    const fovDeg = (player.sprinting || galloping ? 78 : 72) - draw * 9;
     const proj = mat4Perspective(fovDeg * Math.PI / 180, canvas.width / Math.max(1, canvas.height), 0.1, VIEW_RADIUS_CHUNKS * CHUNK_SIZE + 36);
     const view = mat4View(player.x, eyeY, player.z, player.yaw, player.pitch);
 
@@ -7333,7 +7623,7 @@
     42: 'pickaxe', 43: 'pickaxe', 44: 'pickaxe', 35: 'pickaxe',
     45: 'axe', 46: 'axe', 47: 'axe', 48: 'axe',
     49: 'sword', 50: 'sword', 51: 'sword', 33: 'sword',
-    [SHIELD_ID]: 'shield'
+    [SHIELD_ID]: 'shield', [VoxelShared.LEATHER_ID]: 'leather', [VoxelShared.SADDLE_ID]: 'saddle'
   };
   for (const tier of ARMOR_TIERS) {
     ['helmet', 'chestplate', 'leggings', 'boots'].forEach((kind, slot) => { TOOL_ART[tier.base + slot] = kind; });
@@ -7342,7 +7632,9 @@
     '#a67c46': ['#b98c52', '#dcb57c', '#6e4c22'], // wood
     '#8a8a8a': ['#8c8c8c', '#bdbdbd', '#4f4f4f'], // stone
     '#e4e4e7': ['#e8e8ea', '#ffffff', '#9a9aa2'], // iron
-    '#3ad4de': ['#3ad9e3', '#b4fbff', '#13878f']  // diamond
+    '#3ad4de': ['#3ad9e3', '#b4fbff', '#13878f'], // diamond
+    '#a8643a': ['#b06a3e', '#d79a6c', '#6b3a1c'], // leather
+    '#8a4b26': ['#8f4e28', '#c98a5a', '#4f2810']  // saddle
   };
   const toolIconCache = new Map();
   function toolIconURL(id) {
@@ -7399,6 +7691,18 @@
       poly([17, 11, 24, 11, 24, 20, 28, 20, 28, 26, 17, 26], main);
       line([5.5, 15, 5.5, 26], 1.3, light);
       line([18.5, 13, 18.5, 24], 1.3, light);
+    } else if (kind === 'leather') {
+      // A hide: four stubby legs, stitched down the middle.
+      poly([5, 6, 11, 8, 16, 5, 21, 8, 27, 6, 25, 13, 24, 18, 28, 26, 20, 24, 16, 28, 12, 24, 4, 26, 8, 18, 7, 13], main);
+      line([10, 11, 13, 10], 1.6, light);
+      for (const y of [10, 15, 20]) line([16, y, 16, y + 2], 1.4, dark);
+    } else if (kind === 'saddle') {
+      // Seen from the side: raised front and back, a flap and a stirrup.
+      line([17, 16, 17, 24], 2, dark);
+      line([13, 28, 14, 24, 20, 24, 21, 28, 13, 28], 2, '#c9c9d1');
+      poly([3, 8, 7, 7, 11, 11, 20, 11, 24, 5, 29, 5, 28, 13, 23, 20, 11, 20, 6, 15], main);
+      line([8, 10, 12, 13, 21, 13, 25, 8], 1.6, light);
+      line([12, 17.5, 22, 17.5], 1.2, dark);
     } else if (kind === 'shield') {
       poly([5, 5, 27, 5, 27, 17, 23, 24, 16, 29, 9, 24, 5, 17], main);
       line([12, 7, 12, 24], 1.2, dark); line([20, 7, 20, 24], 1.2, dark);
@@ -8478,7 +8782,7 @@
   let suppressSlotClickUntil = 0;
 
   function maxStackFor(id) {
-    return ITEMS[id]?.damage || ITEMS[id]?.armor || ITEMS[id]?.shield ? 1 : 64;
+    return ITEMS[id]?.damage || ITEMS[id]?.armor || ITEMS[id]?.shield || ITEMS[id]?.single ? 1 : 64;
   }
 
   function parseDragRef(key) {
@@ -10647,7 +10951,7 @@
   net.initUI();
   // Testing aid: open the page with ?debug to reach the game state from the console.
   if (/[?&]debug\b/.test(location.search)) {
-    window.__vc = { birdFx, birdAttackLanded, tickBirdFx, STORIES, whoopsie, game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, primeTNT, primedTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS };
+    window.__vc = { birdFx, birdAttackLanded, tickBirdFx, STORIES, whoopsie, game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, primeTNT, primedTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS, collidesAt, playerEyeY };
   }
   findSafeSpawn();
   setDefaultStarterInventory();

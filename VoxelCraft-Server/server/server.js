@@ -12,7 +12,7 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 14;
+const PROTOCOL = 15;
 
 const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');
 const V = require('../public/shared/voxel-shared.js');
@@ -121,6 +121,7 @@ function saveWorld() {
   if (!worldDirty) return;
   try {
     world.flow = sim.flow.pending();
+    world.mounts = sim.mountsState();
     writeJson(WORLD_FILE, world);
     worldDirty = false;
   } catch (e) {
@@ -377,6 +378,7 @@ function cleanState(m) {
     // worn ids: helmet, chestplate, leggings, boots, off-hand shield (0 = none)
     a: [0, 1, 2, 3, 4].map(i => (Array.isArray(m.a) && Number.isInteger(m.a[i]) && m.a[i] >= 0 && m.a[i] < 256 ? m.a[i] : 0)),
     r: Number.isInteger(m.r) && m.r >= 0 && m.r < 50 ? m.r : 0, // reading the Tome of Reason: page + 1
+    ri: Number.isInteger(m.ri) && m.ri > 0 ? m.ri : 0,          // id of the pig they are riding (0 = none)
     b: Number.isInteger(m.b) && m.b >= 0 && m.b < 16 ? m.b : 0  // blessings others can see (1 sparkle, 2 giant weapon)
   };
 }
@@ -565,6 +567,24 @@ const handlers = {
   drop(ws, msg) {
     if (![msg.x, msg.y, msg.z].every(Number.isFinite)) return;
     sim.addDrop({ x: msg.x, y: msg.y, z: msg.z, vy: Number(msg.vy) || 0, age: Number(msg.age) || 0, itemId: msg.itemId, count: msg.count, bl: msg.bl });
+  },
+
+  // ---- riding pigs (see sim.js) ----
+  saddle(ws, msg) {
+    if (Number.isInteger(msg.id)) sim.onSaddle(playerOf(ws), msg.id);
+  },
+
+  mount(ws, msg) {
+    if (Number.isInteger(msg.id)) sim.onMount(playerOf(ws), msg.id);
+  },
+
+  dismount(ws) {
+    sim.onDismount(playerOf(ws));
+  },
+
+  // The pig they were riding landed hard, going this fast.
+  mountFall(ws, msg) {
+    sim.onMountFall(playerOf(ws), Number(msg.speed) || 0);
   },
 
   // ---- the Whoopsie_Bird (see sim.js) ----

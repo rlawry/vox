@@ -58,6 +58,14 @@ WHAT YOU CAN DO TOGETHER
   * Split a stack: hold it, slide along the bar to choose how many, let
     go, then click or tap where they go. On crafting squares you can keep
     tapping to put down more.
+  * Ride a pig! Cows drop leather. Make a saddle at a crafting table
+    (3 leather + 2 string), right-click a pig with it, then right-click
+    the pig again to get on. It runs 1.5 times as fast as you can
+    sprint, swims, and trots up and down single blocks. Press Shift to
+    get off; it waits where you leave it. The pig has its own orange
+    hearts, which heal slowly by themselves. Monsters can hurt it, and
+    if it falls too far it gets hurt and throws you off. If it dies it
+    drops the saddle.
   * Carry a shield (6 planks + 1 iron ingot) in your off hand: the
     bottom slot next to the picture of you. Only a shield fits there.
     Sneak to raise it and stand up to lower it. While it's up it stops
@@ -154,10 +162,11 @@ CONTROLS
   R .................. sprint (tap it while walking, or double-tap W;
                        lasts until you stop)
   Shift .............. sneak (you won't walk off edges; raises
-                       your shield if you have one)
+                       your shield if you have one; gets you
+                       off a pig)
   Left mouse (hold) .. dig blocks / hit things
   Right mouse ........ place blocks, use things, eat, sleep in a bed,
-                       shoot a bow (hold, then let go)
+                       saddle and ride a pig, shoot a bow (hold, then let go)
   1 to 9 / scroll .... pick what you're holding
   E .................. backpack: inventory, crafting, armor
   Q .................. drop what you're holding
