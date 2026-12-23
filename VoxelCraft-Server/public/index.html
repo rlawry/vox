@@ -165,6 +165,8 @@
   #pause-achievements .ach-head { font-weight: bold; color: #fde047; margin-bottom: 2px; }
   #pause-achievements .done { color: #4ade80; }
   #pause-achievements .reward { color: #a1a1aa; font-size: 11px; }
+  #pause-achievements .trail { margin-top: 6px; }
+  #pause-achievements .hint { color: #e4e4e7; padding-left: 14px; }
 
   /* The Whoopsie_Bird: trade panel, the Tome of Reason, its health bar */
   .bird-panel { max-width: 560px; }
@@ -564,6 +566,10 @@
       radial-gradient(circle, #fffbe6 0 2px, #fcd34d 3px, rgba(251, 191, 36, 0.45) 5px, transparent 7px) center 0 / 14px 14px no-repeat,
       linear-gradient(#8a6136, #5b3d1f) center 9px / 4px 17px no-repeat;
   }
+  .block-swatch.sprout-swatch { border: none; box-shadow: none; background: none; }
+  .block-swatch.sprout-swatch::after { content: '🍄'; font-size: 20px; line-height: 1.2; filter: hue-rotate(250deg); display: block; text-align: center; }
+  .block-swatch.lolly-swatch { border: none; box-shadow: none; background: none; }
+  .block-swatch.lolly-swatch::after { content: '🍭'; font-size: 20px; line-height: 1.2; display: block; text-align: center; }
   /* Ladder: two rails and rungs */
   .block-swatch.ladder-swatch {
     border: none;
@@ -914,6 +920,20 @@
   body.waiting #chat { z-index: 10003; }
   body.waiting #play-timer { z-index: 10003; }
 
+  /* The server stopped answering: covers everything but the end screens */
+  #lost-screen {
+    position: fixed; inset: 0; z-index: 10010; background: rgba(0, 0, 0, 0.82); color: #fff;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  #lost-screen.hidden { display: none; }
+  #lost-box {
+    max-width: 560px; padding: 26px 30px; background: #3b0d0d; border: 4px solid #ef4444;
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+    text-align: center; text-shadow: 1px 1px 0 #000;
+  }
+  #lost-box h2 { margin: 0; font-size: clamp(24px, 5vw, 36px); color: #fecaca; }
+  #lost-box p { margin: 0; font-size: 16px; line-height: 1.4; }
+
   /* Bedtime: pixel dissolve, then "bye bye" */
   #bye-screen { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 20000; pointer-events: all; }
   #bye-text {
@@ -1163,6 +1183,14 @@
   <p id="wait-count">The game starts when 2 players are on.</p>
   <p>The play timer is paused. Press T to chat.</p>
   <button class="mc-btn" id="btn-wait-leave">⏏ Leave Server</button>
+</div>
+<div id="lost-screen" class="hidden" role="alert">
+  <div id="lost-box">
+    <h2 id="lost-title"></h2>
+    <p id="lost-text"></p>
+    <p>The last few things you did may not have been saved.</p>
+    <button class="mc-btn" id="btn-lost-title">Back to Title</button>
+  </div>
 </div>
 <div id="chat">
   <div id="chat-log"></div>
@@ -1470,11 +1498,15 @@
   // The game is always played on a server: open it from the address the
   // server window shows (http://...), then join the shared world.
   // =========================================================================
-  const NET_PROTOCOL = 15; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 16; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
   const PVP_DAMAGE_SCALE = 0.28;
+  // The server sends everyone its clock every second. This long without hearing
+  // anything means it's gone, even if the connection still looks open (a PC
+  // that loses Wi-Fi can't tell us goodbye).
+  const NET_SILENCE_LIMIT = 5; // seconds
   const NAME_STORAGE_KEY = 'voxelcraft_lan_name';
 
   const net = {
@@ -1499,6 +1531,10 @@
     chatOpen: false,
     listTimer: 0,
     waiting: false,   // fewer than 2 players on: the game is on hold
+    lost: false,      // the server went quiet: play is stopped until it answers
+    lostHadPause: false, // the game was already paused when that happened
+    silence: 0,       // seconds since the server last said anything
+    silenceAt: 0,     // performance.now() at the last silence check
     clockLeft: 5400,  // seconds of play left today, as the server last said
     clockAt: 0,       // performance.now() when it said so
     clockRunning: false,
@@ -1550,6 +1586,13 @@
       });
       pass.addEventListener('keyup', (e) => e.stopPropagation());
       setTimeout(() => input.focus(), 50);
+      // A timer, not the frame loop, so it also runs while the tab is hidden.
+      setInterval(() => this.checkSilence(), 1000);
+      document.getElementById('btn-lost-title').addEventListener('click', () => {
+        if (this.inWorld) this.leave();
+        this.hideLostScreen();
+        document.getElementById('join-name').focus();
+      });
       window.addEventListener('beforeunload', (e) => {
         if (this.inWorld) this.saveProfile(true);
         // Ctrl+W by accident mid-game: have the browser ask before closing.
@@ -1861,13 +1904,69 @@
         if (this.ws !== ws) return;
         let msg;
         try { msg = JSON.parse(ev.data); } catch (e) { return; }
+        this.silence = 0;
+        if (this.lost) this.connectionBack();
         const handler = this.handlers[msg.t];
         if (handler) handler.call(this, msg);
       };
       ws.onclose = () => this.onClosed(ws);
     },
 
+    // Has the server gone quiet? Each check counts for 1.5 seconds at most, so
+    // a sleeping laptop or a long stall in this page isn't blamed on the server.
+    checkSilence() {
+      const now = performance.now();
+      const dt = Math.min(1.5, (now - this.silenceAt) / 1000);
+      this.silenceAt = now;
+      if (!this.inWorld || this.leaving) {
+        this.silence = 0;
+        return;
+      }
+      this.silence += dt;
+      if (this.silence >= NET_SILENCE_LIMIT && !this.lost) this.connectionLost();
+    },
+
+    // Stop play right away: nothing done from here on would reach the server.
+    connectionLost() {
+      this.lost = true;
+      if (this.chatOpen) this.closeChat(false);
+      if (game.invOpen || game.openChest || game.openFurnace || game.openBird || game.reading) closeInventoryModal();
+      this.lostHadPause = game.paused;
+      game.paused = true;
+      lmbHeld = false;
+      cancelBow();
+      cancelMining();
+      exitLockSafe();
+      this.showLostScreen('Server not responding',
+        'The server has stopped answering. It may have been shut down or lost its Wi-Fi. If it comes back, the game carries on by itself.');
+    },
+
+    // It was only a hiccup: the same connection is talking again.
+    connectionBack() {
+      this.lost = false;
+      this.hideLostScreen();
+      if (!this.lostHadPause && !this.waiting) game.paused = false;
+      showToast('The server is back! Click to play.');
+    },
+
+    showLostScreen(title, text) {
+      document.getElementById('lost-title').textContent = title;
+      document.getElementById('lost-text').textContent = text;
+      const screen = document.getElementById('lost-screen');
+      if (!screen.classList.contains('hidden')) return;
+      screen.classList.remove('hidden');
+      // Someone busy mining is still clicking: don't let that dismiss it unread.
+      const btn = document.getElementById('btn-lost-title');
+      btn.disabled = true;
+      setTimeout(() => { btn.disabled = false; }, 1500);
+    },
+
+    hideLostScreen() {
+      document.getElementById('lost-screen').classList.add('hidden');
+    },
+
     leave() {
+      this.lost = false;
       if (this.inWorld) this.saveProfile(true);
       this.leaving = true;
       this.inWorld = false;
@@ -1883,8 +1982,14 @@
       this.ws = null;
       this.inWorld = false;
       this.pendingBlocks = [];
+      this.lost = false;
       if (this.leaving) return;
-      if (wasInWorld) this.showTitle();
+      if (wasInWorld) {
+        this.showTitle();
+        document.activeElement.blur(); // the message comes first, not the name box
+        this.showLostScreen('Disconnected from the server',
+          this.closeReason || 'The connection to the server was lost. It may have been shut down or lost its Wi-Fi.');
+      }
       this.setStatus(this.closeReason ||
         (wasInWorld ? 'Lost connection to the server. Is it still running?' : 'Could not reach the server. Is it running?'), true);
     },
@@ -2119,6 +2224,7 @@
         data.mode = 'survival'; // the server is always survival
         loadGameFromData(data);
         for (const d of msg.drops || []) drops.push(d);
+        whoopsie.stickDown = !!msg.stickDown;
         applyWhoopsieState(msg.whoopsie || { phase: null });
         if (!msg.profile) {
           if (game.mode === 'survival') game.inventory[0] = { id: 30, count: 1 }; // everyone starts with a stick
@@ -2127,6 +2233,7 @@
         }
         if (msg.clock) this.applyClock(msg.clock);
         this.addChatLine(null, `You joined as ${msg.name}. Press T to chat, hold Tab to see who's on.`);
+        catchUpQuests();
         const others = this.players.filter(n => n !== msg.name);
         showToast(`${msg.profile ? 'Welcome back' : 'Welcome'}, ${msg.name}!` +
           (others.length ? ` Online: ${others.join(', ')}.` : '') + ' Click to play.');
@@ -2269,6 +2376,10 @@
         const near = Math.hypot(msg.x - player.x, msg.z - player.z) < 64;
         if (msg.how === 'poof' && near) poofMob(m || msg);
         if (msg.how === 'killed' && near) spawnBreakParticles(msg.x - 0.5, msg.y + 0.5, msg.z - 0.5, 15, 16);
+        // The StickPowMan on the sky fortress (not one guarding a chest): it is
+        // beaten for good, and there's a biscuit for everyone.
+        if (msg.type === VoxelShared.STICKPOWMAN && msg.how === 'killed' &&
+            Math.hypot(msg.x - FORT.x, msg.z - FORT.z) < 20) whoopsie.stickDown = true;
         if (msg.by === this.name) {
           game.killedCount++;
           if (msg.how === 'killed') {
@@ -2281,7 +2392,7 @@
 
       // Someone else lit TNT: show the charge blinking where it sits.
       prime(msg) {
-        primeTNT(msg.x | 0, msg.y | 0, msg.z | 0, Number(msg.fuse) || VoxelShared.TNT_FUSE, true);
+        primeTNT(msg.x | 0, msg.y | 0, msg.z | 0, Number(msg.fuse) || VoxelShared.TNT_FUSE, true, msg.k);
       },
 
       // Someone else's TNT went off: the blocks arrive as edits; here we hear
@@ -2289,7 +2400,7 @@
       boom(msg) {
         const i = primedTNT.findIndex(p => p.x === msg.x && p.y === msg.y && p.z === msg.z);
         if (i !== -1) primedTNT.splice(i, 1);
-        tntBlastEffects(msg.x, msg.y, msg.z, msg.by);
+        tntBlastEffects(msg.x, msg.y, msg.z, msg.by, msg.k);
       },
 
       // The Whoopsie_Bird: what it is up to (see sim.js whoopsieView).
@@ -2621,6 +2732,33 @@
     // Dropped by the StickPowMan guards by the Goose Egg chests. They look
     // magic. They do absolutely nothing.
     100: { name: 'Magic Beans',   isBlock: false, icon: '🫘', iconColor: '#a855f7' },
+    // The whimsical biomes, out past the old edge of the world.
+    114: { name: 'Sugar Grass',    isBlock: true, tex: 64, drop: 114, swatch: '#ff9ecb', hardness: 0.7, toolClass: 'shovel' },
+    115: { name: 'Candy Cane',     isBlock: true, tex: 66, drop: 115, swatch: '#e11d2e', hardness: 1.2, toolClass: 'pickaxe' },
+    116: { name: 'Cherry Candy',   isBlock: true, tex: 67, drop: 116, swatch: '#f0386b', hardness: 1.2, toolClass: 'pickaxe' },
+    117: { name: 'Mint Candy',     isBlock: true, tex: 68, drop: 117, swatch: '#3fd6b0', hardness: 1.2, toolClass: 'pickaxe' },
+    118: { name: 'Gumdrop Block',  isBlock: true, tex: 69, drop: 131, swatch: '#a855f7', hardness: 0.6 },
+    119: { name: 'Moon Moss',      isBlock: true, tex: 70, drop: 119, swatch: '#1f7a78', hardness: 0.7, toolClass: 'shovel' },
+    120: { name: 'Glowcap Stem',   isBlock: true, tex: 72, drop: 120, swatch: '#e8dff5', hardness: 1.4, toolClass: 'axe' },
+    // Land on a cap and it throws you back up, higher each time. Sneak to stop.
+    121: { name: 'Violet Glowcap', isBlock: true, tex: 73, drop: 121, swatch: '#8b3fd9', lightLevel: VoxelShared.CAP_LIGHT, hardness: 0.8, toolClass: 'axe' },
+    122: { name: 'Azure Glowcap',  isBlock: true, tex: 74, drop: 122, swatch: '#2563eb', lightLevel: VoxelShared.CAP_LIGHT, hardness: 0.8, toolClass: 'axe' },
+    123: { name: 'Glowcap Sprout', isBlock: true, tex: 75, drop: 123, swatch: '#c084fc', lightLevel: VoxelShared.SPROUT_LIGHT, hardness: 0.05,
+           passable: true, swatchClass: 'sprout-swatch', icon: '🍄', iconColor: '#c084fc' },
+    124: { name: 'Dotty Quilt',    isBlock: true, tex: 76, drop: 124, swatch: '#e2475b', hardness: 0.8 },
+    125: { name: 'Plaid Quilt',    isBlock: true, tex: 77, drop: 125, swatch: '#5b8def', hardness: 0.8 },
+    126: { name: 'Starry Quilt',   isBlock: true, tex: 78, drop: 126, swatch: '#f7c948', hardness: 0.8 },
+    127: { name: 'Stripy Quilt',   isBlock: true, tex: 79, drop: 127, swatch: '#5dbb63', hardness: 0.8 },
+    128: { name: 'Pink Yarn',      isBlock: true, tex: 80, drop: 128, swatch: '#f472b6', hardness: 0.8 },
+    129: { name: 'Teal Yarn',      isBlock: true, tex: 81, drop: 129, swatch: '#2dbdb0', hardness: 0.8 },
+    130: { name: 'Giant Button',   isBlock: true, tex: 82, drop: 130, swatch: '#f08a24', hardness: 2.0, toolClass: 'pickaxe' },
+    131: { name: 'Gumdrop',        isBlock: false, icon: '🍬', iconColor: '#a855f7', food: 3, heal: 1 },
+    // Small lollipops (see VoxelShared.WILD_LOLLY_ID): the wild kind goes off
+    // when you come close; dug up in time it becomes one you can use like TNT.
+    132: { name: 'Fizzing Lollipop', isBlock: true, tex: 83, drop: 133, swatch: '#f0386b', hardness: 0.7, toolClass: 'pickaxe',
+           passable: true, swatchClass: 'lolly-swatch', icon: '🍭', iconColor: '#f0386b' },
+    133: { name: 'Boom Lollipop',  isBlock: true, tex: 83, drop: 133, swatch: '#f0386b', hardness: 0.4,
+           passable: true, swatchClass: 'lolly-swatch', icon: '🍭', iconColor: '#f0386b' },
     // Cows drop leather. With string it makes a saddle: right-click a pig with
     // it to put it on, then right-click the pig to ride.
     [VoxelShared.LEATHER_ID]: { name: 'Leather', isBlock: false, iconColor: '#a8643a' },
@@ -2680,6 +2818,8 @@
   const RECIPES = [
     { name: 'Oak Planks (x4)',    ingredients: [{ id: 5, count: 1 }], output: { id: 6, count: 4 } },
     { name: 'Planks from Birch (x4)', ingredients: [{ id: 72, count: 1 }], output: { id: 6, count: 4 } },
+    { name: 'Unwind Pink Yarn (x4)', ingredients: [{ id: 128, count: 1 }], output: { id: 55, count: 4 } },
+    { name: 'Unwind Teal Yarn (x4)', ingredients: [{ id: 129, count: 1 }], output: { id: 55, count: 4 } },
     { name: 'Sticks (x4)',        ingredients: [{ id: 6, count: 2 }], output: { id: 30, count: 4 } },
     { name: 'Crafting Table',     ingredients: [{ id: 6, count: 4 }], output: { id: 12, count: 1 } },
     { name: 'Furnace',            ingredients: [{ id: 4, count: 8 }], output: { id: 13, count: 1 } },
@@ -2731,7 +2871,7 @@
   // Where each ingredient goes, one item per cell. A shape may sit anywhere it
   // fits in the grid, and may be mirrored. Up to 2x2 can be made from the
   // backpack; anything bigger needs a Crafting Table.
-  const SHAPE_KEY = { O: 5, B: 72, P: 6, S: 30, C: 4, K: 31, L: 24, I: 40, D: 32, A: 8, R: 2, W: 21, T: 55, E: 56, H: VoxelShared.LEATHER_ID };
+  const SHAPE_KEY = { O: 5, B: 72, P: 6, S: 30, C: 4, K: 31, L: 24, I: 40, D: 32, A: 8, R: 2, W: 21, T: 55, E: 56, H: VoxelShared.LEATHER_ID, Y: 128, Z: 129 };
   const toolShapes = (tier, m) => ({
     [`${tier} Pickaxe`]: [m + m + m, ' S ', ' S '],
     [`${tier} Axe`]: [m + m, m + 'S'],
@@ -2749,6 +2889,8 @@
   const SHAPES = {
     'Oak Planks (x4)': ['O'],
     'Planks from Birch (x4)': ['B'],
+    'Unwind Pink Yarn (x4)': ['Y'],
+    'Unwind Teal Yarn (x4)': ['Z'],
     'Sticks (x4)': ['P', 'P'],
     'Crafting Table': ['PP', 'PP'],
     'Furnace': ['CCC', 'C C', 'CCC'],
@@ -2808,7 +2950,7 @@
   // 3. PROCEDURAL 16x16 PIXEL-ART TEXTURE ATLAS & WEBGL ENGINE
   // =========================================================================
   const ATLAS_COLS = 8;
-  const ATLAS_ROWS = 8;
+  const ATLAS_ROWS = 16;
   const TILE_SIZE = 16;
 
   function buildTextureAtlasCanvas() {
@@ -3290,12 +3432,100 @@
       for (const [x, y] of [[10, 1], [4, 6], [11, 9], [3, 13]]) { ctx.fillStyle = '#9bb53a'; ctx.fillRect(kx + x, ky + y, 2, 2); }
     }
 
+    // ---- The whimsical biomes (tiles 64-82) ----
+    // 64, 65: Sugar Grass: pink sugar with sprinkles; it drips over the side
+    const SPRINKLES = ['#f43f5e', '#facc15', '#38bdf8', '#4ade80', '#ffffff', '#a855f7'];
+    const sprinkle = (tile, n, maxY) => {
+      for (let i = 0; i < n; i++) {
+        const x = Math.floor(rand() * 15), y = Math.floor(rand() * (maxY - 1)), across = rand() < 0.5;
+        rect(tile, x, y, across ? 2 : 1, across ? 1 : 2, SPRINKLES[Math.floor(rand() * SPRINKLES.length)]);
+      }
+    };
+    fillNoise(64, '#ff9ecb', 9, '#ffc4e0', 0.2);
+    sprinkle(64, 9, 16);
+    fillNoise(65, '#a9714b', 14);
+    for (let x = 0; x < 16; x++) rect(65, x, 0, 1, 4 + Math.floor(rand() * 4), rand() < 0.3 ? '#ffc4e0' : '#ff9ecb');
+    // 66: Candy Cane: slanted red and white stripes
+    // 67, 68: Cherry and Mint Candy: shiny, with a paler streak
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const k = (x + y) % 8;
+      rect(66, x, y, 1, 1, k < 4 ? (k === 0 ? '#b91c1c' : '#e11d2e') : (k === 4 ? '#e5e7eb' : '#ffffff'));
+    }
+    for (const [t, base, pale, deep] of [[67, '#f0386b', '#ff9db8', '#c01d4c'], [68, '#3fd6b0', '#b5f7e4', '#1f9f80']]) {
+      fillNoise(t, base, 5);
+      for (let i = 0; i < 16; i++) { rect(t, i, 15, 1, 1, deep); rect(t, 15, i, 1, 1, deep); }
+      for (let i = 0; i < 6; i++) rect(t, 2 + i, 7 - i, 2, 1, pale);
+    }
+    // 69: Gumdrop: see-through purple jelly look, rolled in sugar
+    fillNoise(69, '#a855f7', 12, '#e9d5ff', 0.22);
+    // 70, 71: Moon Moss: deep teal with tiny lights; it hangs over the side
+    fillNoise(70, '#1f7a78', 12, '#2fa39a', 0.25);
+    for (let i = 0; i < 5; i++) rect(70, Math.floor(rand() * 16), Math.floor(rand() * 16), 1, 1, '#a7f3d0');
+    fillNoise(71, '#5b4a63', 12);
+    for (let x = 0; x < 16; x++) rect(71, x, 0, 1, 3 + Math.floor(rand() * 5), rand() < 0.3 ? '#2fa39a' : '#1f7a78');
+    // 72: Glowcap Stem: pale, with long fibres
+    fillNoise(72, '#e8dff5', 6);
+    for (const x of [2, 6, 9, 13]) rect(72, x, 0, 1, 16, '#cbbbe0');
+    // 73, 74: Glowcap caps: bright round spots
+    for (const [t, base, spot] of [[73, '#8b3fd9', '#f0abfc'], [74, '#2563eb', '#a5f3fc']]) {
+      fillNoise(t, base, 12);
+      for (const [x, y, w] of [[2, 2, 4], [10, 5, 3], [4, 10, 3], [11, 12, 2]]) {
+        rect(t, x, y, w, w, spot);
+        rect(t, x + 1, y + 1, Math.max(1, w - 2), Math.max(1, w - 2), '#ffffff');
+      }
+    }
+    // 75: Glowcap Sprout: three little mushrooms on a clear background
+    {
+      const [tx, ty] = tileXY(75);
+      ctx.clearRect(tx, ty, 16, 16);
+      for (const [x, y, w, c1, c2] of [[2, 6, 5, '#c084fc', '#f5d0fe'], [8, 2, 7, '#38bdf8', '#cffafe'], [6, 10, 5, '#e879f9', '#fae8ff']]) {
+        rect(75, x + (w >> 1), y + 3, 1, 13 - y, '#e8dff5');
+        rect(75, x + 1, y, w - 2, 1, c1); rect(75, x, y + 1, w, 2, c1); rect(75, x + 1, y + 1, 2, 1, c2);
+      }
+    }
+    // 76-79: Quilt patches: dots, plaid, stars, stripes
+    fillNoise(76, '#e2475b', 5);
+    for (const [x, y] of [[2, 2], [10, 2], [6, 6], [14, 6], [2, 10], [10, 10], [6, 14], [14, 14]]) rect(76, x, y, 2, 2, '#fff1f2');
+    fillNoise(77, '#5b8def', 5);
+    for (const a of [2, 3, 10, 11]) { rect(77, a, 0, 1, 16, '#2f5fc4'); rect(77, 0, a, 16, 1, '#2f5fc4'); }
+    for (const a of [6, 14]) { rect(77, a, 0, 1, 16, '#dbeafe'); rect(77, 0, a, 16, 1, '#dbeafe'); }
+    fillNoise(78, '#f7c948', 5);
+    for (const [x, y] of [[4, 4], [12, 12]]) { rect(78, x - 2, y, 5, 1, '#fffbeb'); rect(78, x, y - 2, 1, 5, '#fffbeb'); rect(78, x - 1, y - 1, 3, 3, '#fffbeb'); }
+    fillNoise(79, '#5dbb63', 5);
+    for (const x of [1, 5, 9, 13]) rect(79, x, 0, 2, 16, '#d9f7dc');
+    // 80, 81: Yarn: strands wound across each other
+    for (const [t, base, light, dark] of [[80, '#f472b6', '#fbcfe8', '#be3c84'], [81, '#2dbdb0', '#a7f0e8', '#157f77']]) {
+      fillNoise(t, base, 5);
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+        const k = (y < 8 ? x + y : x - y + 32) % 4;
+        if (k === 0) rect(t, x, y, 1, 1, dark); else if (k === 2) rect(t, x, y, 1, 1, light);
+      }
+    }
+    // 82: Button: polished orange plastic
+    fillNoise(82, '#f08a24', 5);
+    rect(82, 0, 0, 16, 1, '#ffc27a'); rect(82, 0, 0, 1, 16, '#ffc27a');
+    rect(82, 0, 15, 16, 1, '#b45c0c'); rect(82, 15, 0, 1, 16, '#b45c0c');
+    // 83: Small lollipop: a swirl on a stick, on a clear background
+    {
+      const [tx, ty] = tileXY(83);
+      ctx.clearRect(tx, ty, 16, 16);
+      rect(83, 7, 10, 2, 6, '#f5f5f4');
+      for (let x = 0; x < 16; x++) for (let y = 0; y < 12; y++) {
+        const a = x - 7.5, b = y - 5.5, d = Math.hypot(a, b);
+        if (d > 5.6) continue;
+        const k = Math.atan2(b, a) / (Math.PI * 2) * 2 + d / 3.2;
+        rect(83, x, y, 1, 1, k - Math.floor(k) < 0.5 ? '#f0386b' : '#fff1f5');
+      }
+    }
+
     return c;
   }
 
   function getFaceTile(blockId, faceIdx) {
     // faceIdx: 0:+X, 1:-X, 2:+Y(Top), 3:-Y(Bottom), 4:+Z, 5:-Z
     if (blockId === 1) return faceIdx === 2 ? 0 : (faceIdx === 3 ? 2 : 1);
+    if (blockId === VoxelShared.SUGAR_GRASS_ID) return faceIdx === 2 ? 64 : (faceIdx === 3 ? 2 : 65);
+    if (blockId === VoxelShared.MOON_MOSS_ID) return faceIdx === 2 ? 70 : (faceIdx === 3 ? 2 : 71);
     if (blockId === 5) return (faceIdx === 2 || faceIdx === 3) ? 6 : 5;
     if (blockId === 12) return faceIdx === 2 ? 13 : faceIdx === 3 ? 7 : faceIdx < 2 ? 14 : 42;
     if (blockId === 13) return faceIdx === 2 || faceIdx === 3 ? 41 : 15;
@@ -3554,6 +3784,8 @@
   for (let id = 0; id < 256; id++) if (IS_TORCH[id]) LIGHT_PASSABLE[id] = 1;
   LIGHT_PASSABLE[LADDER_ID] = 1;
   LIGHT_PASSABLE[ROPE_ID] = 1;
+  LIGHT_PASSABLE[VoxelShared.GLOWCAP_SPROUT_ID] = 1;
+  LIGHT_PASSABLE[VoxelShared.WILD_LOLLY_ID] = LIGHT_PASSABLE[VoxelShared.BOOM_LOLLY_ID] = 1;
   LIGHT_PASSABLE[CHEST_ID] = 1; // a chest is a little smaller than its cell
   for (let id = 0; id < 256; id++) if (bedPart(id)) LIGHT_PASSABLE[id] = 1; // a bed is half height
   LIGHT_PASSABLE[EGG_ID] = LIGHT_PASSABLE[INCUBATOR_ID] = LIGHT_PASSABLE[INCUBATOR_EGG_ID] = 1;
@@ -3564,6 +3796,8 @@
   for (let id = 0; id < 256; id++) if (IS_TORCH[id]) SEE_THROUGH[id] = 1;
   SEE_THROUGH[LADDER_ID] = 1;
   SEE_THROUGH[ROPE_ID] = 1;
+  SEE_THROUGH[VoxelShared.GLOWCAP_SPROUT_ID] = 1;
+  SEE_THROUGH[VoxelShared.WILD_LOLLY_ID] = SEE_THROUGH[VoxelShared.BOOM_LOLLY_ID] = 1;
   SEE_THROUGH[CHEST_ID] = 1;
   for (let id = 0; id < 256; id++) if (bedPart(id)) SEE_THROUGH[id] = 1;
   SEE_THROUGH[EGG_ID] = SEE_THROUGH[INCUBATOR_ID] = SEE_THROUGH[INCUBATOR_EGG_ID] = 1;
@@ -4380,6 +4614,16 @@
               fires.push([wx, y, wz, bId, skyN]);
               continue;
             }
+            if (bId === VoxelShared.WILD_LOLLY_ID || bId === VoxelShared.BOOM_LOLLY_ID) {
+              emitCross(wx, y, wz, 1, 83, 0, 0, light[padIdx] / BLOCK_LIGHT_MAX, sky[padIdx] / MAX_LIGHT);
+              continue;
+            }
+            if (bId === VoxelShared.GLOWCAP_SPROUT_ID) {
+              const glow = Math.max(VoxelShared.SPROUT_LIGHT * 1.8, light[padIdx]) / BLOCK_LIGHT_MAX;
+              emitCross(wx, y, wz, 0.5 + 0.4 * cellHash(wx, y, wz, 1), 75, (cellHash(wx, y, wz, 2) - 0.5) * 0.3,
+                (cellHash(wx, y, wz, 3) - 0.5) * 0.3, glow, sky[padIdx] / MAX_LIGHT);
+              continue;
+            }
             if (IS_SEA_PLANT[bId]) {
               // The plant goes in the opaque mesh; the water around it is
               // drawn below like any other water cell.
@@ -4830,27 +5074,184 @@
     requestLockSafe();
   }
 
-  // Adventure Quests
+  // Adventure Quests. The plain ones are always listed. The others belong to a
+  // trail: the menu shows only the trail's current step (its hint says where to
+  // go next), so each one leads to the next.
+  //   check   true once it is done, looked at every second: gives the reward.
+  //           Team steps (beating StickPowMan, hatching the egg, calming the
+  //           bird) count for everyone online at the time.
+  //   world   true once the world is past it, whoever did it: there is only one
+  //           Rainbow Egg and one bird. It is then ticked off with no reward,
+  //           so nobody is sent looking for something that is gone.
+  const hatched = () => !!whoopsie.phase;
+  const has = (id) => countItem(id) > 0;
+  const FORT = VoxelShared.SKY_FORTRESS;
+  const GOOSE_PLACES = ['far north-west', 'far north-east', 'far south-east', 'far south-west'];
+  // [biome, title, hint, reward, how many]
+  const OLD_LANDS = [
+    ['Plains', 'Wide Open Spaces', 'Take a walk in the Plains, the flat green grassland.', 38, 2],
+    ['Forest', 'Into the Woods', 'Find a Forest, where the trees stand close together.', 38, 2],
+    ['Desert', 'Sand in My Shoes', 'Find a Desert, where everything is sand.', 38, 2],
+    ['Snow Taiga', 'Brrr!', 'Find the Snow Taiga, the cold land with white ground.', 38, 2],
+    ['Mountains', 'On Top of the World', 'Climb into the Mountains, up where the ground is bare stone.', 31, 8],
+    ['River', 'Up the Creek', 'Wade into a River.', 38, 2],
+    ['Ocean', 'Sea Legs', 'Swim out into the Ocean.', 38, 2],
+    ['Deep Ocean', 'In Deep Water', 'Go far out to sea, to the Deep Ocean, where you can barely see the bottom.', 39, 2]
+  ];
+  const TRAILS = {
+    egg:  { name: '🥚 The Mysterious Egg', open: () => true },
+    bird: { name: '🐦 The Whoopsie_Bird', open: hatched },
+    land: { name: '🗺️ Around the Old World', open: () => true },
+    edge: { name: '🧭 Beyond the Old Edge', open: () => true }
+  };
   const QUESTS = [
     { id: 'mine5',  title: 'Mine 5 Blocks [LMB]',    rewardId: 31, rewardCount: 6, check: () => game.minedCount >= 5 },
     { id: 'hunt3',  title: 'Defeat 3 Mobs [LMB]',    rewardId: 34, rewardCount: 4, check: () => game.killedCount >= 3 },
     { id: 'shaft',  title: 'Explore Deep Mineshaft', rewardId: 32, rewardCount: 2, check: () => player.y <= -16 },
-    { id: 'ruins',  title: 'Find Watchtower / Ruin', rewardId: 39, rewardCount: 2, check: () => game.visitedLandmarks.size >= 1 }
+    { id: 'ruins',  title: 'Find Watchtower / Ruin', rewardId: 39, rewardCount: 2, check: () => game.visitedLandmarks.size >= 1 },
+
+    // ---- to the sky fortress in the north-east corner, and the egg inside ----
+    { id: 'egg-rumor', trail: 'egg', step: 1, title: 'Follow the Rumor', rewardId: 38, rewardCount: 4,
+      hint: 'They say a Mysterious Egg waits in a far corner of the world. Head north-east: X goes up and Z goes down. Get past X 300, Z -300.',
+      check: () => player.x >= 300 && player.z <= -300, world: hatched },
+    { id: 'egg-half', trail: 'egg', step: 2, title: 'No Turning Back', rewardId: 37, rewardCount: 16,
+      hint: 'Keep going north-east, past X 750, Z -750. A bed on the way saves a long walk if you die.',
+      check: () => player.x >= 750 && player.z <= -750, world: hatched },
+    { id: 'egg-corner', trail: 'egg', step: 3, title: 'The Far Corner', rewardId: 4, rewardCount: 64,
+      hint: 'The corner is close now. Get past X 1250, Z -1250.',
+      check: () => player.x >= 1250 && player.z <= -1250, world: hatched },
+    { id: 'egg-rock', trail: 'egg', step: 4, title: 'That Rock Is Floating', rewardId: 37, rewardCount: 32,
+      hint: `Go to X ${FORT.x}, Z ${FORT.z} and look UP. Build your way onto the floating rock. Something up there shoots, so bring a shield.`,
+      check: () => Math.hypot(player.x - FORT.x, player.z - FORT.z) <= 17 && player.y >= FORT.top - 20, world: hatched },
+    { id: 'egg-stick', trail: 'egg', step: 5, title: 'Stick It to StickPowMan', rewardId: 32, rewardCount: 2,
+      hint: 'Beat StickPowMan on top of the rock, and pick up the Everburning Biscuit he drops. You will need it.',
+      check: () => has(BISCUIT_ID) || whoopsie.stickDown, world: () => whoopsie.stickDown || hatched() },
+    { id: 'egg-found', trail: 'egg', step: 6, title: 'The Mysterious Egg', rewardId: 39, rewardCount: 2,
+      hint: 'The rock is hollow. Dig down into the middle of it and take what is glowing inside.',
+      check: () => has(EGG_ID) || hatched(), world: hatched },
+    { id: 'egg-warm', trail: 'egg', step: 7, title: 'Keep It Warm', rewardId: 31, rewardCount: 8,
+      hint: 'Eggs like to be warm. Craft an Incubator (Everburning Biscuit, 2 coal, 2 sticks), place it, and right-click it with the egg.',
+      check: hatched, world: hatched }, // or as soon as you put the egg in
+    { id: 'egg-hatch', trail: 'egg', step: 8, title: 'Whoopsie!', rewardId: 41, rewardCount: 2,
+      hint: 'Stay close and keep the egg in the Incubator for a minute...',
+      check: hatched, world: hatched },
+
+    // ---- the bird, its book, and the Goose Eggs in all four corners ----
+    { id: 'bird-tome', trail: 'bird', step: 1, title: 'Very Good Reasons', rewardId: 38, rewardCount: 4,
+      hint: 'Right-click the Whoopsie_Bird and take its free book, the Tome of Reason. The book says where to dig.',
+      check: () => has(VoxelShared.TOME_ID), world: () => whoopsie.told },
+    ...['Speckled in the North-West', 'Blue Sky in the North-East', 'Mossy in the South-East', 'Plum in the South-West'].map((title, i) => ({
+      id: `bird-goose${i}`, trail: 'bird', step: 2, title, rewardId: 39, rewardCount: 2,
+      hint: `Dig up a ${ITEMS[VoxelShared.GOOSE_EGG_IDS[i]].name} in the ${GOOSE_PLACES[i]} corner. The Tome of Reason has the exact spot.`,
+      check: () => has(VoxelShared.GOOSE_EGG_IDS[i]), world: () => whoopsie.told
+    })),
+    { id: 'bird-ask', trail: 'bird', step: 3, title: 'Ask an Expert', rewardId: 36, rewardCount: 3,
+      hint: 'Carry all four kinds of Goose Egg to the Whoopsie_Bird and ask about them.',
+      check: () => whoopsie.told, world: () => whoopsie.told },
+    { id: 'bird-eat', trail: 'bird', step: 4, title: 'A Terrible Breakfast', rewardId: 34, rewardCount: 4,
+      hint: 'Well, the bird did say to eat them. Get everyone together at the bird, armor on, and eat one Goose Egg.',
+      check: () => whoopsie.eaten.length >= 1, world: () => whoopsie.eaten.length >= 1 },
+    { id: 'bird-calm', trail: 'bird', step: 5, title: 'It Has Forgiven You', rewardId: 41, rewardCount: 3,
+      hint: 'Fight the furious Whoopsie_Bird until it calms down.',
+      check: () => calmedOnce(), world: () => calmedOnce() },
+    { id: 'bird-all', trail: 'bird', step: 6, title: 'You Ate ALL of Them?!', rewardId: 41, rewardCount: 4,
+      hint: 'Eat the other kinds of Goose Egg, one at a time, and calm the bird down after each.',
+      check: () => whoopsie.phase === 'calmed', world: () => whoopsie.phase === 'calmed' },
+    { id: 'bird-bless', trail: 'bird', step: 7, title: 'Blessed by a Bird', rewardId: 32, rewardCount: 3,
+      hint: 'Bring gold and emeralds to the Whoopsie_Bird and have a weapon or a piece of armor blessed.',
+      check: () => [...game.inventory, ...game.armor].some(st => st && st.bl && st.bl.length) },
+
+    // ---- a visit to every kind of land ----
+    ...OLD_LANDS.map(([biome, title, hint, rewardId, rewardCount]) => ({
+      id: `land-${biome.toLowerCase().replace(' ', '-')}`, trail: 'land', step: 1, title, hint, rewardId, rewardCount,
+      check: () => world.getBiome(player.x, player.z) === biome
+    })),
+    { id: 'land-all', trail: 'land', step: 2, title: 'World Traveler', rewardId: 32, rewardCount: 4,
+      hint: 'Visit every kind of land in the old world.',
+      check: () => QUESTS.every(q => q.trail !== 'land' || q.step !== 1 || questDone(q)) },
+
+    // ---- the newest land ----
+    { id: 'edge-out', trail: 'edge', step: 1, title: 'The World Got Bigger', rewardId: 38, rewardCount: 4,
+      hint: 'The old wall at the end of the world is gone! Go any direction until X or Z passes 1700 (or -1700). Something out there is very silly.',
+      check: () => Math.max(Math.abs(player.x), Math.abs(player.z)) >= 1700 },
+    ...[['Sweet Tooth', 'Find the Lollipop Hills, where the hills are round and the trees are candy. Gumdrops are for eating. Stay away from the SMALL lollipops: they explode! Dig one up before it goes off, or raise a shield.', 131, 8],
+        ['Boing!', 'Find Glowcap Hollow, where the mushrooms glow. Jump on one. Then jump on it again.', 121, 4],
+        ['All Stitched Up', 'Find the Patchwork Prairie, where the ground is a quilt.', 126, 16]].map(([title, hint, rewardId, rewardCount], i) => ({
+      id: `edge-biome${i}`, trail: 'edge', step: 2, title, hint, rewardId, rewardCount,
+      check: () => world.getBiome(player.x, player.z) === VoxelShared.WHIMSY[i]
+    })),
+    { id: 'edge-bounce', trail: 'edge', step: 3, title: 'Up, Up and Away', rewardId: 122, rewardCount: 4,
+      hint: 'Keep bouncing on a giant glowcap in Glowcap Hollow. Every bounce goes higher. How high can you get?',
+      check: () => game.bigBounce },
+    { id: 'edge-night', trail: 'edge', step: 3, title: 'Night Light', rewardId: 123, rewardCount: 6,
+      hint: 'Stand in Glowcap Hollow at night, when the moon is up and the mushrooms shine.',
+      check: () => isNightTime() && world.getBiome(player.x, player.z) === VoxelShared.WHIMSY[1] },
+    { id: 'edge-lolly', trail: 'edge', step: 3, title: 'Handle With Care', rewardId: 133, rewardCount: 2,
+      hint: 'Dig up a small lollipop in the Lollipop Hills before it explodes. Quick!',
+      check: () => has(VoxelShared.BOOM_LOLLY_ID) },
+    { id: 'edge-yarn', trail: 'edge', step: 3, title: 'A Good Yarn', rewardId: 126, rewardCount: 8,
+      hint: 'Collect some yarn from the giant yarn balls in the Patchwork Prairie.',
+      check: () => has(128) || has(129) },
+    { id: 'edge-all', trail: 'edge', step: 4, title: 'Seen It All', rewardId: 32, rewardCount: 8,
+      hint: 'Visit every kind of land there is, in the old world and the new.',
+      check: () => QUESTS.every(q => !(q.trail === 'land' && q.step === 1 || q.trail === 'edge' && q.step === 2) || questDone(q)) }
   ];
+  function calmedOnce() { return whoopsie.eaten.length >= 1 && whoopsie.phase !== 'angry'; }
+
+  const questDone = (q) => game.claimedQuests.has(q.id);
+  // What a trail is waiting for: everything left in its earliest unfinished step.
+  function trailNow(trail) {
+    const left = QUESTS.filter(q => q.trail === trail && !questDone(q));
+    const step = Math.min(...left.map(q => q.step));
+    return left.filter(q => q.step === step);
+  }
+
+  function claimQuest(id) {
+    const q = QUESTS.find(e => e.id === id);
+    if (!q || questDone(q) || !game.started) return;
+    game.claimedQuests.add(id);
+    // No room in the backpack: the reward lands at your feet instead.
+    if (!addItemToInventory(q.rewardId, q.rewardCount)) {
+      spawnDrop(player.x - 0.5, player.y, player.z - 0.5, q.rewardId, q.rewardCount);
+    }
+    const name = q.title.replace(/\s*\[LMB\]/, '');
+    sfx.quest();
+    showToast(`Quest Complete: ${name} (+${q.rewardCount} ${ITEMS[q.rewardId].name})!`);
+    achievementQueue.push({ title: 'Achievement!', name, output: { id: q.rewardId } });
+    if (!achievementBusy) showNextAchievement();
+    renderHotbar();
+    renderQuestsHud();
+  }
 
   function updateQuests() {
-    let changed = false;
+    const moved = new Set();
     for (const q of QUESTS) {
-      if (!game.claimedQuests.has(q.id) && q.check()) {
-        game.claimedQuests.add(q.id);
-        addItemToInventory(q.rewardId, q.rewardCount);
-        sfx.quest();
-        showToast(`Quest Complete: ${q.title} (+${q.rewardCount} ${ITEMS[q.rewardId].name})!`);
-        renderHotbar();
-        changed = true;
-      }
+      if (questDone(q)) continue;
+      if (q.check()) claimQuest(q.id);
+      else if (q.world && q.world()) game.claimedQuests.add(q.id);
+      else continue;
+      if (q.trail) moved.add(q.trail);
+      if (q.id === 'egg-hatch') moved.add('bird'); // on to the next trail
     }
-    if (changed) renderQuestsHud();
+    if (moved.size) renderQuestsHud();
+    for (const trail of moved) sayTrailHint(trail);
+  }
+
+  let lastHint = null; // id of the step last announced, so it isn't repeated
+  function sayTrailHint(trail) {
+    const next = TRAILS[trail].open() && trailNow(trail)[0];
+    if (!next || next.id === lastHint) return;
+    lastHint = next.id;
+    net.addChatLine(null, `🏆 Next: ${next.title}. ${next.hint}`);
+  }
+
+  // Just joined: tick off what the world is already past, without rewards,
+  // then say what to do next.
+  function catchUpQuests() {
+    for (const q of QUESTS) if (!questDone(q) && q.world && q.world()) game.claimedQuests.add(q.id);
+    renderQuestsHud();
+    lastHint = null;
+    sayTrailHint(hatched() ? 'bird' : 'egg');
   }
 
   // Achievements live in the menu (Esc / P, or the pause button on phones).
@@ -4858,13 +5259,22 @@
     const el = document.getElementById('pause-achievements');
     if (!el) return;
     const known = game.mode === 'creative' ? RECIPES.length : (game.knownRecipes ? game.knownRecipes.size : 0);
-    el.innerHTML = `<div class="ach-head">🏆 Achievements (${game.claimedQuests.size}/${QUESTS.length})</div>` +
-      QUESTS.map(q => {
-        const done = game.claimedQuests.has(q.id);
-        const name = q.title.replace(/\s*\[LMB\]/, '');
-        return `<div class="${done ? 'done' : ''}">${done ? '✔' : '•'} ${name} ` +
-          `<span class="reward">(reward: ${q.rewardCount} ${ITEMS[q.rewardId].name})</span></div>`;
-      }).join('') +
+    const line = (q) => {
+      const done = questDone(q);
+      return `<div class="${done ? 'done' : ''}">${done ? '✔' : '•'} ${q.title.replace(/\s*\[LMB\]/, '')} ` +
+        `<span class="reward">(reward: ${q.rewardCount} ${ITEMS[q.rewardId].name})</span>` +
+        (q.hint && !done ? `<div class="hint">${q.hint}</div>` : '') + '</div>';
+    };
+    const trailHtml = Object.entries(TRAILS).map(([key, T]) => {
+      const all = QUESTS.filter(q => q.trail === key), done = all.filter(questDone);
+      if (!T.open()) return '<div class="ach-head trail">🔒 ???</div>';
+      const now = trailNow(key), later = all.length - done.length - now.length;
+      return `<div class="ach-head trail">${T.name} (${done.length}/${all.length})</div>` +
+        done.map(line).join('') + now.map(line).join('') +
+        (later ? `<div class="reward">🔒 ${later} more to discover</div>` : '');
+    }).join('');
+    el.innerHTML = `<div class="ach-head">🏆 Achievements (${QUESTS.filter(questDone).length}/${QUESTS.length})</div>` +
+      QUESTS.filter(q => !q.trail).map(line).join('') + trailHtml +
       `<div style="margin-top:3px;">📖 Recipes discovered: ${known}/${RECIPES.length}</div>`;
   }
 
@@ -5159,15 +5569,52 @@
   // Using TNT lights it: the block turns into a lit charge that blinks, then
   // blows TNT_FUSE seconds later. Whoever lit it runs the blast (online the
   // others are told so they see the charge, hear the bang and take damage).
-  const primedTNT = []; // { x, y, z, t, fuse, mine }
-  function primeTNT(x, y, z, fuse = VoxelShared.TNT_FUSE, remote = false) {
+  // k says what is lit: undefined for TNT, 'lolly' for a Boom Lollipop, 'wild'
+  // for a wild one fizzing. A wild one stays in the ground until it blows, so
+  // that it can still be dug up, which puts it out.
+  const primedTNT = []; // { x, y, z, t, fuse, mine, k }
+  const { WILD_LOLLY_ID, BOOM_LOLLY_ID } = VoxelShared;
+  const EXPLOSIVE = { [VoxelShared.TNT_ID]: 1, [WILD_LOLLY_ID]: 1, [BOOM_LOLLY_ID]: 1 };
+  function fizzAt(x, y, z) {
+    if (primedTNT.some(p => p.x === x && p.y === y && p.z === z)) return;
+    const fuse = VoxelShared.LOLLY_FUSE;
+    primedTNT.push({ x, y, z, t: 0, fuse, mine: true, k: 'wild' });
+    net.send({ t: 'prime', x, y, z, fuse, k: 'wild' });
+    sfx.fuse();
+    showToast('A lollipop is fizzing! Dig it up or raise your shield!');
+  }
+
+  // Wild lollipops go off when you come close.
+  let lollyTimer = 0;
+  function checkLollipops(dt) {
+    lollyTimer -= dt;
+    if (lollyTimer > 0 || game.mode === 'creative' || game.dead) return;
+    lollyTimer = 0.1;
+    if (Math.max(Math.abs(player.x), Math.abs(player.z)) < VoxelShared.MID_MAX_BOUND - 40) return; // none back there
+    const R = VoxelShared.LOLLY_REACH, px = Math.floor(player.x), py = Math.floor(player.y), pz = Math.floor(player.z);
+    for (let x = px - R; x <= px + R; x++) {
+      for (let y = py - R; y <= py + R; y++) {
+        for (let z = pz - R; z <= pz + R; z++) {
+          if (world.getBlock(x, y, z) !== WILD_LOLLY_ID) continue;
+          if (Math.hypot(x + 0.5 - player.x, y - player.y, z + 0.5 - player.z) <= R) fizzAt(x, y, z);
+        }
+      }
+    }
+  }
+  // Sticky sugar holds your feet while one fizzes at you.
+  const stuckInSugar = () => primedTNT.some(p => p.k === 'wild' &&
+    Math.hypot(p.x + 0.5 - player.x, p.y + 0.5 - player.y, p.z + 0.5 - player.z) < VoxelShared.LOLLY_RADIUS);
+
+  function primeTNT(x, y, z, fuse = VoxelShared.TNT_FUSE, remote = false, k = undefined) {
     if (primedTNT.some(p => p.x === x && p.y === y && p.z === z)) return;
     if (!remote) {
-      if (world.getBlock(x, y, z) !== VoxelShared.TNT_ID) return;
+      const id = world.getBlock(x, y, z);
+      if (!EXPLOSIVE[id]) return;
+      if (id !== VoxelShared.TNT_ID) k = 'lolly';
       world.setBlock(x, y, z, 0);
-      net.send({ t: 'prime', x, y, z, fuse });
+      net.send({ t: 'prime', x, y, z, fuse, k });
     }
-    primedTNT.push({ x, y, z, t: 0, fuse, mine: !remote });
+    primedTNT.push({ x, y, z, t: 0, fuse, mine: !remote, k });
     if (Math.hypot(x + 0.5 - player.x, z + 0.5 - player.z) < 40) sfx.fuse();
   }
   // Kept for the debug handle and old callers: light it with the full fuse.
@@ -5177,9 +5624,14 @@
     for (let i = primedTNT.length - 1; i >= 0; i--) {
       const p = primedTNT[i];
       p.t += dt;
+      if (p.k === 'wild' && world.getBlock(p.x, p.y, p.z) !== WILD_LOLLY_ID) {
+        primedTNT.splice(i, 1); // somebody dug it up in time
+        continue;
+      }
       if (p.mine && p.t >= p.fuse) {
         primedTNT.splice(i, 1);
-        explodeTNT(p.x, p.y, p.z);
+        if (p.k === 'wild') world.setBlock(p.x, p.y, p.z, 0);
+        explodeTNT(p.x, p.y, p.z, p.k);
       } else if (!p.mine && p.t >= p.fuse + 3) {
         primedTNT.splice(i, 1); // its owner left before it blew
       }
@@ -5188,7 +5640,7 @@
 
   // Blast effects everyone sees and feels: sound, smoke, and damage to the
   // local player that falls off with distance.
-  function tntBlastEffects(tx, ty, tz, by) {
+  function tntBlastEffects(tx, ty, tz, by, k) {
     const cx = tx + 0.5, cy = ty + 0.5, cz = tz + 0.5;
     const near = Math.hypot(cx - player.x, cz - player.z);
     if (near < 80) sfx.explode();
@@ -5205,18 +5657,30 @@
     if (game.mode === 'creative' || game.dead || !game.started) return;
     const dx = player.x - cx, dy = (player.y + 0.9) - cy, dz = player.z - cz;
     const d = Math.hypot(dx, dy, dz);
-    const dmg = VoxelShared.tntDamage(d);
+    const wild = k === 'wild';
+    const dmg = wild ? (d < VoxelShared.LOLLY_RADIUS ? VoxelShared.LOLLY_DAMAGE : 0) : VoxelShared.tntDamage(d);
     if (dmg <= 0) return;
     const len = Math.hypot(dx, dz) || 1;
+    if (wild && shieldBlocks(dx / len, dz / len)) {
+      sfx.shieldBlock();
+      player.knockX = (dx / len) * 3;
+      player.knockZ = (dz / len) * 3;
+      showToast('Your shield stopped the blast!');
+      return;
+    }
     const push = 12 * (1 - d / VoxelShared.TNT_DAMAGE_RADIUS);
     player.knockX = (dx / len) * push;
     player.knockZ = (dz / len) * push;
     player.vy = Math.max(player.vy, 4 * (1 - d / VoxelShared.TNT_DAMAGE_RADIUS));
+    if (wild) {
+      damagePlayer(dmg, 'lolly');
+      return;
+    }
     if (by && by !== net.name) net.lastHitBy = { name: by, at: performance.now() };
     damagePlayer(dmg, by && by !== net.name ? `tnt:${by}` : 'tnt');
   }
 
-  function explodeTNT(tx, ty, tz) {
+  function explodeTNT(tx, ty, tz, k) {
     const survival = game.mode === 'survival';
     const loot = new Map(); // itemId -> { n, spots: [[x, y, z], ...] }
     for (let dx = -3; dx <= 3; dx++) {
@@ -5226,7 +5690,9 @@
           const bx = tx + dx, by = ty + dy, bz = tz + dz;
           const bId = world.getBlock(bx, by, bz);
           if (bId === 0 || IS_WATER[bId] || ITEMS[bId]?.unbreakable) continue;
-          if (bId === VoxelShared.TNT_ID) {
+          if (EXPLOSIVE[bId]) {
+            const lit = primedTNT.findIndex(p => p.x === bx && p.y === by && p.z === bz);
+            if (lit !== -1) primedTNT.splice(lit, 1); // a wild one already fizzing
             const [lo, hi] = VoxelShared.TNT_CHAIN_FUSE;
             primeTNT(bx, by, bz, lo + Math.random() * (hi - lo));
             continue;
@@ -5253,8 +5719,8 @@
         spawnDrop(x, y, z, itemId, n);
       }
     }
-    net.send({ t: 'boom', x: tx, y: ty, z: tz }); // the server hurts the mobs and tells the others
-    tntBlastEffects(tx, ty, tz, null);
+    net.send({ t: 'boom', x: tx, y: ty, z: tz, k }); // the server hurts the mobs and tells the others
+    tntBlastEffects(tx, ty, tz, null, k);
     updateQuests();
   }
 
@@ -5484,7 +5950,7 @@
       }
     }
 
-    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || IS_BED[t.blockId] || t.blockId === CHEST_ID ||
+    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || t.blockId === BOOM_LOLLY_ID || IS_BED[t.blockId] || t.blockId === CHEST_ID ||
                          t.blockId === INCUBATOR_ID || t.blockId === INCUBATOR_EGG_ID);
     if (held && (held.id === BUCKET_ID || held.id === WATER_BUCKET_ID) && !usable) {
       useBucket(held, t);
@@ -5504,7 +5970,7 @@
         openChestModal(`${t.x},${t.y},${t.z}`);
         return;
       }
-      if (t.blockId === 15) {
+      if (t.blockId === 15 || t.blockId === BOOM_LOLLY_ID) {
         primeTNT(t.x, t.y, t.z);
         return;
       }
@@ -5520,6 +5986,8 @@
         if (held.count <= 0) game.inventory[game.selectedSlot] = null;
         renderHotbar();
         showToast('The Rainbow Egg is warm in the incubator.');
+        claimQuest('egg-warm');
+        sayTrailHint('egg');
         return;
       }
       // A Goose Egg won't hatch: a hint that they're meant for something else.
@@ -5947,10 +6415,49 @@
     }
   }
 
+  // The block under your feet as you come down on it: a special one if any
+  // corner of you touches it. feetY is where this step would have put you.
+  function landingBlock(feetY) {
+    let found = 0;
+    for (const [ox, oz] of [[0, 0], [0.28, 0.28], [-0.28, 0.28], [0.28, -0.28], [-0.28, -0.28]]) {
+      const id = world.getBlock(Math.floor(player.x + ox), Math.floor(feetY), Math.floor(player.z + oz));
+      if (VoxelShared.BOUNCY[id]) return id;
+      if (VoxelShared.SOFT[id]) found = id;
+    }
+    return found;
+  }
+
+  // Bits drifting in the air of the whimsical biomes: falling sprinkles,
+  // rising spores, floating fluff.
+  const DRIFT = {
+    'Lollipop Hills': { cols: ['#f43f5e', '#facc15', '#38bdf8', '#4ade80', '#ffffff'], vy: -0.7 },
+    'Glowcap Hollow': { cols: ['#a5f3fc', '#f0abfc', '#a7f3d0'], vy: 0.5 },
+    'Patchwork Prairie': { cols: ['#ffffff', '#fbcfe8', '#a7f0e8'], vy: -0.25 }
+  };
+  function driftInAir(dt) {
+    const D = DRIFT[world.getBiome(player.x, player.z)];
+    if (!D || !gfx.particles || Math.random() > dt * 14) return;
+    const x = player.x + (Math.random() - 0.5) * 22, z = player.z + (Math.random() - 0.5) * 22;
+    const y = player.y + Math.random() * 8 - 1;
+    if (world.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)) !== 0) return;
+    const [r, g, b] = hexRgb(D.cols[Math.floor(Math.random() * D.cols.length)]);
+    particles.push({ x, y, z, vx: (Math.random() - 0.5) * 0.6, vy: D.vy, vz: (Math.random() - 0.5) * 0.6,
+      r, g, b, grav: 0, size: 0.06, life: 3 + Math.random() * 2 });
+  }
+
+  let questTimer = 1; // seconds until achievements are looked at again
   function updateSimulation(dt) {
     // Enforce Survival Gravity & No-Flight rule unconditionally
     if (game.mode !== 'creative' && player.flying) {
       player.flying = false;
+    }
+
+    driftInAir(dt);
+    if (!game.sleeping) checkLollipops(dt);
+    questTimer -= dt;
+    if (questTimer <= 0) {
+      questTimer = 1;
+      updateQuests();
     }
 
     if (game.hurtCooldown > 0) game.hurtCooldown -= dt;
@@ -6056,12 +6563,13 @@
       moveZ /= moveLen;
     }
 
-    const baseSpeed = player.crouching ? 2.5 : (player.sprinting ? 8.0 : 5.6);
+    const sticky = stuckInSugar() ? VoxelShared.LOLLY_STICKY : 1;
+    const baseSpeed = (player.crouching ? 2.5 : (player.sprinting ? 8.0 : 5.6)) * sticky;
     const speed = player.flying ? (player.sprinting ? 14.5 : 10.5) : baseSpeed;
     const inWater = IS_WATER[world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.5), Math.floor(player.z))] === 1;
     if (riding) {
       // A pig takes a moment to get up to speed and to stop.
-      const pace = inWater ? MOUNT_SWIM_SPEED : forwardInput < 0 ? MOUNT_BACK_SPEED : MOUNT_SPEED;
+      const pace = (inWater ? MOUNT_SWIM_SPEED : forwardInput < 0 ? MOUNT_BACK_SPEED : MOUNT_SPEED) * sticky;
       const k = 1 - Math.exp(-(moveLen > 0.001 ? 5 : 9) * dt);
       player.vx += (moveX * pace - player.vx) * k;
       player.vz += (moveZ * pace - player.vz) * k;
@@ -6193,7 +6701,21 @@
       player.onGround = false;
     } else {
       if (player.vy < 0) {
+        // Glowcaps throw you back up, a little higher every time (not while
+        // sneaking or riding); moss, quilt and yarn just catch you softly.
+        const ground = landingBlock(player.y + dy);
+        if (VoxelShared.BOUNCY[ground] && !riding && !player.crouching && !player.flying && prevVy < -4) {
+          player.vy = Math.min(17, -prevVy * 1.12);
+          if (player.vy >= 15) game.bigBounce = true;
+          player.onGround = false;
+          sfx.tone(180, 520, 0.22, 'sine', 0.12);
+          return;
+        }
         player.onGround = true;
+        if (VoxelShared.BOUNCY[ground] || VoxelShared.SOFT[ground]) {
+          player.vy = 0;
+          return;
+        }
         // Fall damage in Survival mode only (riding, the pig takes it for you)
         if (riding && game.mode === 'survival' && !inWater && -prevVy > SAFE_FALL_SPEED) {
           thrownOffPig(-prevVy);
@@ -6338,7 +6860,8 @@
     if (game.sleeping) wakeUp(true);
     game.hurtCooldown = 0.85;
     // Armor softens hits from mobs, players, arrows and TNT, not falls or hunger.
-    const pts = armorPoints() + guardBonus();
+    let pts = armorPoints() + guardBonus();
+    if (cause === 'lolly') pts = Math.min(ARMOR_MAX, pts); // Guard blessings are no help here
     const unarmored = cause === 'fall' || cause === 'starve' || (typeof cause === 'string' && cause.startsWith('fall:'));
     if (pts > 0 && amount > 0 && !unarmored) {
       amount = Math.max(0.5, Math.round(amount * (1 - pts * ARMOR_BLOCK_PER_POINT) * 2) / 2);
@@ -6415,6 +6938,7 @@
       : cause === 'fall' ? 'You fell from too high.'
       : cause === 'starve' ? 'You starved.'
       : cause === 'tnt' ? 'You were blown up.'
+      : cause === 'lolly' ? 'You got too close to a lollipop.'
       : cause && cause.startsWith?.('tnt:') ? `You were blown up by ${killer}'s TNT.`
       : MOB_NAMES[cause] ? `You were slain by ${MOB_NAMES[cause]}.`
       : 'Your health ran out.';
@@ -7286,6 +7810,72 @@
     gl.vertexAttribPointer(aSkyLightLoc, 1, gl.FLOAT, false, stride, 10 * 4);
   }
 
+  // ---- Sun and moon ----------------------------------------------------------
+  // Two flat squares on one circle around the camera, always exactly opposite
+  // each other. The sun rises in the east (+X) at time 0, is highest at 0.25
+  // and sets in the west at 0.5, just as the daylight curve does.
+  const SKY_DISTANCE = 60;
+  const skyBuf = gl.createBuffer();
+  const skyTexture = (() => {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 16; // tiles: sun, moon, plain white for the glow
+    const ctx = c.getContext('2d');
+    const rect = (x, y, w, h, col) => { ctx.fillStyle = col; ctx.fillRect(x, y, w, h); };
+    rect(0, 0, 16, 16, '#ffc93c'); rect(1, 1, 14, 14, '#ffe16b'); rect(3, 3, 10, 10, '#fff3b0'); rect(5, 5, 6, 6, '#fffdf0');
+    rect(16, 0, 16, 16, '#c3cbdd'); rect(17, 1, 14, 14, '#e4e9f4');
+    for (const [x, y, w, h] of [[19, 3, 4, 3], [26, 2, 2, 2], [25, 7, 4, 4], [18, 9, 3, 3], [22, 12, 3, 2], [28, 13, 2, 1]]) {
+      rect(x, y, w, h, '#b3bdd3'); rect(x, y, w, 1, '#9ca8c4');
+    }
+    rect(32, 0, 32, 16, '#ffffff');
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  })();
+
+  // Drawn first, without depth, so the whole world covers it.
+  function drawSunAndMoon(angle, eyeY, sky) {
+    const ca = Math.cos(angle), sa = Math.sin(angle);
+    const along = [-sa, ca, 0], across = [0, 0, 1];
+    const verts = [];
+    const square = (side, half, tile, tint, strength) => {
+      // Fade out just below the horizon, where there may be no land in the way.
+      const a = strength * Math.max(0, Math.min(1, (side * sa + 0.2) / 0.14));
+      if (a <= 0) return;
+      const u0 = (tile * 16 + 0.05) / 64, u1 = (tile * 16 + 15.95) / 64;
+      const corner = (i, j) => {
+        const p = [ca, sa, 0].map((d, k) => side * d * SKY_DISTANCE + (along[k] * i + across[k] * j) * half);
+        verts.push(player.x + p[0], eyeY + p[1], player.z + p[2], i < 0 ? u0 : u1, j < 0 ? 0.997 : 0.003, ...tint, a, 0, 1);
+      };
+      corner(-1, -1); corner(1, -1); corner(1, 1);
+      corner(-1, -1); corner(1, 1); corner(-1, 1);
+    };
+    square(1, 11, 2, [1, 0.93, 0.6], 0.1);
+    square(1, 8.5, 2, [1, 0.93, 0.6], 0.16);
+    square(1, 6, 0, [1, 1, 1], 1);
+    square(-1, 6.5, 2, [0.75, 0.83, 1], 0.09);
+    square(-1, 4.8, 1, [1, 1, 1], 1);
+    if (!verts.length) return;
+    gl.uniform1f(uUseTexLoc, 1.0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, skyTexture);
+    gl.uniform1i(uTexLoc, 0);
+    gl.uniform3f(uSkyColorLoc, sky[0], sky[1], sky[2]);
+    gl.uniform1f(uFogStartLoc, 1000);
+    gl.uniform1f(uFogEndLoc, 1001);
+    gl.uniform1f(uWaterFogLoc, 0);
+    gl.uniform1f(uLightLevelLoc, 1);
+    bindVertexLayout(skyBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+    gl.disable(gl.DEPTH_TEST);
+    gl.drawArrays(gl.TRIANGLES, 0, verts.length / VERTEX_FLOATS);
+    gl.enable(gl.DEPTH_TEST);
+  }
+
   function renderScene() {
     // Lower resolution draws fewer pixels; the page stretches them to fit.
     const resScale = GFX_RES[gfx.res].scale;
@@ -7330,6 +7920,7 @@
     gl.uniformMatrix4fv(uProjLoc, false, proj);
     gl.uniformMatrix4fv(uViewLoc, false, view);
     net.updateNameTags(proj, view);
+    if (!underwater) drawSunAndMoon(sunAngle, eyeY, [skyR, skyG, skyB]);
     gl.uniform3f(uSkyColorLoc, skyR, skyG, skyB);
     // Fog ends just inside the last drawn chunks (68 / 148 at Far).
     const fogEnd = VIEW_RADIUS_CHUNKS * CHUNK_SIZE + 4;
@@ -7428,6 +8019,14 @@
       const size = 1.0 + (left < 0.4 ? (0.4 - Math.max(0, left)) * 0.35 : 0);
       const cx = p.x + 0.5, cy = p.y + 0.5, cz = p.z + 0.5;
       const tl = world.getEntityLight(cx, p.y, cz);
+      if (p.k) {
+        // A lollipop: its head swells and flashes on top of the stick.
+        const s = 0.5 + 0.35 * Math.min(1, p.t / p.fuse), hy = p.y + 0.68;
+        appendTexturedCube(dynTextured, cx, hy, cz, s, 67, p.t * 9, tl.block, tl.sky);
+        if (p.k !== 'wild') appendColoredBox(dynColored, cx, p.y + 0.2, cz, 0.1, 0.4, 0.1, 0.96, 0.96, 0.95, 1, 0, tl.block, tl.sky);
+        if (Math.floor(p.t * 10) % 2 === 0) appendColoredBox(dynColored, cx, hy, cz, s + 0.12, s + 0.12, s + 0.12, 1, 1, 1, 0.6, 0, 1.0, 1.0);
+        continue;
+      }
       appendTexturedCube(dynTextured, cx, cy, cz, size, ITEMS[VoxelShared.TNT_ID].tex, 0, tl.block, tl.sky);
       if (flash) {
         const s2 = size + 0.02;
@@ -7845,6 +8444,7 @@
     }
     achievementBusy = true;
     el.querySelector('.ach-icon').innerHTML = itemArtHTML(r.output.id);
+    el.querySelector('.ach-title').textContent = r.title || 'Recipe Discovered!';
     el.querySelector('.ach-name').textContent = r.name;
     el.classList.add('show');
     sfx.pickup && sfx.pickup();
@@ -9320,7 +9920,7 @@
       e.preventDefault();
     }
 
-    if (!game.started || game.dead || net.waiting) return;
+    if (!game.started || game.dead || net.waiting || net.lost) return;
 
     // Quick-Save F5
     if (e.code === 'F5') {
@@ -9966,7 +10566,6 @@
   // How far you can see under water (blocks), and with a Deep Sight helmet.
   const UNDERWATER_VIEW = 14, DEEP_SIGHT_VIEW = 40;
   const GOOSE_EGG_IDS = VoxelShared.GOOSE_EGG_IDS;
-  const GOOSE_PLACES = ['far north-west', 'far north-east', 'far south-east', 'far south-west'];
 
   // Blessings: what each does, what it costs ([itemId, count]) and what it fits.
   const BLESSINGS = {

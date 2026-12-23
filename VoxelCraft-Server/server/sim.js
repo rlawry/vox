@@ -33,7 +33,8 @@ const BOSS_AIM_ERROR = 0.09;
 const HUT_CELL = 450;             // one hut in each square this many blocks across
 const HUT_BUILD_RANGE = 240;     // built when someone comes this close (past anyone's view)
 const HUT_CHECK_SECONDS = 2;
-const HUT_GROUND = new Set([1, 2, 8, 20]); // grass, dirt, sand, snow
+const HUT_GROUND = new Set([1, 2, 8, 20, // grass, dirt, sand, snow, and the whimsical biomes' ground
+  V.SUGAR_GRASS_ID, V.MOON_MOSS_ID, 21, 0, 1, 2, 3].map((id, i) => (i > 6 ? V.QUILT_BASE + id : id)));
 const GUARD_GROUND = new Set([1, 2, 3, 4, 8, 20, 27, 29]); // grass, dirt, stone, sand, snow, gravel, clay
 const MOB_TYPE_INDEX = Object.fromEntries(MOB_TYPES.map((t, i) => [t, i]));
 
@@ -458,7 +459,8 @@ class Sim {
         if (Math.abs(dx) <= 3 && Math.abs(dz) <= 3) {
           for (let y = h + 1; y <= h + 8; y++) {
             const id = this.world.getBlock(x + dx, y, z + dz);
-            if (id === 5 || id === V.BIRCH_LOG_ID || id === V.CACTUS_ID) return null;
+            if (id === 5 || id === V.BIRCH_LOG_ID || id === V.CACTUS_ID || id === 21 ||
+                (id >= V.CANDY_CANE_ID && id <= V.BUTTON_ID && id !== V.GLOWCAP_SPROUT_ID)) return null;
           }
         }
       }
@@ -1440,7 +1442,8 @@ class Sim {
 
   // ---- what a newcomer needs -----------------------------------------------
   joinState() {
-    return { drops: Array.from(this.drops.values()).map(d => this.dropView(d)), whoopsie: this.whoopsieView() };
+    return { drops: Array.from(this.drops.values()).map(d => this.dropView(d)), whoopsie: this.whoopsieView(),
+      stickDown: !!this.state.stickPowManDefeated };
   }
 
   // ---- main step ------------------------------------------------------------

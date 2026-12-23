@@ -8,8 +8,11 @@
   const CHUNK_SIZE = 16;
   // The world was 81x81 chunks (about 1300 blocks across). It was then grown
   // by about 1000 blocks on every side: the old land is kept exactly as it
-  // was, and the new ring around it is flatter, with deeper oceans.
-  const WORLD_RADIUS_CHUNKS = 103; // 207x207 chunks = 3312x3312 blocks
+  // was, and the new ring around it is flatter, with deeper oceans. Then it was
+  // grown by another 1000 or so, again keeping all the land there was: the
+  // newest ring holds the three whimsical biomes (see farColumn).
+  const WORLD_RADIUS_CHUNKS = 166; // 333x333 chunks = 5328x5328 blocks
+  const MID_RADIUS_CHUNKS = 103;   // where the edge was before that
   const OLD_RADIUS_CHUNKS = 40;
   const MIN_Y = -64;
   const MAX_Y = 80; // room for the corner mountain's peak
@@ -26,6 +29,32 @@
   // the original recipe, so every block players already changed still fits.
   const OLD_MIN_BOUND = -OLD_RADIUS_CHUNKS * CHUNK_SIZE + 1;
   const OLD_MAX_BOUND = (OLD_RADIUS_CHUNKS + 1) * CHUNK_SIZE - 2;
+  const MID_MIN_BOUND = -MID_RADIUS_CHUNKS * CHUNK_SIZE + 1;
+  const MID_MAX_BOUND = (MID_RADIUS_CHUNKS + 1) * CHUNK_SIZE - 2;
+
+  // ---- The whimsical biomes' blocks -------------------------------------------
+  const WHIMSY = ['Lollipop Hills', 'Glowcap Hollow', 'Patchwork Prairie'];
+  const QUILT = 12; // blocks along one patch of the quilt
+  const SUGAR_GRASS_ID = 114, CANDY_CANE_ID = 115, CHERRY_CANDY_ID = 116, MINT_CANDY_ID = 117, GUMDROP_ID = 118;
+  const MOON_MOSS_ID = 119, GLOWCAP_STEM_ID = 120, VIOLET_CAP_ID = 121, AZURE_CAP_ID = 122, GLOWCAP_SPROUT_ID = 123;
+  const QUILT_BASE = 124; // 124-127, one per pattern
+  const PINK_YARN_ID = 128, TEAL_YARN_ID = 129, BUTTON_ID = 130;
+  const GUMDROP_CANDY_ID = 131; // the sweet a gumdrop block breaks into
+  // Small lollipops. A wild one starts to fizz when anybody comes within
+  // LOLLY_REACH and blows up LOLLY_FUSE seconds later, hurting everyone within
+  // LOLLY_RADIUS the same: enough to kill, except that full diamond armor (80%
+  // blocked) and full health leaves exactly one heart. A raised shield facing
+  // it stops the blast; digging it up in time stops it going off and gives a
+  // Boom Lollipop, which is placed and lit like TNT.
+  const WILD_LOLLY_ID = 132, BOOM_LOLLY_ID = 133;
+  const LOLLY_REACH = 3, LOLLY_FUSE = 1.5, LOLLY_RADIUS = 8, LOLLY_DAMAGE = 90;
+  const LOLLY_STICKY = 0.4; // how much of your speed is left while it fizzes at you
+  const CAP_LIGHT = 22, SPROUT_LIGHT = 12;
+  const BOUNCY = new Uint8Array(256); // landing on these throws you back up
+  BOUNCY[VIOLET_CAP_ID] = BOUNCY[AZURE_CAP_ID] = 1;
+  const SOFT = new Uint8Array(256);   // and falling onto these never hurts
+  SOFT[MOON_MOSS_ID] = SOFT[PINK_YARN_ID] = SOFT[TEAL_YARN_ID] = 1;
+  for (let i = 0; i < 4; i++) SOFT[QUILT_BASE + i] = 1;
 
   // ---- The sky fortress -----------------------------------------------------
   // A hunk of rock floating high over the north-east corner, hollow inside,
@@ -122,6 +151,7 @@
   for (let id = 0; id < 256; id++) if (IS_TORCH[id]) PASSABLE[id] = 1;
   PASSABLE[LADDER_ID] = 1;
   PASSABLE[ROPE_ID] = 1;
+  PASSABLE[GLOWCAP_SPROUT_ID] = PASSABLE[WILD_LOLLY_ID] = PASSABLE[BOOM_LOLLY_ID] = 1;
   const CLIMBABLE = new Uint8Array(256);
   CLIMBABLE[LADDER_ID] = 1;
   CLIMBABLE[ROPE_ID] = 1;
@@ -400,6 +430,8 @@
   EMIT[EGG_ID] = 10;            // the egg glows a little
   EMIT[INCUBATOR_ID] = 20;
   EMIT[INCUBATOR_EGG_ID] = 20;
+  EMIT[VIOLET_CAP_ID] = EMIT[AZURE_CAP_ID] = CAP_LIGHT;
+  EMIT[GLOWCAP_SPROUT_ID] = SPROUT_LIGHT;
   for (let id = 0; id < 256; id++) if (IS_TORCH[id]) EMIT[id] = 24;
   const LIGHT_THRU = new Uint8Array(256); // light spreads through these
   const SUN_THRU = new Uint8Array(256);   // and the sun shines down through these
@@ -407,7 +439,8 @@
   let thruReady = false;
   function fillThru() {
     for (let id = 0; id < 256; id++) {
-      if (id === 0 || IS_WATER[id] || IS_TORCH[id] || id === 10 || id === 7 || id === 73 || id === 74 || id === 75) {
+      if (id === 0 || IS_WATER[id] || IS_TORCH[id] || id === 10 || id === 7 || id === 73 || id === 74 || id === 75 || id === GLOWCAP_SPROUT_ID ||
+          id === WILD_LOLLY_ID || id === BOOM_LOLLY_ID) {
         LIGHT_THRU[id] = 1;
         SUN_THRU[id] = 1;
       }
@@ -941,12 +974,13 @@
 
     // Everything about one column that depends only on (x, z).
     column(wx, wz) {
-      const key = wx * 4096 + wz;
+      const key = wx * 8192 + wz; // (z must stay within +-4096)
       let c = this.heightCache.get(key);
       if (c) return c;
       if (this.heightCache.size > 60000) this.heightCache.clear();
       const inside = wx > OLD_MIN_BOUND && wx < OLD_MAX_BOUND && wz > OLD_MIN_BOUND && wz < OLD_MAX_BOUND;
-      c = inside ? this.innerColumn(wx, wz) : this.outerColumn(wx, wz);
+      const far = wx <= MID_MIN_BOUND || wx >= MID_MAX_BOUND || wz <= MID_MIN_BOUND || wz >= MID_MAX_BOUND;
+      c = inside ? this.innerColumn(wx, wz) : far ? this.farColumn(wx, wz) : this.outerColumn(wx, wz);
       this.heightCache.set(key, c);
       return c;
     }
@@ -1033,7 +1067,7 @@
       let cont = this.fbmN(qx, qz, 0.0032, 4, 2203);
       cont = 0.5 + (cont - 0.5) * 2.0 + 0.08;
       cont -= 0.35 * smooth(150, 30, out); // the deep belt around the old world
-      cont -= 0.5 * smooth(WORLD_MAX_BOUND - 90, WORLD_MAX_BOUND - 15, Math.max(Math.abs(wx), Math.abs(wz)));
+      cont -= 0.5 * smooth(MID_MAX_BOUND - 90, MID_MAX_BOUND - 15, Math.max(Math.abs(wx), Math.abs(wz)));
 
       // Same climate noise as the old world, so biomes carry on across the sea.
       const temp = 0.5 + (this.fbmN(qx, qz, 0.006, 3, 301) - 0.5) * 2.2;
@@ -1079,6 +1113,188 @@
       const vast = smooth(0.44, 0.56, this.noise2D(wx * 0.0045 + 17.3, wz * 0.0045 - 61.9));
       return { height, biome, cont, desertness, mountain: 0, river, temp, moist,
                outer: smooth(0, 48, out), vast };
+    }
+
+    // ---- The whimsical ring ------------------------------------------------
+    // The newest land, past the second old edge. Three slow noises compete for
+    // every spot and the strongest names its biome; each biome shapes its own
+    // hills, which flatten out towards its borders so neighbours meet level.
+    farColumn(wx, wz) {
+      const out = Math.max(MID_MIN_BOUND - wx, wx - MID_MAX_BOUND, MID_MIN_BOUND - wz, wz - MID_MAX_BOUND);
+      const qx = wx + (this.fbmN(wx, wz, 0.007, 3, 3011) - 0.5) * 110;
+      const qz = wz + (this.fbmN(wx, wz, 0.007, 3, 3077) - 0.5) * 110;
+      let cont = this.fbmN(qx, qz, 0.0036, 4, 3203);
+      cont = 0.5 + (cont - 0.5) * 1.8 + 0.15; // more land than sea
+      cont -= 0.35 * smooth(110, 30, out);
+      cont -= 0.55 * smooth(WORLD_MAX_BOUND - 90, WORLD_MAX_BOUND - 15, Math.max(Math.abs(wx), Math.abs(wz)));
+
+      const score = WHIMSY.map((_, i) => this.noise2D(qx * 0.0042 + 31.7 * i + 5.2, qz * 0.0042 - 47.3 * i + 9.1));
+      let kind = 0;
+      for (let i = 1; i < 3; i++) if (score[i] > score[kind]) kind = i;
+      const second = Math.max(...score.filter((_, i) => i !== kind));
+      const strength = smooth(0, 0.07, score[kind] - second);
+
+      let h = spline(OUTER_CURVE, cont);
+      const landness = smooth(0.46, 0.53, cont);
+      h += (this.fbmN(wx, wz, 0.011, 3, 3333) - 0.5) * lerp(14, 4, landness);
+      let relief = 0;
+      if (landness > 0) {
+        if (kind === 0) {
+          // Lollipop Hills: round domes, like gumdrops under a tablecloth.
+          const C = 34, gx = Math.floor(wx / C), gz = Math.floor(wz / C);
+          for (let i = gx - 1; i <= gx + 1; i++) {
+            for (let j = gz - 1; j <= gz + 1; j++) {
+              if (this.hash2(i + 0.5, j + 7.25) < 0.25) continue;
+              const px = (i + 0.2 + 0.6 * this.hash2(i + 0.25, j)) * C, pz = (j + 0.2 + 0.6 * this.hash2(i, j + 0.25)) * C;
+              const r = 11 + 8 * this.hash2(i + 0.75, j + 0.5);
+              const d2 = ((wx - px) ** 2 + (wz - pz) ** 2) / (r * r);
+              if (d2 < 1) relief = Math.max(relief, (1 - d2) * r * 0.62);
+            }
+          }
+        } else if (kind === 1) {
+          // Glowcap Hollow: broad flat steps, like shelves of fungus.
+          const n = this.fbmN(wx, wz, 0.016, 3, 3457) * 9;
+          relief = (Math.floor(n) + smooth(0.55, 1, n - Math.floor(n))) * 2 - 6;
+        } else {
+          // Patchwork Prairie: each square is stuffed, highest in the middle.
+          const u = ((wx % QUILT) + QUILT) % QUILT / QUILT, v = ((wz % QUILT) + QUILT) % QUILT / QUILT;
+          relief = 1 + 2.6 * Math.sqrt(16 * u * (1 - u) * v * (1 - v));
+        }
+      }
+      h += relief * landness * strength;
+      if (cont > 0.5 && h < SEA_LEVEL + 1) h = SEA_LEVEL + 1; // hollows stay dry
+      if (out < 60) {
+        const seam = this.column(Math.max(MID_MIN_BOUND + 1, Math.min(MID_MAX_BOUND - 1, wx)),
+                                 Math.max(MID_MIN_BOUND + 1, Math.min(MID_MAX_BOUND - 1, wz)));
+        h = lerp(seam.height, h, smooth(0, 60, out));
+      }
+
+      const height = Math.max(MIN_Y + 10, Math.min(MAX_Y - 4, Math.floor(h)));
+      const whimsy = height >= SEA_LEVEL ? kind + 1 : 0; // 1-3, or 0 under water
+      const biome = whimsy ? WHIMSY[kind] : height < SEA_LEVEL - 22 ? 'Deep Ocean' : 'Ocean';
+      const vast = smooth(0.44, 0.56, this.noise2D(wx * 0.0045 + 17.3, wz * 0.0045 - 61.9));
+      return { height, biome, cont, desertness: 0, mountain: 0, river: 0, temp: 0.5, moist: 0.5, outer: 1, vast, whimsy };
+    }
+
+    // The block on top of a column in the whimsical ring.
+    whimsySurface(col, wx, wz) {
+      if (col.whimsy === 1) return SUGAR_GRASS_ID;
+      if (col.whimsy === 2) return MOON_MOSS_ID;
+      const u = ((wx % QUILT) + QUILT) % QUILT, v = ((wz % QUILT) + QUILT) % QUILT;
+      // White running stitches along the seams, a gap after every two.
+      if ((u === 0 && v % 3 !== 2) || (v === 0 && u % 3 !== 2)) return 21;
+      return QUILT_BASE + Math.floor(this.hash2(Math.floor(wx / QUILT) + 0.5, Math.floor(wz / QUILT) + 0.25) * 4);
+    }
+
+    // Everything that stands on it: lollipops, candy canes and gumdrops; giant
+    // glowing mushrooms and their sprouts; yarn balls and buttons. At most one
+    // big thing per GRID square. They are wider than a tree and may cross chunk
+    // borders, so each chunk draws its share of all those near it, always in
+    // the same order.
+    growWhimsy(data, cx, cz, colAt) {
+      const S = CHUNK_SIZE, GRID = 10, REACH = 7;
+      const x0 = cx * S, z0 = cz * S;
+      if (x0 - REACH > MID_MIN_BOUND && x0 + S + REACH < MID_MAX_BOUND && z0 - REACH > MID_MIN_BOUND && z0 + S + REACH < MID_MAX_BOUND) return;
+      const idx = (lx, y, lz) => ((y - MIN_Y) * S + lz) * S + lx;
+      const far = (wx, wz) => wx < MID_MIN_BOUND || wx > MID_MAX_BOUND || wz < MID_MIN_BOUND || wz > MID_MAX_BOUND;
+      const put = (wx, y, wz, id) => {
+        const lx = wx - x0, lz = wz - z0;
+        if (lx < 0 || lx >= S || lz < 0 || lz >= S || y >= MAX_Y || !far(wx, wz)) return;
+        const i = idx(lx, y, lz);
+        if (data[i] === 0) data[i] = id;
+      };
+      const g0 = Math.floor((x0 - REACH) / GRID), g1 = Math.floor((x0 + S + REACH) / GRID);
+      const k0 = Math.floor((z0 - REACH) / GRID), k1 = Math.floor((z0 + S + REACH) / GRID);
+      for (let gx = g0; gx <= g1; gx++) {
+        for (let gz = k0; gz <= k1; gz++) {
+          const rnd = (n) => this.hash3(gx, n, gz, 57);
+          if (rnd(0) > 0.55) continue;
+          const wx = gx * GRID + 1 + Math.floor(rnd(1) * 8), wz = gz * GRID + 1 + Math.floor(rnd(2) * 8);
+          if (!far(wx, wz) || Math.max(Math.abs(wx), Math.abs(wz)) > WORLD_MAX_BOUND - 20) continue;
+          const col = this.column(wx, wz);
+          if (!col.whimsy || col.height <= SEA_LEVEL) continue;
+          const y0 = col.height + 1, roll = rnd(3), size = rnd(4), alongX = rnd(5) < 0.5;
+          // Flat pictures stand facing along x or z.
+          const flat = (a, y, id) => (alongX ? put(wx + a, y, wz, id) : put(wx, y, wz + a, id));
+          if (col.whimsy === 1) {
+            const candy = rnd(6) < 0.5 ? CHERRY_CANDY_ID : MINT_CANDY_ID;
+            if (roll < 0.55) {
+              // Lollipop: a tall stick and a round, swirled head.
+              const r = 2 + Math.floor(size * 3), stick = 4 + Math.floor(rnd(7) * 5), cy = y0 + stick + r;
+              for (let a = -r; a <= r; a++) {
+                for (let b = -r; b <= r; b++) {
+                  const d = Math.hypot(a, b);
+                  if (d > r + 0.3) continue;
+                  const swirl = Math.atan2(b, a) / (Math.PI * 2) * 2 + d / 2.6;
+                  flat(a, cy + b, swirl - Math.floor(swirl) < 0.5 ? candy : 21);
+                }
+              }
+              for (let y = y0; y < cy; y++) put(wx, y, wz, 21);
+            } else if (roll < 0.75) {
+              // Candy cane, hooked over at the top.
+              const tall = 6 + Math.floor(size * 4);
+              for (let y = 0; y < tall; y++) flat(0, y0 + y, CANDY_CANE_ID);
+              for (const [a, b] of [[1, 0], [2, 0], [3, -1], [3, -2]]) flat(a, y0 + tall - 1 + b, CANDY_CANE_ID);
+            } else {
+              // A gumdrop.
+              const r = 1.6 + size * 1.6;
+              for (let a = -3; a <= 3; a++) for (let c = -3; c <= 3; c++) for (let b = -2; b <= 4; b++) {
+                if (a * a + c * c + (Math.max(0, b) * 0.85) ** 2 <= r * r) put(wx + a, y0 + b, wz + c, GUMDROP_ID);
+              }
+            }
+          } else if (col.whimsy === 2) {
+            // Giant glowcap: a stem under a domed cap with a lip round its rim.
+            const r = 3 + Math.floor(size * 3), stem = 4 + Math.floor(rnd(7) * 8);
+            const cap = roll < 0.5 ? VIOLET_CAP_ID : AZURE_CAP_ID, top = y0 + stem;
+            for (let a = -r; a <= r; a++) {
+              for (let c = -r; c <= r; c++) {
+                const d = Math.hypot(a, c);
+                if (d > r + 0.3) continue;
+                const rise = Math.round(Math.sqrt(Math.max(0, 1 - (d / (r + 0.5)) ** 2)) * r * 0.55);
+                put(wx + a, top + rise, wz + c, cap);
+                if (d > r - 1) for (let y = top - 1; y < top + rise; y++) put(wx + a, y, wz + c, cap);
+              }
+            }
+            for (let y = y0; y < top + Math.round(r * 0.55); y++) put(wx, y, wz, GLOWCAP_STEM_ID);
+          } else if (roll < 0.7) {
+            // Yarn ball: up on a wooden needle, or on the ground with two
+            // needles stuck through it.
+            const yarn = rnd(6) < 0.5 ? PINK_YARN_ID : TEAL_YARN_ID;
+            const up = roll < 0.45, r = 2 + size * 1.5, stick = up ? 4 + Math.floor(rnd(7) * 4) : 0;
+            const cy = y0 + stick + Math.floor(r);
+            if (up) for (let y = y0; y < cy; y++) put(wx, y, wz, BIRCH_LOG_ID);
+            else for (let k = -5; k <= 5; k++) {
+              flat(k, cy + 1 + k, BIRCH_LOG_ID);
+              flat(-k, cy + 1 + k, BIRCH_LOG_ID);
+            }
+            for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) for (let c = -4; c <= 4; c++) {
+              if (a * a + b * b + c * c <= r * r) put(wx + a, cy + b, wz + c, yarn);
+            }
+          } else {
+            // A giant button standing on its edge, with four holes.
+            const r = 3 + Math.floor(size * 2);
+            for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
+              if (a * a + b * b > (r + 0.3) ** 2 || (Math.abs(a) === 1 && Math.abs(b) === 1)) continue;
+              flat(a, y0 + r - 1 + b, BUTTON_ID);
+            }
+          }
+        }
+      }
+      // Little glowcap sprouts between the big ones, thick in some places, and
+      // small wild lollipops, which keep mostly to patches of their own.
+      for (let lx = 0; lx < S; lx++) {
+        for (let lz = 0; lz < S; lz++) {
+          const col = colAt(lx, lz), wx = x0 + lx, wz = z0 + lz;
+          if (col.whimsy === 1 && col.height > SEA_LEVEL && data[idx(lx, col.height, lz)] === SUGAR_GRASS_ID) {
+            const bed = smooth(0.62, 0.85, this.noise2D(wx * 0.05 - 14.1, wz * 0.05 + 22.7));
+            if (this.hash2(wx * 3.1 + 0.2, wz * 2.3 + 0.9) < 0.0008 + 0.03 * bed) put(wx, col.height + 1, wz, WILD_LOLLY_ID);
+            continue;
+          }
+          if (col.whimsy !== 2 || col.height <= SEA_LEVEL || data[idx(lx, col.height, lz)] !== MOON_MOSS_ID) continue;
+          const patch = smooth(0.5, 0.8, this.noise2D(wx * 0.07 + 3.3, wz * 0.07 - 8.8));
+          if (this.hash2(wx * 2.7 + 0.4, wz * 3.3 + 0.6) < 0.008 + 0.09 * patch) put(wx, col.height + 1, wz, GLOWCAP_SPROUT_ID);
+        }
+      }
     }
 
     getSurfaceHeight(wx, wz) {
@@ -1191,13 +1407,14 @@
             sub = surf === CLAY_ID ? CLAY_ID : 8;
             subDepth = 2;
           }
+          else if (col.whimsy) { surf = this.whimsySurface(col, wx, wz); sub = col.whimsy === 3 ? 21 : 2; subDepth = 2; }
           else if (desert) { surf = 8; sub = 8; subDepth = 5; }
           else if (beach) { surf = 8; sub = 8; }
           else if (col.biome === 'Snow Taiga') { surf = 20; sub = 2; }
           else { surf = 1; sub = 2; }
 
           // Caves may reach up to here (entrances open to the sky on land).
-          const entrance = !underwater && col.river < 0.05 && top > SEA_LEVEL + 2 &&
+          const entrance = !underwater && !col.whimsy && col.river < 0.05 && top > SEA_LEVEL + 2 &&
                            this.noise2D(wx * 0.03 + 91, wz * 0.03 - 47) > 0.78;
           const caveTop = underwater || col.river > 0.05 ? top - 10 : (entrance ? top : top - 6);
 
@@ -1255,6 +1472,7 @@
       this.carveStructures(data, cx, cz);
       this.growPlants(data, cx, cz, colAt);
       this.growSeaPlants(data, cx, cz, colAt);
+      this.growWhimsy(data, cx, cz, colAt);
       this.buildSkyFortress(data, cx, cz);
       return data;
     }
@@ -1450,6 +1668,10 @@
 
   const api = {
     SCORCHED_STONE_ID, GRAVEL_ID, CACTUS_ID, CLAY_ID, CURRENT_GEN,
+    WHIMSY, SUGAR_GRASS_ID, CANDY_CANE_ID, CHERRY_CANDY_ID, MINT_CANDY_ID, GUMDROP_ID, GUMDROP_CANDY_ID,
+    MOON_MOSS_ID, GLOWCAP_STEM_ID, VIOLET_CAP_ID, AZURE_CAP_ID, GLOWCAP_SPROUT_ID, QUILT_BASE, PINK_YARN_ID, TEAL_YARN_ID, BUTTON_ID,
+    WILD_LOLLY_ID, BOOM_LOLLY_ID, LOLLY_REACH, LOLLY_FUSE, LOLLY_RADIUS, LOLLY_DAMAGE, LOLLY_STICKY,
+    CAP_LIGHT, SPROUT_LIGHT, BOUNCY, SOFT, MID_MIN_BOUND, MID_MAX_BOUND,
     OLD_RADIUS_CHUNKS, OLD_MIN_BOUND, OLD_MAX_BOUND, SKY_FORTRESS,
     BISCUIT_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID, RAW_PORKCHOP_ID, RAW_STEAK_ID,
     STICKPOWMAN, STICKPOWMAN_HP, STICKPOWMAN_HEIGHT, STICKPOWMAN_RANGE, STICKPOWMAN_VOLLEY,

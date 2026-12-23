@@ -12,7 +12,8 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 15;
+const PROTOCOL = 16;
+const LOLLY_KINDS = new Set(['wild', 'lolly']); // explosives that aren't TNT: a wild lollipop, a harvested one
 
 const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');
 const V = require('../public/shared/voxel-shared.js');
@@ -552,7 +553,7 @@ const handlers = {
   prime(ws, msg) {
     if (![msg.x, msg.y, msg.z].every(isInt)) return;
     const fuse = Math.max(0.2, Math.min(10, Number(msg.fuse) || V.TNT_FUSE));
-    broadcast({ t: 'prime', x: msg.x, y: msg.y, z: msg.z, fuse }, ws);
+    broadcast({ t: 'prime', x: msg.x, y: msg.y, z: msg.z, fuse, k: LOLLY_KINDS.has(msg.k) ? msg.k : undefined }, ws);
   },
 
   // The TNT went off (its blocks come as edits): mobs are hurt here, and the
@@ -560,7 +561,8 @@ const handlers = {
   boom(ws, msg) {
     if (![msg.x, msg.y, msg.z].every(isInt)) return;
     sim.onBoom(playerOf(ws), msg.x, msg.y, msg.z);
-    broadcast({ t: 'boom', x: msg.x, y: msg.y, z: msg.z, by: clients.get(ws).name }, ws);
+    broadcast({ t: 'boom', x: msg.x, y: msg.y, z: msg.z, by: clients.get(ws).name,
+      k: LOLLY_KINDS.has(msg.k) ? msg.k : undefined }, ws);
   },
 
   // A player dropped or spilled an item.
@@ -646,6 +648,7 @@ const handlers = {
       : cause === 'fall' ? `${c.name} fell from a high place`
       : cause === 'starve' ? `${c.name} starved to death`
       : cause === 'tnt' ? `${c.name} blew up`
+      : cause === 'lolly' ? `${c.name} got too close to a lollipop`
       : cause.startsWith('tnt:') ? `${c.name} was blown up by ${other}'s TNT`
       : mobName[cause] ? `${c.name} was slain by ${mobName[cause]}`
       : `${c.name} died`;

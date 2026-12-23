@@ -70,6 +70,21 @@ WHAT YOU CAN DO TOGETHER
     bottom slot next to the picture of you. Only a shield fits there.
     Sneak to raise it and stand up to lower it. While it's up it stops
     hits and arrows coming from in front of you, but not from behind.
+  * Explore! The world is over 5000 blocks across. Out past the old
+    edge (X or Z beyond 1700) are the Lollipop Hills, Glowcap Hollow,
+    where you can bounce on giant glowing mushrooms, and the Patchwork
+    Prairie, where the ground is a quilt.
+  * A square sun crosses the sky by day and a square moon by night,
+    always opposite each other. They rise in the east (X goes up) and
+    set in the west, so you can use them to find your way.
+  * There are achievements for visiting every kind of land.
+  * Beware of the SMALL lollipops in the Lollipop Hills. Get close and
+    they fizz, then explode. You have a second and a half to dig it up
+    or face it with your shield raised. One you dig up works like TNT:
+    put it down and right-click it.
+  * Follow the achievements in the menu (Esc). They lead you, one step
+    at a time, to a Mysterious Egg in a far corner of the world, and
+    then on to what comes after it.
   * Keep the Rainbow Egg warm in an incubator for a minute and see
     what hatches. Be nice to it. Mostly.
 
