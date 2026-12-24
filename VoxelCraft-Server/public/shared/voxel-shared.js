@@ -147,7 +147,45 @@
     const s = p.head ? -1 : 1;
     return [x + dx * s, y, z + dz * s, bedId(p.dir, !p.head)];
   }
+  // Doors: the Door item (69) is placed as two halves, one on top of the other:
+  // a thin panel along one edge of the cell. dir (into BED_DIRS) is the way the
+  // player faced when placing it. Closed, the panel stands across the near edge;
+  // open, it has swung on its left-hand hinge to lie along the left edge.
+  // id = DOOR_BASE + dir * 4 + (open ? 2 : 0) + (top ? 1 : 0).
+  const DOOR_ID = 69;
+  const DOOR_BASE = 134;             // 134-149
+  const DOOR_THICK = 3 / 16;
+  const IS_DOOR = new Uint8Array(256);
+  for (let i = 0; i < 16; i++) IS_DOOR[DOOR_BASE + i] = 1;
+  const doorId = (dir, open, top) => DOOR_BASE + dir * 4 + (open ? 2 : 0) + (top ? 1 : 0);
+  // { dir, open, top } of a door half, or null for any other block.
+  function doorPart(id) {
+    if (!IS_DOOR[id]) return null;
+    const k = id - DOOR_BASE;
+    return { dir: k >> 2, open: (k & 2) !== 0, top: (k & 1) === 1 };
+  }
+  // Are these the two halves of one door (open or not)?
+  function sameDoor(idA, idB) {
+    const a = doorPart(idA), b = doorPart(idB);
+    return !!a && !!b && a.dir === b.dir && a.top !== b.top;
+  }
+  // Where a door half's panel is inside its cell: [x0, z0, x1, z1].
+  const DOOR_PANELS = [];
+  for (let i = 0; i < 16; i++) {
+    const [fx, fz] = BED_DIRS[i >> 2];
+    // The edge it lies along: the near one, or the left one when open.
+    const [ex, ez] = (i & 2) ? [fz, -fx] : [-fx, -fz];
+    DOOR_PANELS.push([ex > 0 ? 1 - DOOR_THICK : 0, ez > 0 ? 1 - DOOR_THICK : 0,
+                      ex < 0 ? DOOR_THICK : 1, ez < 0 ? DOOR_THICK : 1]);
+  }
+  const doorPanel = (id) => DOOR_PANELS[id - DOOR_BASE];
+  // Is world point (x, z) inside the panel of door block `id` in its cell?
+  function inDoorPanel(id, x, z) {
+    const p = doorPanel(id), lx = x - Math.floor(x), lz = z - Math.floor(z);
+    return lx >= p[0] && lx <= p[2] && lz >= p[1] && lz <= p[3];
+  }
   const PASSABLE = new Uint8Array(256);
+  for (let i = 0; i < 16; i++) if (i & 2) PASSABLE[DOOR_BASE + i] = 1; // an open door is never in the way
   for (let id = 0; id < 256; id++) if (IS_TORCH[id]) PASSABLE[id] = 1;
   PASSABLE[LADDER_ID] = 1;
   PASSABLE[ROPE_ID] = 1;
@@ -417,6 +455,13 @@
     return y;
   }
 
+  // Does block `id` stop something at the exact point (x, z) in its cell? Like "solid",
+  // except that only the panel of a closed door is in the way, not its whole cell.
+  function blocksPoint(id, x, z) {
+    if (id === 0 || IS_WATER[id] || PASSABLE[id]) return false;
+    return !IS_DOOR[id] || inDoorPanel(id, x, z);
+  }
+
   // ---- Darkness, for hostile spawning ----------------------------------------
   // Hostiles spawn only where the light level is 0: no torch, lantern or lit
   // furnace light reaching the spot, and no daylight. Daylight is a straight
@@ -447,6 +492,7 @@
     }
     LIGHT_THRU[71] = 1; // a chest is smaller than its cell
     for (let i = 0; i < 8; i++) LIGHT_THRU[BED_BASE + i] = 1; // so is a bed
+    for (let i = 0; i < 16; i++) LIGHT_THRU[DOOR_BASE + i] = 1; // and a door
     LIGHT_THRU[EGG_ID] = LIGHT_THRU[INCUBATOR_ID] = LIGHT_THRU[INCUBATOR_EGG_ID] = 1;
     thruReady = true;
   }
@@ -685,15 +731,16 @@
 
   // Advance an arrow; calls hit(x, y, z) after each small sub-step so fast
   // arrows can't skip through a mob. Returns 'block' if it stuck into the
-  // world, whatever hit() returned if that was truthy, or null.
+  // world, whatever hit() returned if that was truthy, or null. isSolid gets
+  // the cell and then the exact point (a door is thinner than its cell).
   function stepArrow(a, dt, isSolid, hit) {
     const speed = Math.hypot(a.vx, a.vy, a.vz);
-    const n = Math.max(1, Math.ceil(speed * dt / 0.25));
+    const n = Math.max(1, Math.ceil(speed * dt / 0.15));
     const h = dt / n;
     for (let i = 0; i < n; i++) {
       a.vy -= ARROW_GRAVITY * h;
       const nx = a.x + a.vx * h, ny = a.y + a.vy * h, nz = a.z + a.vz * h;
-      if (isSolid(Math.floor(nx), Math.floor(ny), Math.floor(nz)) || ny < MIN_Y + 2) return 'block';
+      if (isSolid(Math.floor(nx), Math.floor(ny), Math.floor(nz), nx, nz) || ny < MIN_Y + 2) return 'block';
       a.x = nx; a.y = ny; a.z = nz;
       if (hit) {
         const r = hit(a.x, a.y, a.z);
@@ -1685,6 +1732,7 @@
     TORCH_ID, WATER_ID, FURNACE_ID, DAY_LENGTH_SECONDS,
     WALL_TORCH_BASE, WALL_TORCH_DIRS, IS_TORCH,
     BED_ID, BED_BASE, BED_DIRS, IS_BED, bedId, bedPart, bedOtherHalf,
+    DOOR_ID, DOOR_BASE, IS_DOOR, doorId, doorPart, sameDoor, doorPanel, inDoorPanel, blocksPoint,
     STRING_ID, LADDER_ID, ROPE_ID, PASSABLE, CLIMBABLE, leadsIntoWater, shoreYaw, landSpawnY,
     EMIT, FURNACE_LIGHT, exposedToSky, blockLit, isDarkSpot, hostileSpawnY,
     SMELT_RECIPES, FUEL_VALUES, SMELT_SECONDS, furnaceCanOutput, tickFurnace,

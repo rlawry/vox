@@ -12,7 +12,7 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 16;
+const PROTOCOL = 17;
 const LOLLY_KINDS = new Set(['wild', 'lolly']); // explosives that aren't TNT: a wild lollipop, a harvested one
 
 const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');

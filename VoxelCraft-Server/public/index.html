@@ -570,6 +570,17 @@
   .block-swatch.sprout-swatch::after { content: '🍄'; font-size: 20px; line-height: 1.2; filter: hue-rotate(250deg); display: block; text-align: center; }
   .block-swatch.lolly-swatch { border: none; box-shadow: none; background: none; }
   .block-swatch.lolly-swatch::after { content: '🍭'; font-size: 20px; line-height: 1.2; display: block; text-align: center; }
+  /* Door: a wooden door with two windows and a handle */
+  .block-swatch.door-swatch {
+    border: none;
+    box-shadow: none;
+    background:
+      linear-gradient(#cbe9f5, #cbe9f5) 8px 4px / 4px 6px no-repeat,
+      linear-gradient(#cbe9f5, #cbe9f5) 14px 4px / 4px 6px no-repeat,
+      linear-gradient(#3b2a1a, #3b2a1a) 17px 14px / 2px 3px no-repeat,
+      linear-gradient(#7a5530, #7a5530) 8px 18px / 10px 5px no-repeat,
+      linear-gradient(#a5763f, #a5763f) center 1px / 16px 24px no-repeat;
+  }
   /* Ladder: two rails and rungs */
   .block-swatch.ladder-swatch {
     border: none;
@@ -1313,7 +1324,7 @@
       <b>Space</b><span>Jump &middot; double-tap in Creative to fly</span>
       <b>Shift</b><span>Sneak (won't walk off ledges) &middot; raise shield &middot; fly down</span>
       <b>Left mouse (hold)</b><span>Mine blocks &middot; attack</span>
-      <b>Right mouse</b><span>Place &middot; use crafting table (3x3 crafting) / furnace / TNT &middot; eat</span>
+      <b>Right mouse</b><span>Place &middot; use crafting table (3x3 crafting) / furnace / door / TNT &middot; eat</span>
       <b>1&ndash;9 / Scroll</b><span>Pick hotbar slot</span>
       <b>Ride a pig</b><span>Right-click a pig with a saddle, right-click again to get on &middot; Shift to get off</span>
       <b>Q</b><span>Drop held item</span>
@@ -1350,7 +1361,7 @@
 
         <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">
           Recipe Book <span id="recipe-count" style="font-weight:normal;"></span>
-          <span style="font-weight:normal; font-size:10.5px;">(pick one to lay it out, again for more; red = still needed)</span>
+          <span style="font-weight:normal; font-size:10.5px;">(pick one, then click the result to make it, again and again; red = still needed)</span>
         </div>
         <div class="recipe-list" id="recipe-list"></div>
       </div>
@@ -1498,7 +1509,7 @@
   // The game is always played on a server: open it from the address the
   // server window shows (http://...), then join the shared world.
   // =========================================================================
-  const NET_PROTOCOL = 16; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 17; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -2588,6 +2599,7 @@
     blockBreak() { this.noise(0.14, 650, 0.22); this.tone(185, 75, 0.12, 'square', 0.1); }
     dig()        { this.noise(0.055, 380, 0.075); }
     blockPlace() { this.tone(240, 140, 0.08, 'triangle', 0.16); }
+    door(open)   { this.tone(open ? 170 : 230, open ? 260 : 130, 0.13, 'sawtooth', 0.06); this.noise(0.07, open ? 700 : 420, 0.14); }
     swing()      { this.noise(0.09, 1600, 0.09); }
     hurt()       { this.tone(210, 85, 0.18, 'sawtooth', 0.2); }
     shieldBlock(){ this.noise(0.1, 900, 0.22); this.tone(150, 110, 0.12, 'square', 0.12); }
@@ -2657,6 +2669,9 @@
     73: { name: 'Birch Leaves',   isBlock: true,  tex: 40, drop: 73, swatch: '#79a843', hardness: 0.35 },
     // Sleep in it at night and you come back to it when you die.
     70: { name: 'Bed',            isBlock: true,  tex: 34, drop: 70, swatch: '#b91c1c', hardness: 0.8,  toolClass: 'axe' },
+    // Two blocks tall. Right-click to open and close it.
+    69: { name: 'Door',           isBlock: true,  tex: 85, drop: 69, swatch: '#a5763f', hardness: 2.0,  toolClass: 'axe',
+          swatchClass: 'door-swatch' },
     25: { name: 'Glow Torch',     isBlock: true,  tex: 28, drop: 25, swatch: '#fcd34d', lightLevel: 24, hardness: 0.05,
           passable: true, swatchClass: 'torch-swatch' },
     // Climbing: walk into one, then move forward or jump to go up, sneak to go
@@ -2776,6 +2791,8 @@
   // The two halves of a placed bed (see VoxelShared.BED_BASE): world blocks
   // only; breaking either half gives back one Bed.
   for (let i = 0; i < 8; i++) ITEMS[VoxelShared.BED_BASE + i] = { ...ITEMS[70], drop: 70 };
+  // The halves of a placed door (see VoxelShared.DOOR_BASE), the same way.
+  for (let i = 0; i < 16; i++) ITEMS[VoxelShared.DOOR_BASE + i] = { ...ITEMS[69], tex: i & 1 ? 84 : 85, drop: 69 };
   // Sea floor plants: world blocks only, growing in still water (see
   // VoxelShared.SEAGRASS_ID). The cell draws as water with the plant inside;
   // breaking the plant leaves plain water behind and drops nothing.
@@ -2805,6 +2822,7 @@
   const IS_WATER = VoxelShared.IS_WATER;
   const BUCKET_ID = 53, WATER_BUCKET_ID = 54;
   const { BED_ID, IS_BED, BED_DIRS, bedId, bedPart, bedOtherHalf } = VoxelShared;
+  const { DOOR_ID, IS_DOOR, doorId, doorPart, sameDoor, doorPanel, inDoorPanel } = VoxelShared;
   const { SEAGRASS_ID, KELP_ID, IS_SEA_PLANT } = VoxelShared;
   const { BISCUIT_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID } = VoxelShared;
   const CHEST_ID = VoxelShared.CHEST_ID, CHEST_SLOTS = VoxelShared.CHEST_SLOTS;
@@ -2824,6 +2842,7 @@
     { name: 'Crafting Table',     ingredients: [{ id: 6, count: 4 }], output: { id: 12, count: 1 } },
     { name: 'Furnace',            ingredients: [{ id: 4, count: 8 }], output: { id: 13, count: 1 } },
     { name: 'Chest',              ingredients: [{ id: 6, count: 8 }], output: { id: 71, count: 1 } },
+    { name: 'Door (x3)',          ingredients: [{ id: 6, count: 6 }], output: { id: 69, count: 3 } },
     { name: 'Glow Lantern (x4)',  ingredients: [{ id: 31, count: 1 }, { id: 30, count: 1 }], output: { id: 24, count: 4 } },
     { name: 'Glow Torch (x4)',    ingredients: [{ id: 24, count: 1 }, { id: 30, count: 1 }], output: { id: 25, count: 4 } },
 
@@ -2895,6 +2914,7 @@
     'Crafting Table': ['PP', 'PP'],
     'Furnace': ['CCC', 'C C', 'CCC'],
     'Chest': ['PPP', 'P P', 'PPP'],
+    'Door (x3)': ['PP', 'PP', 'PP'],
     'Glow Lantern (x4)': ['K', 'S'],
     'Glow Torch (x4)': ['L', 'S'],
     ...toolShapes('Wooden', 'P'), ...toolShapes('Stone', 'C'), ...toolShapes('Iron', 'I'), ...toolShapes('Diamond', 'D'),
@@ -3517,6 +3537,26 @@
         rect(83, x, y, 1, 1, k - Math.floor(k) < 0.5 ? '#f0386b' : '#fff1f5');
       }
     }
+    // 84, 85: Door, top (with see-through windows) and bottom; 86: its edges.
+    // The hinge is on the left of the tile, the handle on the right.
+    for (const t of [84, 85]) {
+      fillNoise(t, '#a5763f', 8);
+      rect(t, 0, 0, 1, 16, '#7a5530'); rect(t, 15, 0, 1, 16, '#7a5530');
+      rect(t, 5, 0, 1, 16, '#946835'); rect(t, 10, 0, 1, 16, '#946835');
+    }
+    rect(84, 0, 0, 16, 1, '#7a5530');
+    rect(85, 0, 15, 16, 1, '#7a5530');
+    for (const x of [3, 9]) {
+      const [tx, ty] = tileXY(84);
+      rect(84, x - 1, 2, 6, 8, '#7a5530');
+      ctx.clearRect(tx + x, ty + 3, 4, 6);
+      rect(84, x, 5, 4, 1, '#7a5530');
+    }
+    rect(84, 0, 12, 2, 2, '#52525b');
+    rect(85, 0, 11, 2, 2, '#52525b');
+    rect(85, 3, 4, 10, 8, '#7a5530'); rect(85, 4, 5, 8, 6, '#b4854b');
+    rect(85, 13, 0, 2, 2, '#3b2a1a'); rect(84, 13, 14, 2, 2, '#3b2a1a');
+    fillNoise(86, '#8a6236', 8);
 
     return c;
   }
@@ -3788,6 +3828,7 @@
   LIGHT_PASSABLE[VoxelShared.WILD_LOLLY_ID] = LIGHT_PASSABLE[VoxelShared.BOOM_LOLLY_ID] = 1;
   LIGHT_PASSABLE[CHEST_ID] = 1; // a chest is a little smaller than its cell
   for (let id = 0; id < 256; id++) if (bedPart(id)) LIGHT_PASSABLE[id] = 1; // a bed is half height
+  for (let id = 0; id < 256; id++) if (IS_DOOR[id]) LIGHT_PASSABLE[id] = 1; // a door is thin
   LIGHT_PASSABLE[EGG_ID] = LIGHT_PASSABLE[INCUBATOR_ID] = LIGHT_PASSABLE[INCUBATOR_EGG_ID] = 1;
 
   // Blocks that do not hide the faces of the blocks next to them.
@@ -3800,6 +3841,7 @@
   SEE_THROUGH[VoxelShared.WILD_LOLLY_ID] = SEE_THROUGH[VoxelShared.BOOM_LOLLY_ID] = 1;
   SEE_THROUGH[CHEST_ID] = 1;
   for (let id = 0; id < 256; id++) if (bedPart(id)) SEE_THROUGH[id] = 1;
+  for (let id = 0; id < 256; id++) if (IS_DOOR[id]) SEE_THROUGH[id] = 1;
   SEE_THROUGH[EGG_ID] = SEE_THROUGH[INCUBATOR_ID] = SEE_THROUGH[INCUBATOR_EGG_ID] = 1;
 
   // Flat emission table for the hot lighting loop; id 13 (Furnace) is stateful
@@ -4036,7 +4078,12 @@
       // padded neighbourhood is relit. Rebuilds are amortised across frames.
       // Block light reaches further than sky light, so the wider ring is only
       // relit when an emitter is involved or within range.
-      if (prevId !== blockId) {
+      // A door swinging lets the same light through as before: setBlockRaw
+      // already asked for its own chunk to be redrawn, and that's enough.
+      const swung = IS_DOOR[prevId] && IS_DOOR[blockId];
+      if (swung && prevId !== blockId && !doorPart(blockId).top &&
+          Math.hypot(wx + 0.5 - player.x, y - player.y, wz + 0.5 - player.z) < 24) sfx.door(doorPart(blockId).open);
+      if (prevId !== blockId && !swung) {
         const wide = MAY_EMIT[prevId] || MAY_EMIT[blockId] || this.hasEmittersNear(wx, wz);
         this.markLightDirtyAround(wx, wz, wide ? BLOCK_PAD : LIGHT_PAD);
       }
@@ -4078,6 +4125,11 @@
       if (bedPart(prevId) && blockId !== prevId && !net.applyingRemote) {
         const [ox, oy, oz, oid] = bedOtherHalf(wx, y, wz, prevId);
         if (this.getBlock(ox, oy, oz) === oid) this.setBlock(ox, oy, oz, 0);
+      }
+      // So is a door.
+      if (IS_DOOR[prevId] && !IS_DOOR[blockId] && !net.applyingRemote) {
+        const oy = doorPart(prevId).top ? y - 1 : y + 1;
+        if (sameDoor(prevId, this.getBlock(wx, oy, wz))) this.setBlock(wx, oy, wz, 0);
       }
       // Kelp above a broken piece of kelp has nothing to grow from: it goes too.
       if (prevId === KELP_ID && blockId !== KELP_ID && !net.applyingRemote && this.getBlock(wx, y + 1, wz) === KELP_ID) {
@@ -4479,6 +4531,41 @@
         meshOpaque.n = n;
       };
 
+      // One half of a door: a thin panel, a hair inside its cell so it doesn't
+      // flicker against the wall beside it. Its picture runs from the hinge
+      // to the handle on both broad sides.
+      const emitDoor = (wx, y, wz, id, blockNorm, skyNorm) => {
+        const { dir, open, top } = doorPart(id);
+        const [fx, fz] = BED_DIRS[dir];
+        const [ax, az] = open ? [fx, fz] : [-fz, fx]; // from hinge to handle
+        const p = doorPanel(id), g = 0.004;
+        const x0 = wx + p[0] + g, z0 = wz + p[1] + g, x1 = wx + p[2] - g, z1 = wz + p[3] - g;
+        meshOpaque.reserve(36 * VERTEX_FLOATS);
+        const out = meshOpaque.a;
+        let n = meshOpaque.n;
+        for (let f = 0; f < 6; f++) {
+          if (f === (top ? 3 : 2)) continue; // where the halves meet
+          const d = FACE_DIRS[f];
+          const broad = d.dy === 0 && d.dx * ax + d.dz * az === 0;
+          const tile = broad ? (top ? 84 : 85) : 86;
+          const tc = tile % ATLAS_COLS, tr = Math.floor(tile / ATLAS_COLS);
+          for (let q = 0; q < 6; q++) {
+            const qi = QUAD_ORDER[q];
+            const v = d.verts[qi];
+            const px = v[0] ? x1 : x0, pz = v[2] ? z1 : z0;
+            const s = broad ? 0.5 + (px - wx - 0.5) * ax + (pz - wz - 0.5) * az : (qi === 0 || qi === 3) ? 0 : 1;
+            const t = (qi === 0 || qi === 1) ? 1 : 0;
+            out[n++] = px; out[n++] = y + v[1]; out[n++] = pz;
+            out[n++] = tc * uStep + eps + s * (uStep - 2 * eps);
+            out[n++] = tr * vStep + eps + t * (vStep - 2 * eps);
+            out[n++] = d.shade; out[n++] = d.shade; out[n++] = d.shade; out[n++] = 1;
+            out[n++] = blockNorm;
+            out[n++] = skyNorm;
+          }
+        }
+        meshOpaque.n = n;
+      };
+
       // A sea plant: two crossed planes of its tile, h tall, nudged a little
       // off centre so a meadow doesn't look like a grid.
       const emitCross = (wx, y, wz, h, tile, ox, oz, blockNorm, skyNorm) => {
@@ -4642,6 +4729,10 @@
             const bp = bedPart(bId);
             if (bp) {
               emitBed(wx, y, wz, bp, light[padIdx] / BLOCK_LIGHT_MAX, sky[padIdx] / MAX_LIGHT);
+              continue;
+            }
+            if (IS_DOOR[bId]) {
+              emitDoor(wx, y, wz, bId, light[padIdx] / BLOCK_LIGHT_MAX, sky[padIdx] / MAX_LIGHT);
               continue;
             }
             if (bId === CHEST_ID) {
@@ -5368,7 +5459,8 @@
       const bz = Math.floor(rz);
 
       const bId = world.getBlock(bx, by, bz);
-      if (bId !== 0 && (!IS_WATER[bId] || IS_SEA_PLANT[bId])) {
+      // (You can look past a door's panel, and through an open doorway.)
+      if (bId !== 0 && (!IS_WATER[bId] || IS_SEA_PLANT[bId]) && (!IS_DOOR[bId] || inDoorPanel(bId, rx, rz))) {
         return {
           x: bx, y: by, z: bz,
           nx: prevX - bx, ny: prevY - by, nz: prevZ - bz,
@@ -5384,7 +5476,8 @@
   // torches, ladders and ropes don't). Infinity if nothing within maxDist.
   function rayBlockDistance(ox, oy, oz, dir, maxDist) {
     for (let t = 0; t <= maxDist; t += 0.05) {
-      if (isSolidAt(Math.floor(ox + dir.x * t), Math.floor(oy + dir.y * t), Math.floor(oz + dir.z * t))) return t;
+      const x = ox + dir.x * t, z = oz + dir.z * t;
+      if (VoxelShared.blocksPoint(world.getBlock(Math.floor(x), Math.floor(oy + dir.y * t), Math.floor(z)), x, z)) return t;
     }
     return Infinity;
   }
@@ -5781,7 +5874,7 @@
         arrows.splice(i, 1);
         continue;
       }
-      if (VoxelShared.stepArrow(a, dt, isSolidAt, null) === 'block') {
+      if (VoxelShared.stepArrow(a, dt, (x, y, z, px, pz) => VoxelShared.blocksPoint(world.getBlock(x, y, z), px, pz), null) === 'block') {
         a.stuck = true;
         a.age = 0;
       } else if (a.fire && gfx.particles && particles.length < 400 && Math.random() < dt * 30) {
@@ -5899,6 +5992,15 @@
     return sawFlowing ? { flowingOnly: true } : null;
   }
 
+  // Open or close the door that has a half at t.
+  function toggleDoor(t) {
+    const d = doorPart(t.blockId);
+    const oy = d.top ? t.y - 1 : t.y + 1;
+    const other = world.getBlock(t.x, oy, t.z);
+    world.setBlock(t.x, t.y, t.z, doorId(d.dir, !d.open, d.top));
+    if (sameDoor(t.blockId, other)) world.setBlock(t.x, oy, t.z, doorId(d.dir, !d.open, !d.top));
+  }
+
   function useBucket(held, t) {
     if (held.id === BUCKET_ID) {
       const w = raycastWater(PLAYER_REACH);
@@ -5950,7 +6052,7 @@
       }
     }
 
-    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || t.blockId === BOOM_LOLLY_ID || IS_BED[t.blockId] || t.blockId === CHEST_ID ||
+    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || t.blockId === BOOM_LOLLY_ID || IS_BED[t.blockId] || IS_DOOR[t.blockId] || t.blockId === CHEST_ID ||
                          t.blockId === INCUBATOR_ID || t.blockId === INCUBATOR_EGG_ID);
     if (held && (held.id === BUCKET_ID || held.id === WATER_BUCKET_ID) && !usable) {
       useBucket(held, t);
@@ -5976,6 +6078,10 @@
       }
       if (IS_BED[t.blockId] && !player.crouching) { // sneak to place blocks against a bed
         trySleep(t);
+        return;
+      }
+      if (IS_DOOR[t.blockId] && !player.crouching) { // sneak to place blocks against a door
+        toggleDoor(t);
         return;
       }
       // The egg goes into an incubator, and can be taken back out.
@@ -6046,6 +6152,25 @@
           }
           placeId = bedId(d, false);
           head = [hx, py, hz, bedId(d, true)];
+        }
+        // A door stands on the floor where you clicked, across the side
+        // nearest you, and needs the space above it too.
+        if (held.id === DOOR_ID && !inBody && (into === 0 || IS_WATER[into])) {
+          const above = world.getBlock(px, py + 1, pz);
+          const aboveInBody = Math.abs((px + 0.5) - player.x) < 0.72 && Math.abs((pz + 0.5) - player.z) < 0.72 &&
+                              py + 1 >= Math.floor(player.y) && py + 1 <= Math.floor(player.y + 1.6);
+          if (!isSolidAt(px, py - 1, pz) || IS_DOOR[world.getBlock(px, py - 1, pz)]) {
+            showToast('A door needs a floor to stand on.');
+            return;
+          }
+          if (aboveInBody || py + 1 >= MAX_Y || !(above === 0 || IS_WATER[above])) {
+            showToast('A door needs a space two blocks high.');
+            return;
+          }
+          const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+          const d = Math.abs(fx) > Math.abs(fz) ? (fx > 0 ? 0 : 1) : (fz > 0 ? 2 : 3);
+          placeId = doorId(d, false, false);
+          head = [px, py + 1, pz, doorId(d, false, true)];
         }
         if (!inBody && (into === 0 || IS_WATER[into])) {
           world.setBlock(px, py, pz, placeId);
@@ -6172,6 +6297,13 @@
     return false;
   }
 
+  // Does a body at (px, pz), hw wide each way, touch the panel of the door
+  // block `id` in column (x, z)?
+  function touchesDoor(id, x, z, px, pz, hw) {
+    const p = doorPanel(id);
+    return px + hw > x + p[0] && px - hw < x + p[2] && pz + hw > z + p[1] && pz - hw < z + p[3];
+  }
+
   function collidesAt(px, py, pz) {
     const hw = 0.3;
     const h = game.mount ? 1.95 : player.crouching ? 1.48 : 1.75;
@@ -6181,7 +6313,13 @@
     for (let x = minX; x <= maxX; x++) {
       for (let y = minY; y <= maxY; y++) {
         for (let z = minZ; z <= maxZ; z++) {
-          if (isSolidAt(x, y, z)) return true;
+          if (!isSolidAt(x, y, z)) continue;
+          // Only a closed door's panel is in the way. One that was shut on
+          // you (you are already touching it) lets you step out of it.
+          const id = world.getBlock(x, y, z);
+          if (IS_DOOR[id] && (!touchesDoor(id, x, z, px, pz, hw) ||
+              (y >= Math.floor(player.y) && touchesDoor(id, x, z, player.x, player.z, hw)))) continue;
+          return true;
         }
       }
     }
@@ -7564,6 +7702,14 @@
       return [[[0, -0.02, 0], [0.045, 0.34, 0.045], hexRgb('#7a5530')],
               [[0, 0.18, 0], [0.085, 0.085, 0.085], hexRgb('#fcd34d'), true]];
     }
+    if (id === DOOR_ID) {
+      const wood = hexRgb('#a5763f'), trim = hexRgb('#7a5530');
+      return [[[0, 0, 0], [0.2, 0.4, 0.035], wood],
+              [[-0.045, 0.1, 0], [0.06, 0.1, 0.04], hexRgb('#cbe9f5')],
+              [[0.045, 0.1, 0], [0.06, 0.1, 0.04], hexRgb('#cbe9f5')],
+              [[0, -0.1, 0], [0.13, 0.12, 0.04], trim],
+              [[0.08, 0, 0], [0.02, 0.03, 0.055], hexRgb('#3b2a1a')]];
+    }
     if (id === LADDER_ID) {
       const rail = hexRgb('#5b3d1f'), rung = hexRgb('#b8945f');
       return [[[-0.09, 0, 0], [0.035, 0.42, 0.035], rail],
@@ -7991,14 +8137,17 @@
     // Target Block Selection Outline
     const target = raycastBlock(PLAYER_REACH);
     if (target) {
-      const bx = target.x + 0.5, by = target.y + 0.5, bz = target.z + 0.5;
-      const t = 0.012, s = 1.005; // bar thickness, length
-      for (const sx of [-0.5, 0.5]) {
-        for (const sy of [-0.5, 0.5]) appendColoredBox(dynColored, bx + sx, by + sy, bz, t, t, s, 0.1, 0.1, 0.1, 0.85);
-        for (const sz of [-0.5, 0.5]) appendColoredBox(dynColored, bx + sx, by, bz + sz, t, s, t, 0.1, 0.1, 0.1, 0.85);
+      // The box to outline: the whole cell, or just the panel of a door.
+      const [px0, pz0, px1, pz1] = IS_DOOR[target.blockId] ? doorPanel(target.blockId) : [0, 0, 1, 1];
+      const wX = px1 - px0, wZ = pz1 - pz0, hX = wX / 2, hZ = wZ / 2;
+      const bx = target.x + (px0 + px1) / 2, by = target.y + 0.5, bz = target.z + (pz0 + pz1) / 2;
+      const t = 0.012, s = 0.005; // bar thickness, extra length
+      for (const sx of [-hX, hX]) {
+        for (const sy of [-0.5, 0.5]) appendColoredBox(dynColored, bx + sx, by + sy, bz, t, t, wZ + s, 0.1, 0.1, 0.1, 0.85);
+        for (const sz of [-hZ, hZ]) appendColoredBox(dynColored, bx + sx, by, bz + sz, t, 1 + s, t, 0.1, 0.1, 0.1, 0.85);
       }
       for (const sy of [-0.5, 0.5]) {
-        for (const sz of [-0.5, 0.5]) appendColoredBox(dynColored, bx, by + sy, bz + sz, s, t, t, 0.1, 0.1, 0.1, 0.85);
+        for (const sz of [-hZ, hZ]) appendColoredBox(dynColored, bx, by + sy, bz + sz, wX + s, t, t, 0.1, 0.1, 0.1, 0.85);
       }
 
       // Progressive break overlay: the cell darkens as the dig advances, which
@@ -8006,7 +8155,7 @@
       const mn = game.mining;
       if (mn.key === `${target.x},${target.y},${target.z}` && mn.total > 0) {
         const prog = Math.min(1, mn.progress / mn.total);
-        appendColoredBox(dynColored, bx, by, bz, 1.016, 1.016, 1.016,
+        appendColoredBox(dynColored, bx, by, bz, wX + 0.016, 1.016, wZ + 0.016,
                          0.03, 0.03, 0.03, 0.14 + prog * 0.62, 0, 1.0, 1.0);
       }
     }
@@ -8136,7 +8285,7 @@
     const vmZ = player.z + fwdZ * (0.62 + swingOffset) + rightZ * 0.34 + upZ * (-0.26 - swingOffset * 0.5);
 
     setDynLight(player.x, eyeY, player.z);
-    if (heldItem && ITEMS[heldItem.id]?.isBlock && !PASSABLE[heldItem.id]) {
+    if (heldItem && ITEMS[heldItem.id]?.isBlock && !PASSABLE[heldItem.id] && heldItem.id !== DOOR_ID) {
       const emitNorm = Math.max(dynBlockLight, (ITEMS[heldItem.id]?.lightLevel || 0) / BLOCK_LIGHT_MAX);
       appendTexturedCube(dynTextured, vmX, vmY, vmZ, 0.22, ITEMS[heldItem.id].tex, -player.yaw + 0.4, emitNorm, dynSkyLight);
     } else {
@@ -8349,6 +8498,10 @@
         const glow = g.createRadialGradient(16, 8, 1, 16, 8, 8);
         glow.addColorStop(0, '#fffbe6'); glow.addColorStop(0.45, '#fcd34d'); glow.addColorStop(1, 'rgba(251,191,36,0)');
         g.fillStyle = glow; g.fillRect(6, 0, 20, 17);
+      } else if (id === DOOR_ID || IS_DOOR[id]) {
+        box(7, 1, 18, 30, '#a5763f');
+        box(10, 5, 5, 8, '#cbe9f5'); box(17, 5, 5, 8, '#cbe9f5');
+        box(10, 21, 12, 7, '#7a5530'); box(21, 16, 3, 3, '#3b2a1a');
       } else if (id === LADDER_ID) {
         box(6, 1, 4, 30, '#5b3d1f'); box(22, 1, 4, 30, '#5b3d1f');
         for (const y of [5, 13, 21, 28]) box(10, y, 12, 3, '#b8945f');
@@ -8799,7 +8952,13 @@
 
     const match = evaluateCraftMatch();
     const outEl = document.getElementById('craft-output');
-    renderSlotVisual(outEl, match ? match.output : null);
+    // The number is how many you could make with everything you have; each
+    // click (or drag) collects one recipe's worth. Creative never runs out.
+    const total = match ? match.output.count * (game.mode === 'creative' ? 1 : craftableTimes()) : 0;
+    renderSlotVisual(outEl, match ? { id: match.output.id, count: total } : null);
+    outEl.title = !match ? 'Click to craft, or drag the result into a slot'
+      : game.mode === 'creative' ? `${ITEMS[match.output.id].name}: click to take ${match.output.count}`
+      : `${ITEMS[match.output.id].name}: you can make ${total}. Each click takes ${match.output.count}.`;
     bindDragSlot(outEl, 'craftOut');
     outEl.onclick = () => {
       if (!match) return;
@@ -8809,7 +8968,6 @@
         return;
       }
       consumeCraftIngredients();
-      craftNeeds.fill(null);
       sfx.pickup();
       renderInventoryModal();
       renderHotbar();
@@ -9352,11 +9510,44 @@
     }
   }
 
+  // How many times the recipe laid out in the grid can be made, counting what
+  // is in the grid and what the backpack can top it up with. A slot holding
+  // more than its share isn't spread over the others, so this is exactly how
+  // often the output can be clicked.
+  function craftableTimes() {
+    const byId = new Map(); // item id -> how many are in each slot using it
+    for (const s of game.craftSlots) if (s) byId.set(s.id, [...(byId.get(s.id) || []), s.count]);
+    if (!byId.size) return 0;
+    let times = Infinity;
+    for (const [id, counts] of byId) {
+      let spare = countInInventory(id), n = Math.min(...counts);
+      for (;;) {
+        const topUp = counts.filter(c => c <= n).length; // slots that run dry before one more
+        if (topUp > spare || n >= times) break;
+        spare -= topUp;
+        n++;
+      }
+      times = Math.min(times, n);
+    }
+    return times;
+  }
+
+  // Use up one item from every filled slot, then refill the emptied ones from
+  // the backpack so the same recipe is ready again, if there is enough left.
   function consumeCraftIngredients() {
+    const creative = game.mode === 'creative';
+    const again = creative || craftableTimes() > 1;
     for (let i = 0; i < 9; i++) {
       const s = game.craftSlots[i];
-      if (s && --s.count <= 0) game.craftSlots[i] = null;
+      if (!s || --s.count > 0) continue;
+      if (again) {
+        if (!creative) takeFromInventory(s.id, 1);
+        s.count = 1;
+      } else {
+        game.craftSlots[i] = null;
+      }
     }
+    craftNeeds.fill(null);
   }
 
   // =========================================================================

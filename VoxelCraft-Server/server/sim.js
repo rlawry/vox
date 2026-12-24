@@ -103,6 +103,12 @@ class ServerWorld {
     return id !== 0 && !V.IS_WATER[id] && !V.PASSABLE[id];
   }
 
+  // Is the exact point (x, y, z) inside something solid? (A closed door only
+  // fills a thin slice of its cell.)
+  blocksPoint(x, y, z) {
+    return V.blocksPoint(this.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)), x, z);
+  }
+
   // The world is big: forget generated chunks nobody is near (they are
   // rebuilt, edits and all, the next time something touches them).
   evictFar(players) {
@@ -114,6 +120,9 @@ class ServerWorld {
     }
   }
 }
+
+const DOOR_SEEK = 10;          // a blocked monster looks this far for a door
+const DOOR_OPEN_SECONDS = 0.6; // and takes this long to get it open
 
 // ---------------------------------------------------------------------------
 // Simulation
@@ -888,10 +897,10 @@ class Sim {
 
   // Nothing solid on the straight line between two points?
   lineClear(sx, sy, sz, ex, ey, ez) {
-    const steps = Math.ceil(Math.hypot(ex - sx, ey - sy, ez - sz) / 0.5);
+    const steps = Math.ceil(Math.hypot(ex - sx, ey - sy, ez - sz) / 0.15); // finer than a door is thick
     for (let i = 1; i < steps; i++) {
       const t = i / steps;
-      if (this.world.isSolidAt(Math.floor(sx + (ex - sx) * t), Math.floor(sy + (ey - sy) * t), Math.floor(sz + (ez - sz) * t))) return false;
+      if (this.world.blocksPoint(sx + (ex - sx) * t, sy + (ey - sy) * t, sz + (ez - sz) * t)) return false;
     }
     return true;
   }
@@ -1059,17 +1068,109 @@ class Sim {
   }
 
   mobCanSee(m, p) {
-    const ex = p.s.x, ey = p.s.y + 1.5, ez = p.s.z;
-    const sx = m.x, sy = m.y + 1.5, sz = m.z;
-    const dist = Math.hypot(ex - sx, ey - sy, ez - sz);
-    const steps = Math.ceil(dist / 0.5);
-    for (let i = 1; i < steps; i++) {
-      const t = i / steps;
-      if (this.world.isSolidAt(Math.floor(sx + (ex - sx) * t), Math.floor(sy + (ey - sy) * t), Math.floor(sz + (ez - sz) * t))) {
-        return false;
+    return this.lineClear(m.x, m.y + 1.5, m.z, p.s.x, p.s.y + 1.5, p.s.z);
+  }
+
+  // ---- Doors ------------------------------------------------------------------
+  // Zombies and skeletons chasing someone open closed doors in their way
+  // (after rattling them for a moment) and walk to a door nearby when a wall
+  // stops them. They leave it open behind them. Animals can't open doors, and
+  // a closed door hides you from monsters that haven't noticed you yet.
+
+  // What counts as solid for this mob. If a door was shut on it, it isn't
+  // stuck: the door it is standing in doesn't hold it.
+  mobSolid(m) {
+    return (x, y, z) => {
+      const id = this.world.getBlock(x, y, z);
+      if (id === 0 || V.IS_WATER[id] || V.PASSABLE[id]) return false;
+      return !(V.IS_DOOR[id] && x === Math.floor(m.x) && z === Math.floor(m.z) && y >= Math.floor(m.y));
+    };
+  }
+
+  // Open (or shut) the door that has a half at (x, y, z), for everyone.
+  setDoor(x, y, z, open) {
+    const id = this.world.getBlock(x, y, z);
+    const d = V.doorPart(id);
+    if (!d) return;
+    const list = [[x, y, z, V.doorId(d.dir, open, d.top)]];
+    const oy = d.top ? y - 1 : y + 1;
+    if (V.sameDoor(id, this.world.getBlock(x, oy, z))) list.push([x, oy, z, V.doorId(d.dir, open, !d.top)]);
+    this.placeBlocks(list);
+  }
+
+  // The closed door this mob is walking into: [x, y, z], or null.
+  doorAhead(m) {
+    const fy = Math.floor(m.y + 0.05);
+    const cells = [[Math.floor(m.x + Math.sign(m.vx) * 0.35), Math.floor(m.z)],
+                   [Math.floor(m.x), Math.floor(m.z + Math.sign(m.vz) * 0.35)]];
+    for (const [x, z] of cells) {
+      if (x === Math.floor(m.x) && z === Math.floor(m.z)) continue;
+      for (const y of [fy, fy + 1]) {
+        const d = V.doorPart(this.world.getBlock(x, y, z));
+        if (d && !d.open) return [x, y, z];
       }
     }
-    return true;
+    return null;
+  }
+
+  // The way through the nearest door between this mob and its target, as two
+  // points to walk to (in front of it, then past it), or null.
+  findDoorWay(m, target) {
+    const mx = Math.floor(m.x), my = Math.floor(m.y + 0.05), mz = Math.floor(m.z);
+    let best = null, bestD = Infinity;
+    for (let x = mx - DOOR_SEEK; x <= mx + DOOR_SEEK; x++) {
+      for (let z = mz - DOOR_SEEK; z <= mz + DOOR_SEEK; z++) {
+        for (let y = my - 1; y <= my + 1; y++) {
+          const d = V.doorPart(this.world.getBlock(x, y, z));
+          if (!d || d.top) continue;
+          const [nx, nz] = V.BED_DIRS[d.dir];
+          const cx = x + 0.5, cz = z + 0.5;
+          const side = (m.x - cx) * nx + (m.z - cz) * nz;
+          const theirs = (target.s.x - cx) * nx + (target.s.z - cz) * nz;
+          if (side * theirs >= 0) continue; // it doesn't lead towards them
+          const s = Math.sign(side);
+          const dist = Math.hypot(cx - m.x, cz - m.z) + Math.hypot(cx - target.s.x, cz - target.s.z);
+          if (dist >= bestD) continue;
+          bestD = dist;
+          best = [[cx + nx * s, cz + nz * s], [cx - nx * s * 1.2, cz - nz * s * 1.2]];
+        }
+      }
+    }
+    return best;
+  }
+
+  // Keeps m.doorWay (points still to walk to) and opens doors. `chasing` is
+  // whether the mob is walking towards its target.
+  updateDoorUse(m, dt, target, chasing) {
+    if (m.doorCd > 0) m.doorCd -= dt;
+    if (!target) { m.doorWay = null; m.doorWait = 0; return; }
+    if (m.doorWay) {
+      m.doorTime -= dt;
+      const [wx, wz] = m.doorWay[0];
+      if (Math.hypot(wx - m.x, wz - m.z) < 0.3) m.doorWay.shift();
+      if (!m.doorWay.length || m.doorTime <= 0) m.doorWay = null;
+    }
+    // A skeleton happy with its distance, but with walls between you and it,
+    // comes in through the door for a clear shot.
+    if (!chasing && !m.doorWay && !(m.doorCd > 0) && !this.mobCanSee(m, target)) this.seekDoor(m, target);
+    if (!m.blocked || !(chasing || m.doorWay)) { m.doorWait = 0; return; }
+    const door = this.doorAhead(m);
+    if (door) {
+      m.doorWait = (m.doorWait || 0) + dt;
+      if (m.doorWait >= DOOR_OPEN_SECONDS) {
+        m.doorWait = 0;
+        this.setDoor(...door, true);
+      }
+      return;
+    }
+    m.doorWait = 0;
+    if (!m.doorWay && !(m.doorCd > 0)) this.seekDoor(m, target);
+  }
+
+  seekDoor(m, target) {
+    m.doorWay = this.findDoorWay(m, target);
+    m.doorTime = 6;
+    m.doorCd = m.doorWay ? 8 : 1.5; // don't look again straight away
   }
 
   updateMob(m, dt, players) {
@@ -1109,15 +1210,20 @@ class Sim {
       }
     }
 
+    if (!target) this.updateDoorUse(m, dt, null, false);
+
     const dist = target ? Math.hypot(target.s.x - m.x, target.s.z - m.z) : Infinity;
     let moveSpd = 1.35;
     let plan = null;
     if (target) {
-      const want = Math.atan2(-(target.s.x - m.x), -(target.s.z - m.z));
-      const diff = Math.atan2(Math.sin(want - m.yaw), Math.cos(want - m.yaw));
-      m.yaw += diff * Math.min(1, dt * 8);
       plan = V.hostilePlan(m, dt, dist, () => this.mobCanSee(m, target));
       moveSpd = plan.moveSpd;
+      this.updateDoorUse(m, dt, target, moveSpd > 0);
+      const [gx, gz] = m.doorWay ? m.doorWay[0] : [target.s.x, target.s.z];
+      if (m.doorWay) moveSpd = HOSTILE_STATS[m.type].chaseSpeed;
+      const want = Math.atan2(-(gx - m.x), -(gz - m.z));
+      const diff = Math.atan2(Math.sin(want - m.yaw), Math.cos(want - m.yaw));
+      m.yaw += diff * Math.min(1, dt * 8);
     } else if (m.aiTimer <= 0 || m.blocked || (m.inWater && !m.toShore)) {
       // Wander somewhere new now and then, or straight away when a wall too
       // high to hop is in the way.
@@ -1139,7 +1245,7 @@ class Sim {
     m.vx = m.vx * 0.85 + (-Math.sin(m.yaw) * moveSpd) * 0.15;
     m.vz = m.vz * 0.85 + (-Math.cos(m.yaw) * moveSpd) * 0.15;
     const wasFalling = m.onGround ? 0 : -m.vy;
-    V.moveMob(m, dt, (x, y, z) => this.world.isSolidAt(x, y, z),
+    V.moveMob(m, dt, this.mobSolid(m),
       (x, y, z) => V.IS_WATER[this.world.getBlock(x, y, z)] === 1);
     if (!m.inWater) m.toShore = false;
     if (m.type === 'pig' && m.onGround && !m.inWater) this.hurtPig(m, V.pigFallDamage(wasFalling));
@@ -1348,7 +1454,7 @@ class Sim {
         continue;
       }
       const shooter = a.owner ? players.find(p => p.name === a.owner) : null;
-      const result = V.stepArrow(a, dt, (x, y, z) => this.world.isSolidAt(x, y, z), (x, y, z) => {
+      const result = V.stepArrow(a, dt, (x, y, z, px, pz) => V.blocksPoint(this.world.getBlock(x, y, z), px, pz), (x, y, z) => {
         for (const m of this.mobs.values()) {
           if (m.id === a.ownerMob || (a.owner && m.rider === a.owner)) continue; // not the pig you're on
           if (this.hitsMob(m, x, y, z)) return { mob: m };

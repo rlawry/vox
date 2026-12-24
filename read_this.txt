@@ -38,6 +38,10 @@ WHAT YOU CAN DO TOGETHER
   * Store things in chests (8 oak planks makes one). Right-click a
     chest to open it: 27 slots, shared with everyone and saved. Break
     a chest and whatever is inside spills out.
+  * Make doors (6 oak planks makes 3). A door is two blocks tall.
+    Right-click it to open or close it. Animals can't open doors, and
+    monsters can't see you through a closed one. But if a zombie or
+    skeleton is already chasing you, it can open the door!
   * Climb up and down with ladders and ropes. Turn wool into string,
     then make ladders (sticks + string) or ropes (lots of string).
     Walk into one and go forward or jump to climb, sneak to go down.
@@ -54,7 +58,9 @@ WHAT YOU CAN DO TOGETHER
     like pickaxes, swords, armor, chests and furnaces, need the 3x3 grid:
     make a crafting table (4 planks), place it and right-click it. Items
     go in the right pattern, one per square. Click a recipe in the
-    Recipe Book and it lays the pattern out for you.
+    Recipe Book and it lays the pattern out for you. The number on the
+    result is how many you could make with everything you have. Each
+    click makes one batch, so keep clicking until you have enough.
   * Split a stack: hold it, slide along the bar to choose how many, let
     go, then click or tap where they go. On crafting squares you can keep
     tapping to put down more.
@@ -180,8 +186,9 @@ CONTROLS
                        your shield if you have one; gets you
                        off a pig)
   Left mouse (hold) .. dig blocks / hit things
-  Right mouse ........ place blocks, use things, eat, sleep in a bed,
-                       saddle and ride a pig, shoot a bow (hold, then let go)
+  Right mouse ........ place blocks, use things, open doors, eat,
+                       sleep in a bed, saddle and ride a pig, shoot a bow
+                       (hold, then let go)
   1 to 9 / scroll .... pick what you're holding
   E .................. backpack: inventory, crafting, armor
   Q .................. drop what you're holding
