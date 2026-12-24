@@ -582,6 +582,26 @@
       linear-gradient(#7a5530, #7a5530) 8px 18px / 10px 5px no-repeat,
       linear-gradient(#a5763f, #a5763f) center 1px / 16px 24px no-repeat;
   }
+  /* Sign: a light plank with three rows of writing, on a stick */
+  .block-swatch.sign-swatch {
+    border: none;
+    box-shadow: none;
+    background:
+      linear-gradient(#1c1917, #1c1917) center 5px / 14px 1px no-repeat,
+      linear-gradient(#1c1917, #1c1917) center 8px / 10px 1px no-repeat,
+      linear-gradient(#1c1917, #1c1917) center 11px / 12px 1px no-repeat,
+      linear-gradient(#d2ab74, #d2ab74) center 2px / 20px 13px no-repeat,
+      linear-gradient(#7a5530, #7a5530) center 15px / 3px 10px no-repeat;
+  }
+  /* The sign being written on */
+  .sign-board { background: #d2ab74; border: 4px solid #a9814c; border-radius: 4px; padding: 12px; margin-bottom: 12px; }
+  .sign-board input {
+    display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 6px 4px;
+    border: none; border-bottom: 2px dashed rgba(90, 60, 25, 0.35); border-radius: 0; outline: none;
+    background: transparent; color: #0a0a0a; text-align: center;
+    font: bold 26px Consolas, Menlo, "DejaVu Sans Mono", "Courier New", monospace;
+  }
+  .sign-board input:focus { background: rgba(255, 255, 255, 0.25); }
   /* Ladder: two rails and rungs */
   .block-swatch.ladder-swatch {
     border: none;
@@ -928,7 +948,7 @@
   #voice-panel .voice-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
   #voice-notice { font-size: 12px; line-height: 1.45; text-align: center; margin-top: 8px; }
   #voice-notice:empty { display: none; }
-  #voice-notice a { color: #1d4ed8; font-weight: bold; }
+  #voice-notice .voice-secure { display: block; box-sizing: border-box; width: 100%; margin: 8px 0; padding: 16px 12px; font-size: 20px; text-align: center; text-decoration: none; }
   #voice-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 14px; margin-top: 8px; }
   #voice-list:empty { display: none; }
   .voice-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
@@ -1374,7 +1394,7 @@
       <b>Left thumb</b><span>Move: forward, back, strafe</span>
       <b>Drag right side</b><span>Look around</span>
       <b>ATTACK</b><span>Hit &middot; hold to mine</span>
-      <b>USE</b><span>Place &middot; open table / furnace / chest &middot; sleep &middot; eat &middot; hold to draw a bow</span>
+      <b>USE</b><span>Place (hold and walk to lay a row) &middot; open table / furnace / chest &middot; write on signs &middot; sleep &middot; eat &middot; hold to draw a bow</span>
       <b>SPRINT</b><span>On / off: run while moving forward</span>
       <b>JUMP</b><span>Jump &middot; climb ladders &middot; double-tap in Creative to fly</span>
       <b>SNEAK</b><span>On / off: won't walk off ledges &middot; climb down &middot; raise shield</span>
@@ -1391,7 +1411,7 @@
       <b>Space</b><span>Jump &middot; double-tap in Creative to fly</span>
       <b>Shift</b><span>Sneak (won't walk off ledges) &middot; raise shield &middot; fly down</span>
       <b>Left mouse (hold)</b><span>Mine blocks &middot; attack</span>
-      <b>Right mouse</b><span>Place &middot; use crafting table (3x3 crafting) / furnace / door / TNT &middot; eat</span>
+      <b>Right mouse</b><span>Place (hold and walk to lay a row) &middot; use crafting table (3x3 crafting) / furnace / door / sign / TNT &middot; eat</span>
       <b>1&ndash;9 / Scroll</b><span>Pick hotbar slot</span>
       <b>Ride a pig</b><span>Right-click a pig with a saddle, right-click again to get on &middot; Shift to get off</span>
       <b>Q</b><span>Drop held item</span>
@@ -1524,6 +1544,20 @@
     <div class="inv-grid" id="chest-backpack" style="margin-bottom:10px;"></div>
     <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">Hotbar</div>
     <div class="inv-grid" id="chest-hotbar"></div>
+  </div>
+</div>
+
+<!-- SIGN: three rows of writing -->
+<div id="sign-modal" class="modal-backdrop hidden">
+  <div class="mc-panel" style="max-width:420px;">
+    <strong style="display:block; font-size:16px; margin-bottom:10px;">WRITE ON THE SIGN</strong>
+    <div class="sign-board">
+      <input type="text" class="sign-row" maxlength="15" autocomplete="off" spellcheck="false" aria-label="Row 1">
+      <input type="text" class="sign-row" maxlength="15" autocomplete="off" spellcheck="false" aria-label="Row 2">
+      <input type="text" class="sign-row" maxlength="15" autocomplete="off" spellcheck="false" aria-label="Row 3">
+    </div>
+    <div class="furnace-note" style="margin-bottom:10px;">Enter goes to the next row. Right-click the sign any time to change it.</div>
+    <button class="mc-btn" id="btn-sign-done" style="width:100%;">Done</button>
   </div>
 </div>
 
@@ -2214,6 +2248,11 @@
       }
     },
 
+    applySign(key, lines) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (IS_SIGN[world.getBlock(x, y, z)]) world.signs.set(key, { x, y, z, lines: VoxelShared.cleanSignLines(lines) });
+    },
+
     applyFurnace(key, data) {
       // Our own change may not have reached the server yet; don't let an
       // older update undo it.
@@ -2360,10 +2399,11 @@
       game.openFurnace = null;
       game.openChest = null;
       game.openBird = false;
+      game.openSign = null;
       game.reading = null;
       cancelMining();
       exitLockSafe();
-      for (const id of ['death-screen', 'pause-modal', 'inv-modal', 'furnace-modal', 'chest-modal', 'bird-modal', 'book-modal', 'boss-bar']) {
+      for (const id of ['death-screen', 'pause-modal', 'inv-modal', 'furnace-modal', 'chest-modal', 'sign-modal', 'bird-modal', 'book-modal', 'boss-bar']) {
         document.getElementById(id).classList.add('hidden');
       }
       document.getElementById('start-modal').classList.remove('hidden');
@@ -2392,6 +2432,7 @@
           modifications: msg.modifications,
           furnaces: msg.furnaces,
           chests: msg.chests,
+          signs: msg.signs,
           timeOfDay: msg.timeOfDay,
           dayCount: msg.dayCount
         });
@@ -2718,6 +2759,11 @@
       chest(msg) {
         if (!this.inWorld || typeof msg.key !== 'string' || !Array.isArray(msg.slots)) return;
         this.applyChest(msg.key, msg.slots);
+      },
+
+      sign(msg) {
+        if (!this.inWorld || typeof msg.key !== 'string') return;
+        this.applySign(msg.key, msg.lines);
       }
     }
   };
@@ -2858,6 +2904,9 @@
     // Two blocks tall. Right-click to open and close it.
     69: { name: 'Door',           isBlock: true,  tex: 85, drop: 69, swatch: '#a5763f', hardness: 2.0,  toolClass: 'axe',
           swatchClass: 'door-swatch' },
+    // A plank on a stick with three rows of writing. It faces whoever plants it.
+    150: { name: 'Sign',          isBlock: true,  tex: 87, drop: 150, swatch: '#d2ab74', hardness: 1.0,  toolClass: 'axe',
+           passable: true, swatchClass: 'sign-swatch' },
     25: { name: 'Glow Torch',     isBlock: true,  tex: 28, drop: 25, swatch: '#fcd34d', lightLevel: 24, hardness: 0.05,
           passable: true, swatchClass: 'torch-swatch' },
     // Climbing: walk into one, then move forward or jump to go up, sneak to go
@@ -2979,6 +3028,8 @@
   for (let i = 0; i < 8; i++) ITEMS[VoxelShared.BED_BASE + i] = { ...ITEMS[70], drop: 70 };
   // The halves of a placed door (see VoxelShared.DOOR_BASE), the same way.
   for (let i = 0; i < 16; i++) ITEMS[VoxelShared.DOOR_BASE + i] = { ...ITEMS[69], tex: i & 1 ? 84 : 85, drop: 69 };
+  // A planted sign, one id per heading (see VoxelShared.SIGN_BASE).
+  for (let i = 0; i < 16; i++) ITEMS[VoxelShared.SIGN_BASE + i] = { ...ITEMS[150], drop: 150 };
   // Sea floor plants: world blocks only, growing in still water (see
   // VoxelShared.SEAGRASS_ID). The cell draws as water with the plant inside;
   // breaking the plant leaves plain water behind and drops nothing.
@@ -3009,6 +3060,7 @@
   const BUCKET_ID = 53, WATER_BUCKET_ID = 54;
   const { BED_ID, IS_BED, BED_DIRS, bedId, bedPart, bedOtherHalf } = VoxelShared;
   const { DOOR_ID, IS_DOOR, doorId, doorPart, sameDoor, doorPanel, inDoorPanel } = VoxelShared;
+  const { SIGN_ID, IS_SIGN, SIGN_ROWS, SIGN_CHARS, signId, signYaw } = VoxelShared;
   const { SEAGRASS_ID, KELP_ID, IS_SEA_PLANT } = VoxelShared;
   const { BISCUIT_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID } = VoxelShared;
   const CHEST_ID = VoxelShared.CHEST_ID, CHEST_SLOTS = VoxelShared.CHEST_SLOTS;
@@ -3029,6 +3081,7 @@
     { name: 'Furnace',            ingredients: [{ id: 4, count: 8 }], output: { id: 13, count: 1 } },
     { name: 'Chest',              ingredients: [{ id: 6, count: 8 }], output: { id: 71, count: 1 } },
     { name: 'Door (x3)',          ingredients: [{ id: 6, count: 6 }], output: { id: 69, count: 3 } },
+    { name: 'Sign (x3)',          ingredients: [{ id: 6, count: 6 }, { id: 30, count: 1 }], output: { id: 150, count: 3 } },
     { name: 'Glow Lantern (x4)',  ingredients: [{ id: 31, count: 1 }, { id: 30, count: 1 }], output: { id: 24, count: 4 } },
     { name: 'Glow Torch (x4)',    ingredients: [{ id: 24, count: 1 }, { id: 30, count: 1 }], output: { id: 25, count: 4 } },
 
@@ -3101,6 +3154,7 @@
     'Furnace': ['CCC', 'C C', 'CCC'],
     'Chest': ['PPP', 'P P', 'PPP'],
     'Door (x3)': ['PP', 'PP', 'PP'],
+    'Sign (x3)': ['PPP', 'PPP', ' S '],
     'Glow Lantern (x4)': ['K', 'S'],
     'Glow Torch (x4)': ['L', 'S'],
     ...toolShapes('Wooden', 'P'), ...toolShapes('Stone', 'C'), ...toolShapes('Iron', 'I'), ...toolShapes('Diamond', 'D'),
@@ -3743,6 +3797,10 @@
     rect(85, 3, 4, 10, 8, '#7a5530'); rect(85, 4, 5, 8, 6, '#b4854b');
     rect(85, 13, 0, 2, 2, '#3b2a1a'); rect(84, 13, 14, 2, 2, '#3b2a1a');
     fillNoise(86, '#8a6236', 8);
+    // 87: Sign: a light brown plank, quiet enough to read black writing on
+    fillNoise(87, '#d2ab74', 4);
+    rect(87, 1, 5, 14, 1, '#caa26a'); rect(87, 1, 10, 14, 1, '#caa26a');
+    rect(87, 0, 0, 16, 1, '#a9814c'); rect(87, 0, 15, 16, 1, '#a9814c');
 
     return c;
   }
@@ -4017,6 +4075,7 @@
   LIGHT_PASSABLE[CHEST_ID] = 1; // a chest is a little smaller than its cell
   for (let id = 0; id < 256; id++) if (bedPart(id)) LIGHT_PASSABLE[id] = 1; // a bed is half height
   for (let id = 0; id < 256; id++) if (IS_DOOR[id]) LIGHT_PASSABLE[id] = 1; // a door is thin
+  for (let id = 0; id < 256; id++) if (IS_SIGN[id]) LIGHT_PASSABLE[id] = 1;
   LIGHT_PASSABLE[EGG_ID] = LIGHT_PASSABLE[INCUBATOR_ID] = LIGHT_PASSABLE[INCUBATOR_EGG_ID] = 1;
 
   // Blocks that do not hide the faces of the blocks next to them.
@@ -4028,7 +4087,7 @@
   const IS_OBJECT = new Uint8Array(256);
   for (const id of [LADDER_ID, ROPE_ID, CHEST_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID,
     VoxelShared.WILD_LOLLY_ID, VoxelShared.BOOM_LOLLY_ID, VoxelShared.GLOWCAP_SPROUT_ID]) IS_OBJECT[id] = 1;
-  for (let id = 0; id < 256; id++) if (IS_TORCH[id] || IS_DOOR[id] || IS_SEA_PLANT[id] || bedPart(id)) IS_OBJECT[id] = 1;
+  for (let id = 0; id < 256; id++) if (IS_TORCH[id] || IS_DOOR[id] || IS_SIGN[id] || IS_SEA_PLANT[id] || bedPart(id)) IS_OBJECT[id] = 1;
   SEE_THROUGH[LADDER_ID] = 1;
   SEE_THROUGH[ROPE_ID] = 1;
   SEE_THROUGH[VoxelShared.GLOWCAP_SPROUT_ID] = 1;
@@ -4036,6 +4095,7 @@
   SEE_THROUGH[CHEST_ID] = 1;
   for (let id = 0; id < 256; id++) if (bedPart(id)) SEE_THROUGH[id] = 1;
   for (let id = 0; id < 256; id++) if (IS_DOOR[id]) SEE_THROUGH[id] = 1;
+  for (let id = 0; id < 256; id++) if (IS_SIGN[id]) SEE_THROUGH[id] = 1;
   SEE_THROUGH[EGG_ID] = SEE_THROUGH[INCUBATOR_ID] = SEE_THROUGH[INCUBATOR_EGG_ID] = 1;
 
   // Flat emission table for the hot lighting loop; id 13 (Furnace) is stateful
@@ -4102,6 +4162,9 @@
   }
   const meshOpaque = new FloatBuilder(1 << 18);
   const meshWater = new FloatBuilder(1 << 15);
+  // A sign's plank: how wide, from what height to what height, and how far its
+  // front is from the middle of the cell; and half the thickness of its stick.
+  const SIGN_SHAPE = { w: 0.96, y0: 0.46, y1: 0.97, front: 0.1, stick: 0.04 };
   const QUAD_ORDER = [0, 1, 2, 0, 2, 3];
 
   class VoxelWorld {
@@ -4117,6 +4180,7 @@
       this.modsByChunk = new Map();   // chunk key -> [[x, y, z, id], ...] keyed by "x,y,z", to rebuild a dropped chunk
       this.furnaces = new Map();      // "x,y,z" -> { input, fuel, output, burn, burnMax, cook }
       this.chests = new Map();        // "x,y,z" -> array of CHEST_SLOTS stacks (or null)
+      this.signs = new Map();         // "x,y,z" -> { x, y, z, lines: [three rows] }
     }
 
     // Sampled light at a world cell, used to shade mobs, drops and the viewmodel
@@ -4312,6 +4376,15 @@
           this.chests.delete(key);
         }
         if (game.openChest === key) closeChestModal();
+      }
+      // A broken sign takes its writing with it, and a new one starts out blank.
+      if (prevId !== blockId && (IS_SIGN[prevId] || IS_SIGN[blockId])) {
+        const key = `${wx},${y},${wz}`;
+        this.signs.delete(key);
+        if (game.openSign === key) {
+          closeSignModal(false);
+          showToast('The sign was broken.');
+        }
       }
       // A bed is two blocks: whatever removes one half (mining, TNT, a bucket
       // of water...) takes the other with it. The player who did it sends
@@ -4766,6 +4839,42 @@
         meshOpaque.n = n;
       };
 
+      // A sign: a stick with a plank on the front of it. a = to the reader's
+      // right, c = toward the reader. The writing is drawn live over it (see
+      // drawSignWriting).
+      const emitSign = (wx, y, wz, id, blockNorm, skyNorm) => {
+        const yaw = signYaw(id), cs = Math.cos(yaw), sn = Math.sin(yaw);
+        const S = SIGN_SHAPE, h = S.w / 2;
+        meshOpaque.reserve(72 * VERTEX_FLOATS);
+        const out = meshOpaque.a;
+        let n = meshOpaque.n;
+        for (const [a0, y0, c0, a1, y1, c1, tile] of [
+          [-S.stick, 0, -S.stick, S.stick, S.y1 - 0.06, S.stick, 27],
+          [-h, S.y0, S.stick, h, S.y1, S.front, 87]]) {
+          const tc = tile % ATLAS_COLS, tr = Math.floor(tile / ATLAS_COLS);
+          for (let f = 0; f < 6; f++) {
+            const d = FACE_DIRS[f];
+            // Shade each side by where it points once turned.
+            const nx = d.dx * cs + d.dz * sn, nz = d.dz * cs - d.dx * sn;
+            const shade = d.dy ? d.shade : nx * nx * FACE_DIRS[nx > 0 ? 0 : 1].shade + nz * nz * FACE_DIRS[nz > 0 ? 4 : 5].shade;
+            for (let q = 0; q < 6; q++) {
+              const qi = QUAD_ORDER[q];
+              const v = d.verts[qi];
+              const a = v[0] ? a1 : a0, c = v[2] ? c1 : c0;
+              out[n++] = wx + 0.5 + a * cs + c * sn;
+              out[n++] = y + (v[1] ? y1 : y0);
+              out[n++] = wz + 0.5 - a * sn + c * cs;
+              out[n++] = (tc + ((qi === 0 || qi === 3) ? 0 : 1)) * uStep + ((qi === 0 || qi === 3) ? eps : -eps);
+              out[n++] = (tr + ((qi === 0 || qi === 1) ? 1 : 0)) * vStep + ((qi === 0 || qi === 1) ? -eps : eps);
+              out[n++] = shade; out[n++] = shade; out[n++] = shade; out[n++] = 1;
+              out[n++] = blockNorm;
+              out[n++] = skyNorm;
+            }
+          }
+        }
+        meshOpaque.n = n;
+      };
+
       // A sea plant: two crossed planes of its tile, h tall, nudged a little
       // off centre so a meadow doesn't look like a grid.
       const emitCross = (wx, y, wz, h, tile, ox, oz, blockNorm, skyNorm) => {
@@ -4938,6 +5047,10 @@
               emitDoor(wx, y, wz, bId, light[padIdx] / BLOCK_LIGHT_MAX, sky[padIdx] / MAX_LIGHT);
               continue;
             }
+            if (IS_SIGN[bId]) {
+              emitSign(wx, y, wz, bId, light[padIdx] / BLOCK_LIGHT_MAX, sky[padIdx] / MAX_LIGHT);
+              continue;
+            }
             if (bId === CHEST_ID) {
               // A box a little narrower and lower than a full block.
               const c = 1 / 16;
@@ -5104,6 +5217,7 @@
     killedCount: 0,
     openFurnace: null,
     openChest: null,     // "x,y,z" of the chest whose panel is open
+    openSign: null,      // "x,y,z" of the sign being written on
     openBird: false,     // the Whoopsie_Bird's trade panel is up
     reading: null,       // { page, follow: name or null } while the Tome of Reason is open
     knownRecipes: new Set(), // names of recipes this player has discovered
@@ -5308,6 +5422,7 @@
     world.applySavedModifications(data.modifications || {});
     restoreFurnaces(data.furnaces);
     restoreChests(data.chests);
+    restoreSigns(data.signs);
 
     if (data.player) {
       player.x = data.player.x;
@@ -5354,10 +5469,12 @@
     game.openFurnace = null;
     game.openChest = null;
     game.openBird = false;
+    game.openSign = null;
     game.reading = null;
     document.getElementById('furnace-modal').classList.add('hidden');
     document.getElementById('chest-modal').classList.add('hidden');
     document.getElementById('bird-modal').classList.add('hidden');
+    document.getElementById('sign-modal').classList.add('hidden');
     document.getElementById('book-modal').classList.add('hidden');
     cancelMining();
     if (game.mode !== 'creative') player.flying = false;
@@ -6038,6 +6155,7 @@
   }
 
   function releaseBow() {
+    stopPlaceRun(); // the same button
     if (game.bowCharge < 0) return;
     const power = Math.min(1, game.bowCharge / 0.9);
     game.bowCharge = -1;
@@ -6230,7 +6348,71 @@
     exchangeHeld(BUCKET_ID);
   }
 
+  // Would a block in this cell be inside the player?
+  function cellInBody(x, y, z) {
+    return Math.abs((x + 0.5) - player.x) < 0.72 && Math.abs((z + 0.5) - player.z) < 0.72 &&
+           y >= Math.floor(player.y) && y <= Math.floor(player.y + 1.6);
+  }
+
+  // ---- Hold to keep placing ----------------------------------------------------
+  // Keep the place button down after placing a block and walk: the row carries
+  // on by itself, one block at a time, each joined to the one before. A block
+  // put on the side of another carries on the way that side faces. One put on
+  // the floor (or a ceiling) has no such way, so the second block, laid the way
+  // you walk, settles it. You still have to look at the spot for the next
+  // block, and move toward it, so standing still never places more.
+  const PLACE_RUN_MOVE = 0.25;    // blocks you move between two placings
+  const PLACE_RUN_DELAY = 0.1;    // and the least time, in seconds
+  let placeRun = null; // { id, slot, last: [x, y, z], dir: [x, y, z] or null, from: [x, y, z], wait, seen }
+  function startPlaceRun(id, placedId, cell, face) {
+    placeRun = null;
+    if (placedId !== id || PASSABLE[id] || !ITEMS[id].isBlock) return; // plain blocks only
+    placeRun = { id, slot: game.selectedSlot, last: cell, dir: face[1] === 0 ? face : null,
+                 from: [player.x, player.y, player.z], wait: PLACE_RUN_DELAY, seen: performance.now() };
+  }
+  function stopPlaceRun() { placeRun = null; }
+
+  function updatePlaceRun(dt) {
+    const run = placeRun;
+    if (!run) return;
+    const now = performance.now();
+    const held = game.inventory[game.selectedSlot];
+    // Something else came up (a menu, another item, the row was dug away).
+    if (now - run.seen > 1000 || game.selectedSlot !== run.slot || !held || held.id !== run.id ||
+        world.getBlock(...run.last) !== run.id) {
+      placeRun = null;
+      return;
+    }
+    run.seen = now;
+    run.wait -= dt;
+    if (run.wait > 0) return;
+    const t = raycastBlock(PLAYER_REACH);
+    if (!t) return;
+    const cell = [t.x + t.nx, t.y + t.ny, t.z + t.nz];
+    const step = cell.map((v, i) => v - run.last[i]);
+    if (Math.abs(step[0]) + Math.abs(step[1]) + Math.abs(step[2]) !== 1) return; // not joined to the last one
+    if (run.dir && step.some((v, i) => v !== run.dir[i])) return;
+    const moved = (player.x - run.from[0]) * step[0] + (player.y - run.from[1]) * step[1] + (player.z - run.from[2]) * step[2];
+    if (moved < PLACE_RUN_MOVE || cellInBody(...cell)) return;
+    const into = world.getBlock(...cell);
+    if (into !== 0 && !IS_WATER[into]) return;
+    world.setBlock(...cell, run.id);
+    if (world.getBlock(...cell) !== run.id) return; // the edge of the world
+    player.swinging = true;
+    sfx.blockPlace();
+    run.last = cell;
+    run.dir = step;
+    run.from = [player.x, player.y, player.z];
+    run.wait = PLACE_RUN_DELAY;
+    if (game.mode === 'survival') {
+      held.count--;
+      if (held.count <= 0) game.inventory[game.selectedSlot] = null;
+      renderHotbar();
+    }
+  }
+
   function performSecondaryPlaceOrUse() {
+    stopPlaceRun();
     player.swinging = true;
     const held = game.inventory[game.selectedSlot];
     const t = raycastBlock(PLAYER_REACH);
@@ -6258,7 +6440,7 @@
       }
     }
 
-    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || t.blockId === BOOM_LOLLY_ID || IS_BED[t.blockId] || IS_DOOR[t.blockId] || t.blockId === CHEST_ID ||
+    const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || t.blockId === BOOM_LOLLY_ID || IS_BED[t.blockId] || IS_DOOR[t.blockId] || IS_SIGN[t.blockId] || t.blockId === CHEST_ID ||
                          t.blockId === INCUBATOR_ID || t.blockId === INCUBATOR_EGG_ID);
     if (held && (held.id === BUCKET_ID || held.id === WATER_BUCKET_ID) && !usable) {
       useBucket(held, t);
@@ -6276,6 +6458,11 @@
       }
       if (t.blockId === CHEST_ID && !player.crouching) { // sneak to place blocks on a chest
         openChestModal(`${t.x},${t.y},${t.z}`);
+        return;
+      }
+      // Anyone can change a sign (sneak with a block in hand to place it there instead).
+      if (IS_SIGN[t.blockId] && !(player.crouching && held && ITEMS[held.id]?.isBlock)) {
+        openSignModal(`${t.x},${t.y},${t.z}`);
         return;
       }
       if (t.blockId === 15 || t.blockId === BOOM_LOLLY_ID) {
@@ -6331,9 +6518,7 @@
           px = t.x; py = y + step; pz = t.z;
         }
         // Prevent placing inside player's own body (passable blocks are fine)
-        const inBody = !ITEMS[held.id].passable && Math.abs((px + 0.5) - player.x) < 0.72 &&
-                       Math.abs((pz + 0.5) - player.z) < 0.72 &&
-                       py >= Math.floor(player.y) && py <= Math.floor(player.y + 1.6);
+        const inBody = !ITEMS[held.id].passable && cellInBody(px, py, pz);
         const into = world.getBlock(px, py, pz);
         let placeId = held.id;
         // A torch on the side of a block hangs on that wall, leaning out.
@@ -6378,15 +6563,25 @@
           placeId = doorId(d, false, false);
           head = [px, py + 1, pz, doorId(d, false, true)];
         }
+        // A sign is planted in the ground, its writing turned toward you.
+        if (held.id === SIGN_ID && (into === 0 || IS_WATER[into])) {
+          if (!isSolidAt(px, py - 1, pz) || IS_DOOR[world.getBlock(px, py - 1, pz)]) {
+            showToast('A sign needs solid ground to stand on.');
+            return;
+          }
+          placeId = signId(player.yaw);
+        }
         if (!inBody && (into === 0 || IS_WATER[into])) {
           world.setBlock(px, py, pz, placeId);
           if (head) world.setBlock(...head);
           sfx.blockPlace();
+          startPlaceRun(held.id, placeId, [px, py, pz], [px - t.x, py - t.y, pz - t.z]);
           if (game.mode === 'survival') {
             held.count--;
             if (held.count <= 0) game.inventory[game.selectedSlot] = null;
             renderHotbar();
           }
+          if (IS_SIGN[placeId] && world.getBlock(px, py, pz) === placeId) openSignModal(`${px},${py},${pz}`);
           return;
         }
       }
@@ -6551,10 +6746,26 @@
   // pair; the server keeps the pig's health (see "Riding pigs" in sim.js).
   // game.mount: { id, hp, max,
   //   lift    height the view and pig still have to glide after a step,
+  //   glide   how fast they do (slower climbing out of water),
   //   air     seconds since its feet were last on the ground,
   //   mayExit Sneak has been up since getting on, so pressing it gets off }
   const { MOUNT_SPEED, SAFE_FALL_SPEED } = VoxelShared;
-  const MOUNT_BACK_SPEED = 5, MOUNT_SWIM_SPEED = 5;
+  const MOUNT_BACK_SPEED = 5, MOUNT_SWIM_SPEED = 8.5;
+  const PIG_DRAFT = 0.62; // how deep a floating pig's feet hang below the surface
+
+  // If the pig is in water deep enough to float: the height its feet settle
+  // at. Otherwise (dry, or wading where it can stand) null.
+  function pigFloatY() {
+    const x = Math.floor(player.x), z = Math.floor(player.z), fy = Math.floor(player.y);
+    let top = null;
+    for (let y = fy + 2; y >= fy; y--) { // the highest water around its body
+      const id = world.getBlock(x, y, z);
+      if (IS_WATER[id]) { top = y + (y === fy + 2 ? 1 : VoxelShared.waterHeight(id)); break; }
+    }
+    if (top === null || player.y >= top) return null;
+    const floatY = top - PIG_DRAFT;
+    return floatY < player.y && collidesAt(player.x, floatY, player.z) ? null : floatY;
+  }
 
   function startRiding(msg) {
     const m = net.mobById.get(msg.id);
@@ -6562,7 +6773,7 @@
       net.send({ t: 'dismount' });
       return;
     }
-    game.mount = { id: msg.id, hp: msg.hp, max: msg.max, lift: 0, air: 1, mayExit: false };
+    game.mount = { id: msg.id, hp: msg.hp, max: msg.max, lift: 0, glide: 18, air: 1, mayExit: false };
     // Sit where the pig stands; if that's too tight for a rider, the pig
     // comes to you instead.
     const y = m.ty + 0.001;
@@ -6813,6 +7024,8 @@
     updateHungerAndRegen(dt);
     if (game.boundaryToastCooldown > 0) game.boundaryToastCooldown -= dt;
 
+    updatePlaceRun(dt);
+
     // Continuous hold-to-mine / hold-to-attack
     if (keyMinePulse > 0) keyMinePulse -= dt;
     const mineInput = lmbHeld || keyMinePulse > 0;
@@ -6911,20 +7124,24 @@
     const baseSpeed = (player.crouching ? 2.5 : (player.sprinting ? 8.0 : 5.6)) * sticky;
     const speed = player.flying ? (player.sprinting ? 14.5 : 10.5) : baseSpeed;
     const inWater = IS_WATER[world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.5), Math.floor(player.z))] === 1;
+    const floatY = riding ? pigFloatY() : null;
+    const pigSwims = floatY !== null;
     if (riding) {
       // A pig takes a moment to get up to speed and to stop.
-      const pace = (inWater ? MOUNT_SWIM_SPEED : forwardInput < 0 ? MOUNT_BACK_SPEED : MOUNT_SPEED) * sticky;
-      const k = 1 - Math.exp(-(moveLen > 0.001 ? 5 : 9) * dt);
+      const pace = (pigSwims ? MOUNT_SWIM_SPEED : forwardInput < 0 ? MOUNT_BACK_SPEED : MOUNT_SPEED) * sticky;
+      const k = 1 - Math.exp(-(pigSwims ? 3 : moveLen > 0.001 ? 5 : 9) * dt);
       player.vx += (moveX * pace - player.vx) * k;
       player.vz += (moveZ * pace - player.vz) * k;
-      riding.lift *= Math.exp(-18 * dt);
+      if (pigSwims) riding.glide = 9;
+      else if (Math.abs(riding.lift) < 0.02) riding.glide = 18;
+      riding.lift *= Math.exp(-riding.glide * dt);
       riding.air = player.onGround ? 0 : riding.air + dt;
     } else {
       player.vx = moveX * speed;
       player.vz = moveZ * speed;
     }
     // Feet on the ground, give or take a frame, and not on the way up.
-    const pigGrounded = !!riding && riding.air < 0.08 && player.vy <= 0 && !inWater;
+    const pigGrounded = !!riding && riding.air < 0.08 && player.vy <= 0 && !pigSwims;
 
     const feetInWater = inWater || IS_WATER[world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.05), Math.floor(player.z))] === 1;
 
@@ -6940,9 +7157,10 @@
     } else if (climbing) {
       const up = keys.has('Space') || forwardInput > 0;
       player.vy = up ? CLIMB_SPEED : (shiftHeld ? -CLIMB_SPEED : 0);
-    } else if (riding && inWater) {
-      // Pigs float: it bobs up to the surface and paddles along.
-      player.vy = Math.min(2.2, Math.max(-2, player.vy) + 26 * dt) * Math.exp(-2.5 * dt);
+    } else if (pigSwims) {
+      // Pigs float: a soft spring holds it at the surface, rocking a little.
+      const off = floatY + Math.sin(performance.now() * 0.0022) * 0.035 - player.y;
+      player.vy = Math.max(-8, Math.min(4, player.vy + (off * 40 - player.vy * 12) * dt));
     } else if (!riding && (inWater || (feetInWater && player.bumpedWall))) {
       player.vy -= 9.0 * dt;
       player.vy = Math.max(-3.5, player.vy);
@@ -6972,7 +7190,7 @@
     // bumpedWall remembers whether we walked into something this frame (the
     // swim code above reads last frame's value to climb out at a ledge).
     player.bumpedWall = false;
-    const mayPigStep = !!riding && (inWater || (pigGrounded && player.vy <= 0)); // (not if it just jumped)
+    const mayPigStep = !!riding && (pigSwims || (pigGrounded && player.vy <= 0)); // (not if it just jumped)
     const mayAutoJump = !riding && autoJump && player.onGround && !player.crouching && !player.flying && !climbing && !inWater;
     let autoJumpNow = false;
     const dx = (player.vx + player.knockX) * dt;
@@ -7061,7 +7279,7 @@
           return;
         }
         // Fall damage in Survival mode only (riding, the pig takes it for you)
-        if (riding && game.mode === 'survival' && !inWater && -prevVy > SAFE_FALL_SPEED) {
+        if (riding && game.mode === 'survival' && !inWater && !pigSwims && -prevVy > SAFE_FALL_SPEED) {
           thrownOffPig(-prevVy);
           return;
         }
@@ -7916,6 +8134,14 @@
               [[0, -0.1, 0], [0.13, 0.12, 0.04], trim],
               [[0.08, 0, 0], [0.02, 0.03, 0.055], hexRgb('#3b2a1a')]];
     }
+    if (id === SIGN_ID) {
+      const ink = hexRgb('#1c1917');
+      return [[[0, -0.08, 0], [0.035, 0.34, 0.035], hexRgb('#7a5530')],
+              [[0, 0.1, 0.028], [0.32, 0.18, 0.025], hexRgb('#d2ab74')],
+              [[0, 0.145, 0.028], [0.22, 0.014, 0.03], ink],
+              [[0, 0.1, 0.028], [0.16, 0.014, 0.03], ink],
+              [[0, 0.055, 0.028], [0.2, 0.014, 0.03], ink]];
+    }
     if (id === LADDER_ID) {
       const rail = hexRgb('#5b3d1f'), rung = hexRgb('#b8945f');
       return [[[-0.09, 0, 0], [0.035, 0.42, 0.035], rail],
@@ -8169,6 +8395,84 @@
     }
     gl.depthFunc(gl.LESS);
     gl.uniform1f(uGlowLoc, 0);
+  }
+
+  // ---- Writing on signs --------------------------------------------------------
+  // Each different text is drawn once onto a see-through picture, which is then
+  // laid over the planks of the signs near you.
+  const SIGN_FONT = 'Consolas, Menlo, "DejaVu Sans Mono", "Courier New", monospace';
+  const SIGN_SEE_DIST = 48;
+  const signTextures = new Map(); // text -> texture, least recently used first
+  const signBuf = gl.createBuffer();
+  function getSignTexture(lines) {
+    const key = lines.join('\n');
+    let tex = signTextures.get(key);
+    if (tex) {
+      signTextures.delete(key);
+      signTextures.set(key, tex);
+      return tex;
+    }
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 256;
+    const g = c.getContext('2d');
+    // As big as lets a full row fit.
+    g.font = `bold 50px ${SIGN_FONT}`;
+    const size = Math.min(72, 50 * 496 / g.measureText('M'.repeat(SIGN_CHARS)).width);
+    g.font = `bold ${size}px ${SIGN_FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#000000';
+    lines.forEach((s, i) => { if (s) g.fillText(s, 256, (i + 0.5) * 256 / SIGN_ROWS, 504); });
+    tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    signTextures.set(key, tex);
+    if (signTextures.size > 200) {
+      const [oldKey, oldTex] = signTextures.entries().next().value;
+      gl.deleteTexture(oldTex);
+      signTextures.delete(oldKey);
+    }
+    return tex;
+  }
+
+  function drawSignWriting() {
+    if (!world.signs.size) return;
+    const verts = [], shown = [];
+    const S = SIGN_SHAPE, half = S.w / 2 - 0.02, c = S.front + 0.003;
+    for (const s of world.signs.values()) {
+      const dx = player.x - s.x - 0.5, dz = player.z - s.z - 0.5;
+      if (Math.hypot(dx, player.y - s.y, dz) > SIGN_SEE_DIST || !s.lines.some(Boolean)) continue;
+      const id = world.getBlock(s.x, s.y, s.z);
+      if (!IS_SIGN[id]) continue;
+      const cs = Math.cos(signYaw(id)), sn = Math.sin(signYaw(id));
+      if (dx * sn + dz * cs < c) continue; // we are behind it
+      const l = world.getLightAt(s.x, s.y, s.z);
+      const corner = (a, top) => verts.push(s.x + 0.5 + a * cs + c * sn, s.y + (top ? S.y1 - 0.02 : S.y0 + 0.02), s.z + 0.5 - a * sn + c * cs,
+        a < 0 ? 0 : 1, top ? 0 : 1, 1, 1, 1, 1, l.block, l.sky);
+      corner(-half, false); corner(half, false); corner(half, true);
+      corner(-half, false); corner(half, true); corner(-half, true);
+      shown.push(s.lines);
+    }
+    if (!shown.length) return;
+    gl.uniform1f(uUseTexLoc, 1.0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, signBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+    bindVertexLayout(signBuf);
+    gl.enable(gl.POLYGON_OFFSET_FILL); // keeps it from flickering into the plank far away
+    gl.polygonOffset(-1, -2);
+    gl.depthMask(false);
+    shown.forEach((lines, i) => {
+      gl.bindTexture(gl.TEXTURE_2D, getSignTexture(lines));
+      gl.drawArrays(gl.TRIANGLES, i * 6, 6);
+    });
+    gl.depthMask(true);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
   }
 
   function bindVertexLayout(buf) {
@@ -8551,6 +8855,8 @@
       gl.drawArrays(gl.TRIANGLES, 0, dynColored.length / VERTEX_FLOATS);
     }
 
+    drawSignWriting();
+
     // 4. Translucent Water Pass. Water faces aren't sorted, so drawing them
     // straight would let some faces behind others show through and some not,
     // depending on draw order: blotchy dark patches. Instead, lay down the
@@ -8734,6 +9040,10 @@
         box(7, 1, 18, 30, '#a5763f');
         box(10, 5, 5, 8, '#cbe9f5'); box(17, 5, 5, 8, '#cbe9f5');
         box(10, 21, 12, 7, '#7a5530'); box(21, 16, 3, 3, '#3b2a1a');
+      } else if (id === SIGN_ID || IS_SIGN[id]) {
+        box(14, 18, 4, 13, '#7a5530');
+        box(3, 3, 26, 16, '#a9814c'); box(4, 4, 24, 14, '#d2ab74');
+        box(7, 6, 18, 2, '#1c1917'); box(9, 10, 14, 2, '#1c1917'); box(8, 14, 16, 2, '#1c1917');
       } else if (id === LADDER_ID) {
         box(6, 1, 4, 30, '#5b3d1f'); box(22, 1, 4, 30, '#5b3d1f');
         for (const y of [5, 13, 21, 28]) box(10, y, 12, 3, '#b8945f');
@@ -9714,6 +10024,73 @@
     }
   }
 
+  // =========================================================================
+  // 11b3. SIGNS (three rows of writing, kept on the world like chests)
+  // =========================================================================
+  const signInputs = Array.from(document.querySelectorAll('#sign-modal .sign-row'));
+  let signBefore = '';          // what it said when we opened it
+  const signKeysHeld = new Set(); // still held down from walking: not typing
+
+  function openSignModal(key) {
+    const s = world.signs.get(key);
+    game.openSign = key;
+    game.invOpen = true;
+    for (const k of keys) signKeysHeld.add(k);
+    keys.clear();
+    lmbHeld = false;
+    cancelMining();
+    exitLockSafe();
+    signInputs.forEach((el, i) => { el.value = s ? s.lines[i] : ''; });
+    signBefore = signInputs.map(el => el.value).join('\n');
+    document.getElementById('sign-modal').classList.remove('hidden');
+    signInputs[0].focus();
+    signInputs[0].select();
+  }
+
+  // However it is closed, what you wrote stays (unless the sign is gone).
+  function closeSignModal(keep = true) {
+    const key = game.openSign;
+    if (!key) return;
+    const lines = VoxelShared.cleanSignLines(signInputs.map(el => el.value));
+    game.openSign = null;
+    game.invOpen = false;
+    signKeysHeld.clear();
+    document.activeElement?.blur();
+    document.getElementById('sign-modal').classList.add('hidden');
+    if (keep && lines.join('\n') !== signBefore) {
+      net.applySign(key, lines);
+      net.flush(); // the server must know the sign is there first
+      net.send({ t: 'signSet', key, lines });
+      sfx.blockPlace();
+    }
+    requestLockSafe();
+  }
+
+  signInputs.forEach((el, i) => {
+    el.maxLength = SIGN_CHARS;
+    el.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // letters are writing here, not game keys
+      if (e.repeat && signKeysHeld.has(e.code)) { e.preventDefault(); return; }
+      if (e.isComposing) return;
+      const go = (to) => { e.preventDefault(); if (signInputs[to]) signInputs[to].focus(); };
+      if (e.key === 'Enter') { if (i === SIGN_ROWS - 1) { e.preventDefault(); closeSignModal(); } else go(i + 1); }
+      else if (e.key === 'ArrowDown') go(i + 1);
+      else if (e.key === 'ArrowUp') go(i - 1);
+      else if (e.key === 'Escape') { e.preventDefault(); closeSignModal(); }
+      else if (e.key === 'F5') e.preventDefault(); // would reload the page
+    });
+    el.addEventListener('keyup', (e) => signKeysHeld.delete(e.code));
+  });
+  document.getElementById('btn-sign-done').addEventListener('click', () => closeSignModal());
+
+  function restoreSigns(obj) {
+    world.signs.clear();
+    for (const [key, s] of Object.entries(obj || {})) {
+      const [x, y, z] = key.split(',').map(Number);
+      if (s) world.signs.set(key, { x, y, z, lines: VoxelShared.cleanSignLines(s.lines) });
+    }
+  }
+
   function restoreFurnaces(obj) {
     world.furnaces.clear();
     if (!obj) return;
@@ -10189,6 +10566,10 @@
       closeFurnaceModal();
       return;
     }
+    if (game.openSign) {
+      closeSignModal();
+      return;
+    }
     if (game.openChest) {
       closeChestModal();
       return;
@@ -10223,6 +10604,7 @@
   }
 
   function openPauseMenu() {
+    stopPlaceRun();
     game.paused = true;
     cancelBow();
     lmbHeld = false;
@@ -10325,10 +10707,10 @@
   let ctrlDown = false;
   window.addEventListener('keydown', (e) => {
     ctrlDown = e.ctrlKey;
-    if (e.ctrlKey && game.started && !game.paused && !net.chatOpen) e.preventDefault();
+    if (e.ctrlKey && game.started && !game.paused && !net.chatOpen && !game.openSign) e.preventDefault();
   }, { capture: true });
   window.addEventListener('keyup', (e) => { ctrlDown = e.ctrlKey; }, { capture: true });
-  window.addEventListener('blur', () => { ctrlDown = false; });
+  window.addEventListener('blur', () => { ctrlDown = false; stopPlaceRun(); });
 
   let lastSpaceTapTime = 0;
   let lastWTapTime = 0;
@@ -10487,6 +10869,7 @@
   function releaseTouchUse(fire) {
     if (!touchUI.useHeld) return;
     touchUI.useHeld = false;
+    stopPlaceRun();
     if (fire) releaseBow(); else cancelBow();
     document.getElementById('tbtn-use').classList.remove('pressed');
   }

@@ -42,6 +42,10 @@ WHAT YOU CAN DO TOGETHER
     Right-click it to open or close it. Animals can't open doors, and
     monsters can't see you through a closed one. But if a zombie or
     skeleton is already chasing you, it can open the door!
+  * Make signs (6 oak planks + 1 stick makes 3) and plant them on the
+    ground. A sign faces you as you plant it, and has three rows to
+    write on, 15 letters each. Right-click a sign any time to change
+    what it says. Anyone can!
   * Climb up and down with ladders and ropes. Turn wool into string,
     then make ladders (sticks + string) or ropes (lots of string).
     Walk into one and go forward or jump to climb, sneak to go down.
@@ -197,7 +201,9 @@ CONTROLS
   Left mouse (hold) .. dig blocks / hit things
   Right mouse ........ place blocks, use things, open doors, eat,
                        sleep in a bed, saddle and ride a pig, shoot a bow
-                       (hold, then let go)
+                       (hold, then let go). Hold it after placing a block
+                       and walk to keep the row going: look at where the
+                       next block goes
   1 to 9 / scroll .... pick what you're holding
   E .................. backpack: inventory, crafting, armor
   Q .................. drop what you're holding
@@ -214,7 +220,7 @@ CONTROLS
 =====================================================================
 VOICE CHAT
 =====================================================================
-  1. To talk, open the game with  https  instead of  http , for example:
+  1. For voice chat, open the game with  https  instead of  http , for example:
 
          https://192.168.1.42:8080
 
@@ -222,7 +228,8 @@ VOICE CHAT
      warn you, because your server made its own certificate: click
      "Advanced", then "Continue" (or "Proceed"). Only do that for your
      own server's address! On the host computer, localhost:8080 works
-     without any of this. On the plain http page you can only listen.
+     without any of this. If you're on the plain http page, Join Voice
+     shows a big button that takes you to the secure one.
 
   2. In the game, open the menu (Esc) and click "Join Voice". Allow the
      microphone when the browser asks.

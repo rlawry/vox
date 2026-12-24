@@ -46,9 +46,8 @@ window.createVoice = function createVoice({ send, toast, myName }) {
   }
 
   async function openMicrophone() {
-    needsHttps = !window.isSecureContext;
-    if (needsHttps || !navigator.mediaDevices) {
-      notice = needsHttps ? '' : 'This browser has no microphone support, so you can only listen.';
+    if (!navigator.mediaDevices) {
+      notice = 'This browser has no microphone support, so you can only listen.';
       return null;
     }
     try {
@@ -65,6 +64,14 @@ window.createVoice = function createVoice({ send, toast, myName }) {
   // ---- joining and leaving ----
   async function join() {
     if (state !== 'off') return;
+    // Browsers give no microphone to a plain http page, and calls from one often
+    // don't connect at all, so point to the secure page instead of joining.
+    if (!window.isSecureContext) {
+      needsHttps = true;
+      render();
+      el('voice-notice').scrollIntoView({ block: 'nearest' });
+      return;
+    }
     state = 'joining';
     notice = '';
     const n = ++nonce;
@@ -112,7 +119,6 @@ window.createVoice = function createVoice({ send, toast, myName }) {
     audioCtx = analyser = null;
     myTalkUntil = 0;
     notice = '';
-    needsHttps = false;
     render();
   }
 
@@ -301,12 +307,14 @@ window.createVoice = function createVoice({ send, toast, myName }) {
     el('btn-voice-mode').textContent = openMic ? '🎤 Mic: Open (always on)' : '🎤 Mic: Push to talk';
     el('btn-voice-deaf').textContent = deaf ? '🔇 Incoming Voice: OFF' : '🔊 Incoming Voice: ON';
     el('btn-voice-deaf').classList.toggle('mc-btn-red', deaf);
-    el('voice-notice').textContent = notice || (needsHttps ? 'You can listen here, but browsers only allow the microphone on a secure page. ' : '');
+    el('voice-notice').textContent = notice;
     if (needsHttps) {
       const a = document.createElement('a');
       a.href = 'https://' + location.host + '/';
-      a.textContent = 'Open the secure page to talk';
-      el('voice-notice').append(a, '. Your browser will warn you, because this server made its own certificate: choose Advanced, then Continue, and sign in again.');
+      a.className = 'mc-btn mc-btn-green voice-secure';
+      a.textContent = '🔒 Open the secure page to talk';
+      el('voice-notice').append('Voice chat only works on the secure page.', a,
+        'Your browser will warn you, because this server made its own certificate. Choose Advanced, then Continue. Then sign in and click Join Voice again.');
     }
 
     el('voice-list').replaceChildren(...rows.map((r) => {

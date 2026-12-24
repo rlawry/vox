@@ -942,6 +942,8 @@ class Sim {
     if (id !== V.CHEST_ID && this.state.chests && this.state.chests[key]) {
       delete this.state.chests[key];
     }
+    // A broken sign takes its writing with it, and a new one starts out blank.
+    if (this.state.signs && this.state.signs[key]) delete this.state.signs[key];
     if (id === V.INCUBATOR_EGG_ID) { if (!(key in this.state.incubators)) this.state.incubators[key] = 0; }
     else delete this.state.incubators[key];
   }
@@ -1531,6 +1533,18 @@ class Sim {
     }
     if (!this.state.chests) this.state.chests = {};
     this.state.chests[key] = { slots: clean };
+    return clean;
+  }
+
+  // ---- signs -----------------------------------------------------------------
+  // Returns the cleaned rows to pass on, or null if the message was bad.
+  onSignSet(key, lines) {
+    if (typeof key !== 'string' || !/^-?\d+,-?\d+,-?\d+$/.test(key) || !Array.isArray(lines)) return null;
+    const [x, y, z] = key.split(',').map(Number);
+    if (!V.IS_SIGN[this.world.getBlock(x, y, z)]) return null;
+    const clean = V.cleanSignLines(lines);
+    if (!this.state.signs) this.state.signs = {};
+    this.state.signs[key] = { lines: clean };
     return clean;
   }
 

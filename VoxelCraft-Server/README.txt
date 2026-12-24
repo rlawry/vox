@@ -39,7 +39,7 @@ OPTIONS (run from a Command Prompt in the exe's folder)
 
 VOICE CHAT
   The voices go straight between the players' browsers (WebRTC), not through
-  the server. Talking needs https://ADDRESS:8080 (same port as http); the
+  the server. Voice needs https://ADDRESS:8080 (same port as http); the
   server makes its own certificate, so browsers warn once.
   Files, in %LOCALAPPDATA%\VoxelCraft:
     voice.json                     STUN/TURN servers, read each time someone

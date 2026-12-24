@@ -106,7 +106,8 @@ function createWorld() {
     dayCount: 1,
     modifications: {},
     furnaces: {},
-    chests: {}
+    chests: {},
+    signs: {}
   };
 }
 
@@ -116,6 +117,7 @@ if (!world) world = createWorld();
 world.modifications = world.modifications || {};
 world.furnaces = world.furnaces || {};
 world.chests = world.chests || {};
+world.signs = world.signs || {};
 let worldDirty = isNewWorld;
 
 function saveWorld() {
@@ -687,6 +689,7 @@ const handlers = {
       modifications: world.modifications,
       furnaces: world.furnaces,
       chests: world.chests,
+      signs: world.signs,
       profile,
       players: onlineNames(),
       others,
@@ -933,6 +936,14 @@ const handlers = {
     if (!slots) return;
     worldDirty = true;
     broadcast({ t: 'chest', key: msg.key, slots }, ws);
+  },
+
+  // Someone wrote on a sign (anyone may, at any time).
+  signSet(ws, msg) {
+    const lines = sim.onSignSet(msg.key, msg.lines);
+    if (!lines) return;
+    worldDirty = true;
+    broadcast({ t: 'sign', key: msg.key, lines }, ws);
   }
 };
 

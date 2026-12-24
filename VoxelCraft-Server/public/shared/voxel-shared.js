@@ -184,11 +184,30 @@
     const p = doorPanel(id), lx = x - Math.floor(x), lz = z - Math.floor(z);
     return lx >= p[0] && lx <= p[2] && lz >= p[1] && lz <= p[3];
   }
+  // Signs: the Sign item (150) is planted as a plank on a stick, turned to one
+  // of 16 headings so that its writing faces whoever planted it.
+  // id = SIGN_BASE + heading. What it says is kept on the world: "x,y,z" ->
+  // { lines: [three strings] }.
+  const SIGN_ID = 150;
+  const SIGN_BASE = 151;             // 151-166
+  const SIGN_ROWS = 3, SIGN_CHARS = 15;
+  const IS_SIGN = new Uint8Array(256);
+  for (let i = 0; i < 16; i++) IS_SIGN[SIGN_BASE + i] = 1;
+  const signId = (yaw) => SIGN_BASE + (((Math.round(yaw / (Math.PI / 8)) % 16) + 16) % 16);
+  const signYaw = (id) => (id - SIGN_BASE) * (Math.PI / 8);
+  // Exactly three rows of plain text, none too long, whatever comes in.
+  function cleanSignLines(lines) {
+    return Array.from({ length: SIGN_ROWS }, (_, i) => {
+      const s = Array.isArray(lines) && typeof lines[i] === 'string' ? lines[i] : '';
+      return Array.from(s.slice(0, 200).replace(/[\u0000-\u001f\u007f]/g, '')).slice(0, SIGN_CHARS).join('').trimEnd();
+    });
+  }
   const PASSABLE = new Uint8Array(256);
   for (let i = 0; i < 16; i++) if (i & 2) PASSABLE[DOOR_BASE + i] = 1; // an open door is never in the way
   for (let id = 0; id < 256; id++) if (IS_TORCH[id]) PASSABLE[id] = 1;
   PASSABLE[LADDER_ID] = 1;
   PASSABLE[ROPE_ID] = 1;
+  for (let id = SIGN_ID; id < SIGN_BASE + 16; id++) PASSABLE[id] = 1;
   PASSABLE[GLOWCAP_SPROUT_ID] = PASSABLE[WILD_LOLLY_ID] = PASSABLE[BOOM_LOLLY_ID] = 1;
   const CLIMBABLE = new Uint8Array(256);
   CLIMBABLE[LADDER_ID] = 1;
@@ -484,7 +503,7 @@
   let thruReady = false;
   function fillThru() {
     for (let id = 0; id < 256; id++) {
-      if (id === 0 || IS_WATER[id] || IS_TORCH[id] || id === 10 || id === 7 || id === 73 || id === 74 || id === 75 || id === GLOWCAP_SPROUT_ID ||
+      if (id === 0 || IS_WATER[id] || IS_TORCH[id] || IS_SIGN[id] || id === 10 || id === 7 || id === 73 || id === 74 || id === 75 || id === GLOWCAP_SPROUT_ID ||
           id === WILD_LOLLY_ID || id === BOOM_LOLLY_ID) {
         LIGHT_THRU[id] = 1;
         SUN_THRU[id] = 1;
@@ -1727,6 +1746,7 @@
     WHOOPSIE_PECK_DAMAGE, WHOOPSIE_WING_DAMAGE, WHOOPSIE_WING_RADIUS, WHOOPSIE_FOOT, TOME_ID, GOOSE_EGG_IDS, GOOSE_EAT_RANGE, MAGIC_BEANS_ID, GUARD_BEANS,
     BLESSING_KEYS, cleanBlessings,
     CHEST_ID, BIRCH_LOG_ID, BIRCH_LEAVES_ID, CHEST_SLOTS,
+    SIGN_ID, SIGN_BASE, SIGN_ROWS, SIGN_CHARS, IS_SIGN, signId, signYaw, cleanSignLines,
     CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
     STONE_LINE, SNOW_LINE, WORLD_MIN_BOUND, WORLD_MAX_BOUND,
     TORCH_ID, WATER_ID, FURNACE_ID, DAY_LENGTH_SECONDS,
