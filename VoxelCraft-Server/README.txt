@@ -13,8 +13,12 @@ HOSTING (the PC that runs the world)
 
 JOINING (any PC on the same Wi-Fi / network, including the host)
   1. Open Chrome or Edge and type the address the server window shows.
-  2. Type your name and press Join.
+  2. Pick your name from the list and type its password, or press
+     "I'm new here" to make a new name and password.
      Use the same name each time to keep your inventory and position.
+  Names, scrambled passwords and bans are kept in
+  %LOCALAPPDATA%\VoxelCraft\accounts.json, for every world. Butt's chat
+  commands: /kick /ban /unban /bans /resetpass /help
 
 PLAY TIME RULES
   The game runs only while 2 or more players are on (one player alone waits).
@@ -32,6 +36,27 @@ SAVES
 OPTIONS (run from a Command Prompt in the exe's folder)
   "VoxelCraft Server.exe" --port 8081     use a different port
   "VoxelCraft Server.exe" --world NAME    play a different world
+
+VOICE CHAT
+  The voices go straight between the players' browsers (WebRTC), not through
+  the server. Talking needs https://ADDRESS:8080 (same port as http); the
+  server makes its own certificate, so browsers warn once.
+  Files, in %LOCALAPPDATA%\VoxelCraft:
+    voice.json                     STUN/TURN servers, read each time someone
+                                   joins voice (no restart needed)
+    https-cert.pem, https-key.pem  the certificate; replace both with a real
+                                   one if you have it, then restart
+  To add a TURN server (needed when two players' networks can't reach each
+  other directly), edit voice.json:
+    {
+      "iceServers": [
+        { "urls": "stun:stun.l.google.com:19302" },
+        { "urls": "turn:turn.example.com:3478",
+          "username": "NAME", "credential": "PASSWORD" }
+      ]
+    }
+  Everyone who joins voice is sent these, so don't reuse a password there.
+  For home use only, "iceServers": [] keeps it off the internet entirely.
 
 TROUBLESHOOTING
   * Others can't connect but the host can (http://localhost:8080 works):

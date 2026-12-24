@@ -558,13 +558,14 @@
     border-radius: 2px;
     box-shadow: inset 2px 2px 0 rgba(255,255,255,0.28), inset -2px -2px 0 rgba(0,0,0,0.3);
   }
-  /* Glow Torch: a stick with a glowing dot on its tip */
+  /* Glow Torch: a stick with a glowing tip */
   .block-swatch.torch-swatch {
     border: none;
     box-shadow: none;
     background:
-      radial-gradient(circle, #fffbe6 0 2px, #fcd34d 3px, rgba(251, 191, 36, 0.45) 5px, transparent 7px) center 0 / 14px 14px no-repeat,
-      linear-gradient(#8a6136, #5b3d1f) center 9px / 4px 17px no-repeat;
+      linear-gradient(#fff3c4, #fcd34d) center 6px / 4px 4px no-repeat,
+      linear-gradient(#8a6136, #5b3d1f) center 10px / 4px 13px no-repeat,
+      radial-gradient(circle, rgba(251, 191, 36, 0.55) 0, transparent 7px) center 1px / 14px 14px no-repeat;
   }
   .block-swatch.sprout-swatch { border: none; box-shadow: none; background: none; }
   .block-swatch.sprout-swatch::after { content: '🍄'; font-size: 20px; line-height: 1.2; filter: hue-rotate(250deg); display: block; text-align: center; }
@@ -905,8 +906,40 @@
     border-radius: 4px;
     background: #f4f4f5;
   }
+  .join-heading { font-size: 16px; font-weight: bold; text-align: center; overflow-wrap: anywhere; }
+  .join-hint { font-size: 12.5px; line-height: 1.45; text-align: center; max-width: 380px; }
+  #join-list {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px;
+    width: 100%; max-width: 480px; max-height: min(260px, 38vh); overflow-y: auto; padding: 2px;
+  }
+  #join-list .mc-btn {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    min-height: 40px; font-size: 14px; text-align: left;
+  }
+  #join-list .mc-btn span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #join-list .mc-btn.banned { opacity: 0.55; }
+  #join-form { display: flex; flex-direction: column; gap: 10px; align-items: center; width: 100%; }
+  #join-name, #join-pass { min-width: 0; }
   #join-status { font-size: 12.5px; min-height: 1.4em; text-align: center; }
   #join-status.error { color: #b91c1c; font-weight: bold; }
+
+  /* Voice chat: the section in the menu, and who's talking on screen */
+  #voice-panel { background: rgba(255,255,255,0.45); border-radius: 6px; padding: 10px 12px; margin-top: 12px; }
+  #voice-panel .voice-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  #voice-notice { font-size: 12px; line-height: 1.45; text-align: center; margin-top: 8px; }
+  #voice-notice:empty { display: none; }
+  #voice-notice a { color: #1d4ed8; font-weight: bold; }
+  #voice-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 14px; margin-top: 8px; }
+  #voice-list:empty { display: none; }
+  .voice-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .voice-row .mc-btn { padding: 4px 8px; min-height: 32px; min-width: 70px; }
+  .voice-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .voice-light { width: 12px; height: 12px; border-radius: 50%; background: #71717a; border: 1px solid #3f3f46; flex: none; }
+  .voice-row.talking .voice-light { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+  .voice-row.talking .voice-name { font-weight: bold; }
+  #voice-hud { margin-top: 6px; }
+  #voice-hud div { opacity: 0.75; }
+  #voice-hud div.talking { opacity: 1; color: #86efac; font-weight: bold; }
 
   /* Daily play timer (bottom left) */
   #play-timer {
@@ -1090,6 +1123,12 @@
     touch-action: none;
     padding: 0;
   }
+  #tbtn-talk {
+    width: 62px; height: 62px; font-size: 12px;
+    left: calc(18px + env(safe-area-inset-left));
+    bottom: calc(50% + 5px);
+    background: rgba(21, 128, 61, 0.5);
+  }
   .touch-btn.on, .touch-btn.pressed { background: rgba(253, 224, 71, 0.55); border-color: #fde047; }
   /* Right-hand cluster. Against the edge: jump (up arrow) over sneak (down
      arrow). Sprint sits up and to the left of jump; use is down-left of
@@ -1139,6 +1178,7 @@
     border-radius: 8px;
   }
   body.touch-mode #hud-top-left { pointer-events: none; }
+  body.touch-mode #voice-hud { position: fixed; left: calc(125px + env(safe-area-inset-left)); top: calc(56px + env(safe-area-inset-top)); margin: 0; } /* clear of TALK */
   /* Touches on the hotbar reach the touch zone, which tells a tap (pick that
      slot) from a drag (look around). See hotbarSlotAt. */
   body.touch-mode #hud-bottom { pointer-events: none; }
@@ -1199,7 +1239,7 @@
   <div id="lost-box">
     <h2 id="lost-title"></h2>
     <p id="lost-text"></p>
-    <p>The last few things you did may not have been saved.</p>
+    <p id="lost-unsaved">The last few things you did may not have been saved.</p>
     <button class="mc-btn" id="btn-lost-title">Back to Title</button>
   </div>
 </div>
@@ -1217,6 +1257,7 @@
   <div id="hud-coords">X 0  Y 20  Z 0</div>
   <div id="hud-time">Day 1</div>
   <div id="hud-menu-hint"><kbd>Esc</kbd> or <kbd>P</kbd>  Menu &amp; controls</div>
+  <div id="voice-hud"></div>
 </div>
 
 
@@ -1241,6 +1282,7 @@
   <div id="touch-zone"></div>
   <div id="touch-stick-base" class="idle"></div>
   <div id="touch-stick-knob"></div>
+  <button class="touch-btn hidden" id="tbtn-talk">TALK</button>
   <button class="touch-btn" id="tbtn-attack">ATTACK</button>
   <button class="touch-btn" id="tbtn-use">USE</button>
   <button class="touch-btn" id="tbtn-sprint">SPRINT</button>
@@ -1259,16 +1301,31 @@
   <div class="mc-panel">
     <h1 class="mc-title">VOXELCRAFT</h1>
     <div class="mc-subtitle" id="start-subtitle">
-      Multiplayer server: type your name and join.
+      Multiplayer server
     </div>
 
     <div id="join-panel">
-      <div class="join-row">
-        <input id="join-name" type="text" maxlength="16" placeholder="Your name" autocomplete="off" spellcheck="false">
-        <button class="mc-btn mc-btn-green" id="btn-join">▶ Join</button>
+      <!-- First: pick a name -->
+      <div id="join-pick" style="display:contents;">
+        <div class="join-heading">Who are you?</div>
+        <div id="join-list"></div>
+        <button class="mc-btn mc-btn-blue" id="btn-join-new">+ I'm new here</button>
       </div>
-      <div class="join-row hidden" id="join-pass-row">
-        <input id="join-pass" type="password" maxlength="64" placeholder="Password" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <!-- Then: its password, or a new name and password -->
+      <div id="join-form" class="hidden">
+        <div class="join-heading" id="join-heading"></div>
+        <div class="join-row" id="join-name-row">
+          <input id="join-name" type="text" maxlength="16" placeholder="Your name" aria-label="Your name" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="join-row" id="join-pass-row">
+          <input id="join-pass" type="password" maxlength="64" aria-label="Password" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button class="mc-btn" id="btn-pass-show">Show</button>
+        </div>
+        <div class="join-hint" id="join-hint"></div>
+        <div class="join-row">
+          <button class="mc-btn" id="btn-join-back">◀ Back</button>
+          <button class="mc-btn mc-btn-green" id="btn-join" style="flex:1;">▶ Join</button>
+        </div>
       </div>
       <div id="join-status"></div>
     </div>
@@ -1290,6 +1347,15 @@
       <button class="mc-btn mc-btn-green" id="btn-resume">▶ Resume Game</button>
       <button class="mc-btn mc-btn-amber" id="btn-toggle-autojump">⤴ Auto-Jump: ON</button>
       <button class="mc-btn" id="btn-back-title">⏏ Leave Server</button>
+    </div>
+    <div id="voice-panel">
+      <div class="voice-buttons">
+        <button class="mc-btn mc-btn-green" id="btn-voice-join">🎙 Join Voice</button>
+        <button class="mc-btn" id="btn-voice-mode">🎤 Mic: Push to talk</button>
+        <button class="mc-btn" id="btn-voice-deaf">🔊 Incoming Voice: ON</button>
+      </div>
+      <div id="voice-notice"></div>
+      <div id="voice-list"></div>
     </div>
     <div style="display:flex; align-items:center; justify-content:center; gap:10px; margin-top:12px; font-size:13px;">
       <label for="look-speed"><b>Look Speed</b></label>
@@ -1315,6 +1381,7 @@
       <b>Ride a pig</b><span>USE a saddle on a pig, USE again to get on &middot; SNEAK to get off</span>
       <b>Tap a hotbar slot</b><span>Hold that item (works while running)</span>
       <b>Hold a stack</b><span>In the backpack: slide to split it, let go, then tap where it goes</span>
+      <b>TALK</b><span>In voice chat: hold to speak (join voice in this menu)</span>
       <b>Top buttons</b><span>Menu &middot; inventory &middot; drop one &middot; chat &middot; full screen</span>
     </div>
     <div class="controls-list mouse-only">
@@ -1329,6 +1396,7 @@
       <b>Ride a pig</b><span>Right-click a pig with a saddle, right-click again to get on &middot; Shift to get off</span>
       <b>Q</b><span>Drop held item</span>
       <b>E</b><span>Backpack &amp; 2x2 crafting (drag items; hold a stack, then slide, to split it)</span>
+      <b>V (hold)</b><span>Talk, once you've joined voice in this menu</span>
       <b>F5</b><span>Quick-save</span>
       <b>Esc / P</b><span>Open / close this menu</span>
     </div>
@@ -1500,6 +1568,7 @@
 </div>
 
 <script src="shared/voxel-shared.js"></script>
+<script src="voice.js"></script>
 <script>
 (() => {
   'use strict';
@@ -1509,7 +1578,7 @@
   // The game is always played on a server: open it from the address the
   // server window shows (http://...), then join the shared world.
   // =========================================================================
-  const NET_PROTOCOL = 17; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 19; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons were balanced for mobs (a fist does 10); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -1581,28 +1650,25 @@
     },
 
     initUI() {
-      const input = document.getElementById('join-name');
-      try { input.value = localStorage.getItem(NAME_STORAGE_KEY) || ''; } catch (e) {}
-      document.getElementById('btn-join').addEventListener('click', () => this.join());
-      // Keep typing in the name box away from the game's key handlers.
-      input.addEventListener('keydown', (e) => {
-        e.stopPropagation();
-        if (e.key === 'Enter') this.join();
-      });
-      input.addEventListener('keyup', (e) => e.stopPropagation());
-      const pass = document.getElementById('join-pass');
-      pass.addEventListener('keydown', (e) => {
-        e.stopPropagation();
-        if (e.key === 'Enter') this.join();
-      });
-      pass.addEventListener('keyup', (e) => e.stopPropagation());
-      setTimeout(() => input.focus(), 50);
+      const byId = (id) => document.getElementById(id);
+      byId('btn-join').addEventListener('click', () => this.join());
+      byId('btn-join-new').addEventListener('click', () => this.showJoinForm('create', ''));
+      byId('btn-join-back').addEventListener('click', () => this.showPicker());
+      byId('btn-pass-show').addEventListener('click', () => this.showPassword(byId('join-pass').type === 'password'));
+      // Keep typing in these boxes away from the game's key handlers.
+      for (const id of ['join-name', 'join-pass']) {
+        byId(id).addEventListener('keydown', (e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') this.join();
+        });
+        byId(id).addEventListener('keyup', (e) => e.stopPropagation());
+      }
+      this.showPicker();
       // A timer, not the frame loop, so it also runs while the tab is hidden.
       setInterval(() => this.checkSilence(), 1000);
       document.getElementById('btn-lost-title').addEventListener('click', () => {
         if (this.inWorld) this.leave();
         this.hideLostScreen();
-        document.getElementById('join-name').focus();
       });
       window.addEventListener('beforeunload', (e) => {
         if (this.inWorld) this.saveProfile(true);
@@ -1792,7 +1858,7 @@
           r.tag.textContent = r.name;
           layer.appendChild(r.tag);
         }
-        const label = r.r ? `${r.name} 📖` : r.name;
+        const label = (voice.isTalking(r.name) ? '🔊 ' : '') + (r.r ? `${r.name} 📖` : r.name);
         if (r.tag.textContent !== label) r.tag.textContent = label;
         const wx = r.x, wy = r.y + (r.c ? 1.9 : 2.1) + (r.ri ? VoxelShared.MOUNT_SEAT : 0), wz = r.z;
         const vx = view[0] * wx + view[4] * wy + view[8] * wz + view[12];
@@ -1888,18 +1954,116 @@
       }
     },
 
+    // ---- signing in: pick a name from the list, or make a new one ----
+    showPicker() {
+      this.joinMode = null;
+      document.getElementById('join-pass').value = '';
+      document.getElementById('join-pick').classList.remove('hidden');
+      document.getElementById('join-form').classList.add('hidden');
+      this.setStatus('');
+      this.loadNames();
+    },
+
+    async loadNames() {
+      const list = document.getElementById('join-list');
+      const note = (text) => {
+        const d = document.createElement('div');
+        d.className = 'join-hint';
+        d.style.gridColumn = '1 / -1';
+        d.style.justifySelf = 'center';
+        d.textContent = text;
+        list.replaceChildren(d);
+        return d;
+      };
+      if (!list.children.length) note('Loading names...');
+      let names;
+      try {
+        const res = await fetch('/names', { cache: 'no-store' });
+        if (!res.ok) throw new Error(res.status);
+        names = (await res.json()).names;
+      } catch (e) {
+        const again = document.createElement('button');
+        again.className = 'mc-btn';
+        again.textContent = 'Try again';
+        again.style.justifyContent = 'center';
+        again.addEventListener('click', () => { list.replaceChildren(); this.loadNames(); });
+        note('Could not get the list of players. Is the server running?');
+        list.appendChild(again);
+        return;
+      }
+      if (!names.length) { note('Nobody has played here yet. Make the first player!'); return; }
+      // Whoever played last on this computer comes first.
+      let last = '';
+      try { last = localStorage.getItem(NAME_STORAGE_KEY) || ''; } catch (e) {}
+      names.sort((a, b) => (b.name === last) - (a.name === last));
+      list.replaceChildren(...names.map((n) => {
+        const btn = document.createElement('button');
+        btn.className = 'mc-btn' + (n.name === last ? ' mc-btn-green' : '') + (n.banned ? ' banned' : '');
+        const label = document.createElement('span');
+        const icon = document.createElement('span');
+        label.textContent = n.name;
+        icon.textContent = n.banned ? '⛔' : n.lock === 'password' ? '🔒' : n.lock === 'new' ? '🔑' : '';
+        btn.title = n.banned ? 'Banned' : n.lock === 'password' ? 'Has a password' : n.lock === 'new' ? 'Needs a new password' : 'No password';
+        btn.append(label, icon);
+        btn.addEventListener('click', () => this.showJoinForm(n.lock, n.name));
+        return btn;
+      }));
+    },
+
+    // mode: 'password' (locked name), 'none' (no password yet), 'new' (Butt
+    // reset it: choose another), 'create' (a brand new player)
+    showJoinForm(mode, name) {
+      const simple = 'Keep it simple and easy to remember, and don\'t use one you use anywhere else. If you forget it, Butt can reset it for you.';
+      const [heading, box, hint] = {
+        password: [`Hi ${name}! What's your password?`, 'Password', 'Forgot it? Ask Butt to reset it.'],
+        none: [`Hi ${name}!`, 'New password (optional)', 'This name has no password, so anyone can use it. To lock it, type a new password. ' + simple],
+        new: [`Hi ${name}! Choose a new password.`, 'New password', simple],
+        create: ['Make a new player', 'New password', simple]
+      }[mode];
+      this.joinMode = mode;
+      this.joinName = name;
+      document.getElementById('join-heading').textContent = heading;
+      document.getElementById('join-hint').textContent = hint;
+      document.getElementById('join-name-row').classList.toggle('hidden', mode !== 'create');
+      document.getElementById('join-name').value = '';
+      const pass = document.getElementById('join-pass');
+      pass.value = '';
+      pass.placeholder = box;
+      this.showPassword(false);
+      document.getElementById('join-pick').classList.add('hidden');
+      document.getElementById('join-form').classList.remove('hidden');
+      this.setStatus('');
+      // On a phone the keyboard would jump up for a box that can stay empty.
+      (mode === 'create' ? document.getElementById('join-name') : mode === 'none' ? document.getElementById('btn-join') : pass).focus();
+    },
+
+    showPassword(show) {
+      document.getElementById('join-pass').type = show ? 'text' : 'password';
+      document.getElementById('btn-pass-show').textContent = show ? 'Hide' : 'Show';
+    },
+
     join() {
-      if (this.ws) return;
+      if (this.ws || !this.joinMode) return;
       if (location.protocol !== 'http:' && location.protocol !== 'https:') {
         this.setStatus('Open the game from the address the server window shows (http://...).', true);
         return;
       }
-      const name = document.getElementById('join-name').value.trim();
+      const create = this.joinMode === 'create';
+      const name = create ? document.getElementById('join-name').value.trim() : this.joinName;
       if (!/^[A-Za-z0-9_\- ]{1,16}$/.test(name)) {
         this.setStatus('Names can be 1-16 letters, numbers, spaces, - or _.', true);
         return;
       }
-      try { localStorage.setItem(NAME_STORAGE_KEY, name); } catch (e) {}
+      const typed = document.getElementById('join-pass').value;
+      if (this.joinMode === 'password' && !typed) {
+        this.setStatus('Type your password.', true);
+        return;
+      }
+      // Must match passwordProblem() in server/accounts.js.
+      if (this.joinMode !== 'password' && typed.trim().length < 3 && (typed || this.joinMode !== 'none')) {
+        this.setStatus('Passwords need at least 3 letters or numbers.', true);
+        return;
+      }
       this.name = name;
       this.leaving = false;
       this.closeReason = null;
@@ -1907,10 +2071,8 @@
 
       const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
       this.ws = ws;
-      // A password goes along only once the server has asked for one.
-      const passRow = document.getElementById('join-pass-row');
-      const password = passRow.classList.contains('hidden') ? undefined : document.getElementById('join-pass').value;
-      ws.onopen = () => this.send({ t: 'hello', protocol: NET_PROTOCOL, name, password });
+      const secret = this.joinMode === 'password' ? { password: typed } : { newPassword: typed || undefined };
+      ws.onopen = () => this.send({ t: 'hello', protocol: NET_PROTOCOL, name, create, ...secret });
       ws.onmessage = (ev) => {
         if (this.ws !== ws) return;
         let msg;
@@ -1960,7 +2122,8 @@
       showToast('The server is back! Click to play.');
     },
 
-    showLostScreen(title, text) {
+    showLostScreen(title, text, unsaved = true) {
+      document.getElementById('lost-unsaved').classList.toggle('hidden', !unsaved);
       document.getElementById('lost-title').textContent = title;
       document.getElementById('lost-text').textContent = text;
       const screen = document.getElementById('lost-screen');
@@ -2166,6 +2329,7 @@
         this.saveProfile(true);
       }
       this.leaving = true; // the server is about to close; no error message
+      voice.stop();
       this.inWorld = false;
       this.setWaiting(false);
       if (this.chatOpen) this.closeChat(false);
@@ -2177,6 +2341,7 @@
 
     showTitle() {
       this.setWaiting(false);
+      voice.stop();
       endRiding();
       this.clearRemotes();
       this.clearMobs();
@@ -2202,13 +2367,14 @@
         document.getElementById(id).classList.add('hidden');
       }
       document.getElementById('start-modal').classList.remove('hidden');
-      document.getElementById('join-name').focus();
+      this.showPicker();
     },
 
     handlers: {
       welcome(msg) {
         document.getElementById('join-pass').value = ''; // don't leave it lying in the box
-        document.getElementById('join-pass-row').classList.add('hidden');
+        this.name = msg.name;
+        try { localStorage.setItem(NAME_STORAGE_KEY, msg.name); } catch (e) {}
         this.inWorld = true;
         this.players = msg.players || [];
         this.setStatus('');
@@ -2243,6 +2409,7 @@
           this.saveProfile(true); // put new players on record
         }
         if (msg.clock) this.applyClock(msg.clock);
+        voice.onRoster(msg.voice || []);
         this.addChatLine(null, `You joined as ${msg.name}. Press T to chat, hold Tab to see who's on.`);
         catchUpQuests();
         const others = this.players.filter(n => n !== msg.name);
@@ -2252,17 +2419,24 @@
 
       reject(msg) {
         this.closeReason = msg.reason;
-        if (msg.needPassword) {
+        // The list this page showed may be out of date: move to the right box.
+        if (msg.need === 'list') this.showPicker();
+        else if (msg.need) {
+          if (this.joinMode !== msg.need) this.showJoinForm(msg.need, this.joinName);
           const pass = document.getElementById('join-pass');
-          document.getElementById('join-pass-row').classList.remove('hidden');
           pass.value = '';
-          setTimeout(() => pass.focus(), 50);
+          pass.focus();
         }
+        if (msg.title) this.showLostScreen(msg.title, msg.reason, false);
         if (msg.screen) {
           this.leaving = true;
           showEndScreen(msg.reason);
         }
       },
+
+      voiceReady(msg) { voice.onReady(msg); },
+      voice(msg) { voice.onRoster(msg.list); },
+      voiceSignal(msg) { voice.onSignal(msg); },
 
       shutdown() {
         this.closeReason = 'The server was shut down.';
@@ -2275,8 +2449,17 @@
       },
 
       // Time's up for today (or it's a weekday before 3 pm): save and go.
+      // A kick or a ban has a title: that notice leads back to the title screen.
       end(msg) {
         this.saveAndStop();
+        if (msg.title) {
+          this.ws.close(); // what was sent before this still arrives
+          this.ws = null;
+          this.showTitle();
+          document.activeElement.blur();
+          this.showLostScreen(msg.title, msg.text, false);
+          return;
+        }
         showEndScreen(msg.text);
       },
 
@@ -2538,6 +2721,9 @@
       }
     }
   };
+
+  // Voice chat (see voice.js). It borrows this connection to set up calls.
+  const voice = createVoice({ send: (m) => net.send(m), toast: (t) => showToast(t), myName: () => net.name });
 
   // =========================================================================
   // 1. SYNTHESIZED WEB AUDIO SOUND ENGINE (ZERO EXTERNAL URLS)
@@ -3615,6 +3801,7 @@
     uniform float uFogEnd;
     uniform float uLightLevel;
     uniform float uCaveAmbient;
+    uniform float uGlow;          // extra light on the object being looked at
     uniform float uWaterFog;      // 1 with the camera under water
     uniform vec3 uWaterFogColor;
     varying vec2 vUV;
@@ -3637,7 +3824,7 @@
       float sunContrib = uLightLevel * sky;
       float combinedLight = max(max(sunContrib, blockGlow), uCaveAmbient);
       vec3 warmTint = mix(vec3(1.0), vec3(1.16, 1.04, 0.82), blockGlow * (1.0 - sunContrib * 0.75));
-      vec3 lit = base.rgb * combinedLight * warmTint;
+      vec3 lit = base.rgb * max(0.0, combinedLight + uGlow) * warmTint;
       // Fog fades toward the sky only where the sky is actually visible; deep
       // underground the distance haze goes black instead of sky blue.
       float fogFactor = clamp((vDist - uFogStart) / (uFogEnd - uFogStart), 0.0, 1.0);
@@ -3678,6 +3865,7 @@
   const uFogEndLoc = gl.getUniformLocation(prog, 'uFogEnd');
   const uLightLevelLoc = gl.getUniformLocation(prog, 'uLightLevel');
   const uCaveAmbientLoc = gl.getUniformLocation(prog, 'uCaveAmbient');
+  const uGlowLoc = gl.getUniformLocation(prog, 'uGlow');
   const uWaterFogLoc = gl.getUniformLocation(prog, 'uWaterFog');
   const uWaterFogColorLoc = gl.getUniformLocation(prog, 'uWaterFogColor');
 
@@ -3835,6 +4023,12 @@
   const SEE_THROUGH = new Uint8Array(256);
   SEE_THROUGH[0] = 1;
   for (let id = 0; id < 256; id++) if (IS_TORCH[id]) SEE_THROUGH[id] = 1;
+  // Things with a shape of their own instead of a full block: looking at one
+  // lights it up, where a block gets an outline.
+  const IS_OBJECT = new Uint8Array(256);
+  for (const id of [LADDER_ID, ROPE_ID, CHEST_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID,
+    VoxelShared.WILD_LOLLY_ID, VoxelShared.BOOM_LOLLY_ID, VoxelShared.GLOWCAP_SPROUT_ID]) IS_OBJECT[id] = 1;
+  for (let id = 0; id < 256; id++) if (IS_TORCH[id] || IS_DOOR[id] || IS_SEA_PLANT[id] || bedPart(id)) IS_OBJECT[id] = 1;
   SEE_THROUGH[LADDER_ID] = 1;
   SEE_THROUGH[ROPE_ID] = 1;
   SEE_THROUGH[VoxelShared.GLOWCAP_SPROUT_ID] = 1;
@@ -4405,6 +4599,12 @@
       // Cache the chunk's own light column so entities and the viewmodel can be
       // shaded by the same values the terrain uses.
       const stored = new Uint16Array(CHUNK_SIZE * CHUNK_HEIGHT * CHUNK_SIZE);
+      const parts = new Map(); // cell index -> [first, count] of the vertices of an object that isn't a full block
+      let partCell = -1, partStart = 0;
+      const endPart = () => {
+        if (partCell >= 0) parts.set(partCell, [partStart / VERTEX_FLOATS, (meshOpaque.n - partStart) / VERTEX_FLOATS]);
+        partCell = -1;
+      };
       const fires = []; // incubators: [x, y, z, id, sky], their flames drawn live
 
       const uStep = 1 / ATLAS_COLS;
@@ -4604,39 +4804,42 @@
             const bId = data[coreIdx];
             const padIdx = lIdx(lx + pad, y, lz + pad);
             stored[coreIdx] = (sky[padIdx] << 8) | light[padIdx];
+            endPart();
             if (bId === 0) continue;
+            if (IS_OBJECT[bId]) { partCell = coreIdx; partStart = meshOpaque.n; }
             const wx = cx * CHUNK_SIZE + lx;
             const wz = cz * CHUNK_SIZE + lz;
             if (y < minYv) minYv = y;
             if (y + 1 > maxYv) maxYv = y + 1;
 
             if (IS_TORCH[bId]) {
-              // Thin stick with a glowing dot on top. On the floor it stands
+              // Thin stick with a glowing tip of the same width. On the floor it stands
               // centred in its cell; on a wall its foot sits against the wall
               // and it leans out into the room.
               const skyN = sky[padIdx] / MAX_LIGHT;
               const glow = STATIC_EMIT[TORCH_ID] / BLOCK_LIGHT_MAX;
               const stickLight = Math.max(glow * 0.75, light[padIdx] / BLOCK_LIGHT_MAX);
-              const s = 0.0625, g = 0.11;
+              const s = 0.04, stick = 0.38, top = 0.47; // half width, heights
               if (bId === TORCH_ID) {
                 const mx = wx + 0.5, mz = wz + 0.5;
-                emitBox(mx - s, y, mz - s, mx + s, y + 0.6, mz + s, 27, stickLight, skyN);
-                emitBox(mx - g, y + 0.58, mz - g, mx + g, y + 0.8, mz + g, 28, 1.0, skyN);
+                emitBox(mx - s, y, mz - s, mx + s, y + stick, mz + s, 27, stickLight, skyN);
+                emitBox(mx - s, y + stick, mz - s, mx + s, y + top, mz + s, 28, 1.0, skyN);
                 continue;
               }
               // Built standing at the origin, then tilted away from the wall
               // (toward -d) about its foot and moved onto the wall.
               const [dx, dz] = WALL_TORCH_DIRS[bId - WALL_TORCH_BASE];
               const tilt = 0.42, c = Math.cos(tilt), sn = Math.sin(tilt);
-              const fx = wx + 0.5 + dx * 0.44, fy = y + 0.22, fz = wz + 0.5 + dz * 0.44;
+              const foot = 0.498 - s * c; // just touching the wall
+              const fx = wx + 0.5 + dx * foot, fy = y + 0.3, fz = wz + 0.5 + dz * foot;
               const xf = (x, yy, z) => {
                 const a = x * dx + z * dz;          // along the wall's normal
                 const px = x - a * dx, pz = z - a * dz; // along the wall
                 const a2 = a * c - yy * sn, y2 = yy * c + a * sn;
                 return [fx + px + dx * a2, fy + y2, fz + pz + dz * a2];
               };
-              emitBox(-s, 0, -s, s, 0.6, s, 27, stickLight, skyN, xf);
-              emitBox(-g, 0.58, -g, g, 0.8, g, 28, 1.0, skyN, xf);
+              emitBox(-s, 0, -s, s, stick, s, 27, stickLight, skyN, xf);
+              emitBox(-s, stick, -s, s, top, s, 28, 1.0, skyN, xf);
               continue;
             }
             if (bId === LADDER_ID) {
@@ -4842,6 +5045,8 @@
         }
       }
 
+      endPart();
+
       const old = this.chunkMeshes.get(key);
       if (old) {
         if (old.opaqueBuf) gl.deleteBuffer(old.opaqueBuf);
@@ -4865,6 +5070,7 @@
         opaqueCount: meshOpaque.n / VERTEX_FLOATS,
         waterBuf: createBuf(meshWater),
         waterCount: meshWater.n / VERTEX_FLOATS,
+        parts,
         fires
       });
     }
@@ -7699,8 +7905,8 @@
     const dark = mat.map(v => v * 0.72);
     const handle = (len) => [[0, -0.04, 0], [0.042, len, 0.042], WOOD];
     if (id === TORCH_ID) {
-      return [[[0, -0.02, 0], [0.045, 0.34, 0.045], hexRgb('#7a5530')],
-              [[0, 0.18, 0], [0.085, 0.085, 0.085], hexRgb('#fcd34d'), true]];
+      return [[[0, -0.06, 0], [0.034, 0.26, 0.034], hexRgb('#7a5530')],
+              [[0, 0.1, 0], [0.034, 0.06, 0.034], hexRgb('#fcd34d'), true]];
     }
     if (id === DOOR_ID) {
       const wood = hexRgb('#a5763f'), trim = hexRgb('#7a5530');
@@ -7941,6 +8147,30 @@
     }
   }
 
+  // Draw an object again, lighter (or darker) than before. Both halves of a
+  // bed or a door go together. Expects the block textures to be bound.
+  function drawObjectGlow({ x, y, z, blockId }, glow) {
+    const cells = [[x, y, z]];
+    const bed = bedOtherHalf(x, y, z, blockId);
+    if (bed && world.getBlock(bed[0], bed[1], bed[2]) === bed[3]) cells.push(bed);
+    if (IS_DOOR[blockId]) {
+      const oy = y + (doorPart(blockId).top ? -1 : 1);
+      if (sameDoor(blockId, world.getBlock(x, oy, z))) cells.push([x, oy, z]);
+    }
+    gl.uniform1f(uGlowLoc, glow);
+    gl.depthFunc(gl.LEQUAL);
+    for (const [bx, by, bz] of cells) {
+      const cx = Math.floor(bx / CHUNK_SIZE), cz = Math.floor(bz / CHUNK_SIZE);
+      const mesh = world.chunkMeshes.get(world.chunkKey(cx, cz));
+      const part = mesh && mesh.opaqueBuf && mesh.parts.get(((by - MIN_Y) * CHUNK_SIZE + bz - cz * CHUNK_SIZE) * CHUNK_SIZE + bx - cx * CHUNK_SIZE);
+      if (!part) continue;
+      bindVertexLayout(mesh.opaqueBuf);
+      gl.drawArrays(gl.TRIANGLES, part[0], part[1]);
+    }
+    gl.depthFunc(gl.LESS);
+    gl.uniform1f(uGlowLoc, 0);
+  }
+
   function bindVertexLayout(buf) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     const stride = VERTEX_FLOATS * 4;
@@ -8134,29 +8364,30 @@
     const dynColored = [];
 
 
-    // Target Block Selection Outline
+    // What the crosshair is on: a full block gets a thin white outline, an
+    // object with its own shape lights up instead. Digging darkens either.
     const target = raycastBlock(PLAYER_REACH);
     if (target) {
-      // The box to outline: the whole cell, or just the panel of a door.
-      const [px0, pz0, px1, pz1] = IS_DOOR[target.blockId] ? doorPanel(target.blockId) : [0, 0, 1, 1];
-      const wX = px1 - px0, wZ = pz1 - pz0, hX = wX / 2, hZ = wZ / 2;
-      const bx = target.x + (px0 + px1) / 2, by = target.y + 0.5, bz = target.z + (pz0 + pz1) / 2;
-      const t = 0.012, s = 0.005; // bar thickness, extra length
-      for (const sx of [-hX, hX]) {
-        for (const sy of [-0.5, 0.5]) appendColoredBox(dynColored, bx + sx, by + sy, bz, t, t, wZ + s, 0.1, 0.1, 0.1, 0.85);
-        for (const sz of [-hZ, hZ]) appendColoredBox(dynColored, bx + sx, by, bz + sz, t, 1 + s, t, 0.1, 0.1, 0.1, 0.85);
-      }
-      for (const sy of [-0.5, 0.5]) {
-        for (const sz of [-hZ, hZ]) appendColoredBox(dynColored, bx, by + sy, bz + sz, wX + s, t, t, 0.1, 0.1, 0.1, 0.85);
-      }
-
-      // Progressive break overlay: the cell darkens as the dig advances, which
-      // is the visual read that mining now takes time.
       const mn = game.mining;
-      if (mn.key === `${target.x},${target.y},${target.z}` && mn.total > 0) {
-        const prog = Math.min(1, mn.progress / mn.total);
-        appendColoredBox(dynColored, bx, by, bz, wX + 0.016, 1.016, wZ + 0.016,
-                         0.03, 0.03, 0.03, 0.14 + prog * 0.62, 0, 1.0, 1.0);
+      const digging = mn.key === `${target.x},${target.y},${target.z}` && mn.total > 0;
+      const prog = digging ? Math.min(1, mn.progress / mn.total) : 0;
+      if (IS_OBJECT[target.blockId]) {
+        drawObjectGlow(target, digging ? -0.05 - prog * 0.6 : 0.2);
+      } else {
+        const bx = target.x + 0.5, by = target.y + 0.5, bz = target.z + 0.5;
+        // About as thin on screen from any distance.
+        const t = Math.max(0.003, Math.min(0.01, 0.0022 * Math.hypot(bx - player.x, by - eyeY, bz - player.z)));
+        const line = (x, y, z, w, h, d) => appendColoredBox(dynColored, x, y, z, w, h, d, 1, 1, 1, 0.85, 0, 1.0, 1.0);
+        for (const a of [-0.5, 0.5]) {
+          for (const b of [-0.5, 0.5]) {
+            line(bx + a, by + b, bz, t, t, 1 + t);
+            line(bx + a, by, bz + b, t, 1 + t, t);
+            line(bx, by + a, bz + b, 1 + t, t, t);
+          }
+        }
+        // The cell darkens as the dig advances, which is the visual read that
+        // mining takes time.
+        if (digging) appendColoredBox(dynColored, bx, by, bz, 1.016, 1.016, 1.016, 0.03, 0.03, 0.03, 0.14 + prog * 0.62, 0, 1.0, 1.0);
       }
     }
 
@@ -8494,10 +8725,11 @@
         toolIconURL(id);
         g.drawImage(toolCanvasCache.get(id), 0, 0, ITEM_CELL, ITEM_CELL);
       } else if (id === TORCH_ID || IS_TORCH[id]) {
-        box(14, 11, 4, 19, '#5b3d1f'); box(15, 11, 1, 19, '#8a6136');
-        const glow = g.createRadialGradient(16, 8, 1, 16, 8, 8);
-        glow.addColorStop(0, '#fffbe6'); glow.addColorStop(0.45, '#fcd34d'); glow.addColorStop(1, 'rgba(251,191,36,0)');
-        g.fillStyle = glow; g.fillRect(6, 0, 20, 17);
+        box(14, 13, 4, 15, '#5b3d1f'); box(15, 13, 1, 15, '#8a6136');
+        const glow = g.createRadialGradient(16, 11, 1, 16, 11, 7);
+        glow.addColorStop(0, 'rgba(251,191,36,0.6)'); glow.addColorStop(1, 'rgba(251,191,36,0)');
+        g.fillStyle = glow; g.fillRect(8, 3, 16, 16);
+        box(14, 9, 4, 4, '#fcd34d'); box(15, 10, 2, 2, '#fffbe6');
       } else if (id === DOOR_ID || IS_DOOR[id]) {
         box(7, 1, 18, 30, '#a5763f');
         box(10, 5, 5, 8, '#cbe9f5'); box(17, 5, 5, 8, '#cbe9f5');
@@ -10516,6 +10748,7 @@
     document.getElementById('tbtn-sneak').classList.toggle('on', touchUI.sneakOn);
   });
   touchButton('tbtn-pause', () => { if (!game.paused) openPauseMenu(); });
+  touchButton('tbtn-talk', () => voice.hold('touch', true), () => voice.hold('touch', false));
   touchButton('tbtn-drop', () => dropSelectedItem());
   touchButton('tbtn-chat', () => { if (!net.chatOpen) net.openChat(); });
   touchButton('tbtn-full', () => {
@@ -11741,7 +11974,7 @@
   net.initUI();
   // Testing aid: open the page with ?debug to reach the game state from the console.
   if (/[?&]debug\b/.test(location.search)) {
-    window.__vc = { birdFx, birdAttackLanded, tickBirdFx, STORIES, whoopsie, game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, primeTNT, primedTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS, collidesAt, playerEyeY };
+    window.__vc = { voice, birdFx, birdAttackLanded, tickBirdFx, STORIES, whoopsie, game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, primeTNT, primedTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS, collidesAt, playerEyeY };
   }
   findSafeSpawn();
   setDefaultStarterInventory();

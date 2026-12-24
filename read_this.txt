@@ -151,9 +151,18 @@ PART 2: JOIN THE GAME (everyone, including the host)
 
      The host computer can also just type:   localhost:8080
 
-  4. Type your name and click Join.
+  4. Click your name in the list. A lock means it has a password: type
+     it and click Join.
+     First time? Click "I'm new here" and choose a name and a password.
      ALWAYS USE THE SAME NAME. Your stuff (inventory, where you are) is
      saved under your name. A different name means starting over.
+
+     Keep the password simple and easy to remember (3 letters or more,
+     capitals don't matter). Don't use one you use anywhere else. If you
+     forget it, Butt can reset it and you choose a new one.
+
+     No lock on your name? Then anyone can use it. Click it and type a
+     new password to lock it.
 
   5. Click on the game to start playing.
 
@@ -194,11 +203,58 @@ CONTROLS
   Q .................. drop what you're holding
   T .................. chat (Enter to send)
   Tab (hold) ......... see who's playing
+  V (hold) ........... talk, if you've joined voice chat
   Esc ................ menu
 
   Getting started: punch a tree to get wood, open your inventory (E),
   make planks, sticks and a crafting table. Place the table and
   right-click it to make a wooden pickaxe.
+
+
+=====================================================================
+VOICE CHAT
+=====================================================================
+  1. To talk, open the game with  https  instead of  http , for example:
+
+         https://192.168.1.42:8080
+
+     Browsers only allow the microphone on https pages. The browser will
+     warn you, because your server made its own certificate: click
+     "Advanced", then "Continue" (or "Proceed"). Only do that for your
+     own server's address! On the host computer, localhost:8080 works
+     without any of this. On the plain http page you can only listen.
+
+  2. In the game, open the menu (Esc) and click "Join Voice". Allow the
+     microphone when the browser asks.
+
+  3. Hold V to talk (on a phone, hold the TALK button). Nobody hears you
+     when you let go. Prefer to leave the mic on? Click "Mic: Push to
+     talk" in the menu to switch to an open mic. Use headphones for that.
+
+  In the same menu:
+    Mute ............ next to a player: only you stop hearing them.
+                      Next to your own name: nobody hears you.
+    Incoming Voice .. turns everyone's voice off or on for you.
+  The names at the top left show who is in voice; whoever is talking
+  lights up green.
+
+
+=====================================================================
+SERVER COMMANDS (only Butt can use these)
+=====================================================================
+  Butt types these in the chat (T). Nobody else sees them.
+
+  /kick NAME [reason] ... send a player off. They see a message saying
+                          so, and they can join again.
+  /ban NAME [reason] .... send a player off and keep that name out
+  /unban NAME ........... let a banned name back in
+  /bans ................. list the banned names
+  /resetpass NAME ....... forget a password; that player chooses a new
+                          one the next time they join
+  /help ................. show this list
+
+  The player sees the reason, if you give one. A ban is for the NAME:
+  someone banned could still make a new one.
 
 
 =====================================================================

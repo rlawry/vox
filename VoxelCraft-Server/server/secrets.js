@@ -44,6 +44,17 @@ function checkButtPassword(password) {
   const got = crypto.scryptSync(normPass(password), Buffer.from(current.butt.salt, 'base64'), KEYLEN, SCRYPT);
   return sameHash(current.butt, got);
 }
+// Async versions for the running server, so checking never stalls the game.
+function makeHashAsync(text) {
+  const salt = crypto.randomBytes(16);
+  return new Promise((resolve, reject) => crypto.scrypt(text, salt, KEYLEN, SCRYPT, (err, hash) =>
+    err ? reject(err) : resolve({ salt: salt.toString('base64'), hash: hash.toString('base64') })));
+}
+function checkHashAsync(entry, text) {
+  if (!entry || !text) return Promise.resolve(false);
+  return new Promise((resolve) => crypto.scrypt(text, Buffer.from(entry.salt, 'base64'), KEYLEN, SCRYPT,
+    (err, got) => resolve(!err && sameHash(entry, got))));
+}
 // Async so a chat message never stalls the game while it is checked.
 function checkBedtimeWord(text, cb) {
   const entry = current.bedtime;
@@ -128,7 +139,10 @@ module.exports = {
   FILE,
   hasButtPassword: () => !!current.butt,
   hasBedtimeWord: () => !!current.bedtime,
-  checkButtPassword,
+  checkButtPassword: (password) => typeof password === 'string' && password.length <= 256
+    ? checkHashAsync(current.butt, normPass(password)) : Promise.resolve(false),
+  makeHash: makeHashAsync,
+  checkHash: checkHashAsync,
   checkBedtimeWord,
   setupInteractive,
 };

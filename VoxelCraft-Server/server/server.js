@@ -4,6 +4,8 @@
 // the seed, every block edit, furnaces, the clock and each player's save.
 
 const http = require('http');
+const https = require('https');
+const net = require('net');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -12,7 +14,7 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 17;
+const PROTOCOL = 19;
 const LOLLY_KINDS = new Set(['wild', 'lolly']); // explosives that aren't TNT: a wild lollipop, a harvested one
 
 const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');
@@ -40,6 +42,8 @@ const PUBLIC_DIR = path.join(ROOT, 'public');
 const LAUNCH = BUNDLED ? `"${path.basename(process.execPath)}"` : 'runtime\\node.exe server\\server.js';
 // Saves, play time and secrets live in local app data, not next to the exe.
 const SECRETS = require('./secrets');
+const ACCOUNTS = require('./accounts');
+const VOICE = require('./voice');
 const WORLDS_DIR = path.join(SECRETS.DATA_DIR, 'worlds');
 const WORLD_DIR = path.join(WORLDS_DIR, WORLD_NAME);
 const PLAYERS_DIR = path.join(WORLD_DIR, 'players');
@@ -142,6 +146,25 @@ function log(msg) {
   console.log(`[${t}] ${msg}`);
 }
 
+// Everyone who has played in this world before gets a place on the sign-in list.
+ACCOUNTS.importNames(fs.readdirSync(PLAYERS_DIR)
+  .filter(f => f.endsWith('.json'))
+  .map((f) => {
+    const key = f.slice(0, -5);
+    const saved = readJson(path.join(PLAYERS_DIR, f));
+    return saved && validName(saved.name) && ACCOUNTS.nameKey(saved.name) === key ? saved.name.trim() : key;
+  })
+  .filter(validName));
+if (ACCOUNTS.problem()) log(`!! ${ACCOUNTS.problem()}`);
+
+// The sign-in list. lock: 'none' (just click), 'password', or 'new' (Butt
+// reset it, so the next person to sign in chooses a new one).
+function signInList() {
+  const list = ACCOUNTS.all().map(a => ({ name: a.name, lock: a.pass ? 'password' : a.reset ? 'new' : 'none', banned: !!a.ban }));
+  if (SECRETS.hasButtPassword()) list.push({ name: 'Butt', lock: 'password', banned: false });
+  return list.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+}
+
 // ---------------------------------------------------------------------------
 // Static file server for the game page
 // ---------------------------------------------------------------------------
@@ -155,12 +178,17 @@ const MIME = {
   '.svg': 'image/svg+xml'
 };
 
-const httpServer = http.createServer((req, res) => {
+function serveHttp(req, res) {
   let urlPath;
   try {
     urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   } catch (e) {
     res.writeHead(400).end('Bad request');
+    return;
+  }
+  if (urlPath === '/names') {
+    res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ names: signInList() }));
     return;
   }
   if (urlPath === '/') urlPath = '/index.html';
@@ -187,12 +215,51 @@ const httpServer = http.createServer((req, res) => {
     });
     res.end(data);
   });
+}
+
+const httpServer = http.createServer(serveHttp);
+// Browsers only allow the microphone (voice chat) on https pages. The same
+// port answers both, so there is no second address to open in the firewall.
+let httpsServer = null;
+try {
+  httpsServer = https.createServer(VOICE.certificate(), serveHttp);
+} catch (e) {
+  log(`!! No https page, so players can listen to voice chat but not talk: ${e.message}`);
+}
+try {
+  VOICE.writeDefaultConfig();
+} catch (e) {
+  log(`!! Could not write voice.json: ${e.message}`);
+}
+
+// A secure connection always starts with byte 22, which plain http never does.
+const frontServer = net.createServer((socket) => {
+  const giveUp = () => socket.destroy();
+  socket.on('error', giveUp);
+  socket.setTimeout(15000, giveUp); // browsers open spare connections and say nothing
+  socket.once('data', (first) => {
+    socket.pause();
+    socket.setTimeout(0);
+    socket.removeListener('timeout', giveUp);
+    const secure = first[0] === 22;
+    if (secure && !httpsServer) return giveUp();
+    socket.unshift(first);
+    (secure ? httpsServer : httpServer).emit('connection', socket);
+    process.nextTick(() => socket.resume());
+  });
 });
 
 // ---------------------------------------------------------------------------
 // Players and messages
 // ---------------------------------------------------------------------------
-const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 4 * 1024 * 1024 });
+const wss = new WebSocketServer({ noServer: true, path: '/ws', maxPayload: 4 * 1024 * 1024 });
+for (const s of [httpServer, httpsServer]) {
+  if (!s) continue;
+  s.on('upgrade', (req, socket, head) => {
+    if (!wss.shouldHandle(req)) { socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); return; }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  });
+}
 const clients = new Map(); // ws -> { name, key, color, state }
 
 // Keep a player's shirt colour from last time unless someone online has it;
@@ -213,6 +280,19 @@ function broadcast(msg, except = null) {
   for (const ws of clients.keys()) {
     if (ws !== except && ws.readyState === WebSocket.OPEN) ws.send(data);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Voice chat: who is in it. The sound goes straight between the browsers; the
+// server only passes on what they need to find each other (see public/voice.js).
+// ---------------------------------------------------------------------------
+let nextVoiceId = 1;
+const voiceList = () => Array.from(clients.values()).filter(c => c.voiceId).map(c => ({ id: c.voiceId, name: c.name }));
+// Everyone else hangs up on whoever is no longer on the list.
+function dropVoice(c) {
+  if (!c.voiceId) return;
+  c.voiceId = null;
+  broadcast({ t: 'voice', list: voiceList() });
 }
 
 function onlineNames() {
@@ -283,12 +363,15 @@ function clockMsg() {
 
 // Save the player and show them a final screen; their game sends its last
 // state when it sees this, and the connection is closed a moment later.
-function sendAway(ws, text) {
+// With a title (a kick or a ban) they get a notice they can close.
+function sendAway(ws, text, title) {
   const c = clients.get(ws);
   if (!c || c.ending) return;
   c.ending = true;
-  send(ws, { t: 'end', text });
+  dropVoice(c);
+  send(ws, { t: 'end', text, title });
   setTimeout(() => { try { ws.close(); } catch (e) {} }, 1500);
+  setTimeout(() => ws.terminate(), 4000); // a page that won't hang up
 }
 
 let wasRunning = false;
@@ -384,15 +467,170 @@ function cleanState(m) {
   };
 }
 
-function nameKey(name) {
-  return name.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+const nameKey = ACCOUNTS.nameKey;
+
+// ---------------------------------------------------------------------------
+// Signing in
+// ---------------------------------------------------------------------------
+// The passwords are simple ones, so guessing is slowed down: after a few
+// wrong tries at a name from one computer, that computer has to wait.
+const TRIES = 5;
+const TRY_WAIT_MS = 30 * 1000;
+const tries = new Map(); // "ip|key" -> { n, until }
+
+// Counts the try before the (slow) check, so many at once can't slip through.
+async function tryPassword(ws, key, check) {
+  const id = `${ws.ip}|${key}`;
+  let t = tries.get(id);
+  if (!t || (t.until && Date.now() >= t.until)) tries.set(id, t = { n: 0, until: 0 });
+  if (t.until) return `Too many wrong tries. Wait ${Math.ceil((t.until - Date.now()) / 1000)} seconds, then try again.`;
+  if (++t.n >= TRIES) t.until = Date.now() + TRY_WAIT_MS;
+  if (!await check()) return 'Wrong password. Try again.';
+  tries.delete(id);
+  return null;
+}
+
+const BAN_TITLE = 'You are banned';
+const withReason = (text, reason) => reason ? `${text} Reason: ${reason}` : text;
+const banText = (a) => withReason(`Butt has banned the name ${a.name} from this server.`, a.ban.reason);
+
+// Works out who is signing in. Returns { name } or what to tell them
+// (`need` tells the page which box to show).
+async function signIn(ws, msg) {
+  const typed = msg.name.trim();
+  const key = nameKey(typed);
+  if (key === 'butt') {
+    if (msg.create) return { reason: 'That name is taken. Choose another one.' };
+    if (!msg.password) return { need: 'password', reason: 'This name needs a password.' };
+    const wrong = await tryPassword(ws, key, () => SECRETS.checkButtPassword(msg.password));
+    return wrong ? { need: 'password', reason: wrong } : { name: typed };
+  }
+
+  let a = ACCOUNTS.get(key);
+  if (msg.create && a) return { reason: 'That name is taken. If it is yours, go back and pick it from the list.' };
+  if (!msg.create && !a) return { need: 'list', reason: 'That name is not on the list. Make a new player instead.' };
+  if (a && a.ban) return { title: BAN_TITLE, reason: banText(a) };
+  if (a && a.pass) {
+    if (!msg.password) return { need: 'password', reason: 'This name needs a password.' };
+    const wrong = await tryPassword(ws, key, () => a.pass ? ACCOUNTS.check(a, msg.password) : false);
+    if (wrong) return { need: 'password', reason: wrong };
+  }
+
+  rollPlayDay();
+  if (closedHours()) return { reason: CLOSED_JOIN_TEXT };
+  if (timeLeftMs() <= 0) return { reason: TIME_UP_TEXT, screen: true };
+
+  if (!a) {
+    const bad = ACCOUNTS.passwordProblem(msg.newPassword);
+    if (bad) return { reason: bad };
+    if (ACCOUNTS.full()) return { reason: 'The player list is full. Ask Butt for help.' };
+    a = await ACCOUNTS.create(typed, msg.newPassword);
+    if (!a) return { reason: 'Someone just took that name. Choose another one.' };
+    log(`New player name: ${a.name}`);
+  } else if (!a.pass && (a.reset || msg.newPassword)) {
+    if (!msg.newPassword) return { need: 'new', reason: 'Choose a new password.' };
+    const bad = ACCOUNTS.passwordProblem(msg.newPassword);
+    if (bad) return { need: a.reset ? 'new' : undefined, reason: bad };
+    if (!await ACCOUNTS.setPassword(a, msg.newPassword)) return { need: 'password', reason: 'This name just got a password.' };
+    log(`${a.name} set a password`);
+  }
+  if (a.ban) return { title: BAN_TITLE, reason: banText(a) }; // banned while we were checking
+  return { name: a.name };
+}
+
+// ---------------------------------------------------------------------------
+// Server commands: typed in chat, for Butt only.
+// ---------------------------------------------------------------------------
+const COMMANDS = {
+  kick: { help: '/kick NAME [reason] - send a player off the server (they can join again)', needsName: true,
+    run(a, reason) {
+      const ws = findOnline(a);
+      if (!ws) return `${a.name} isn't on the server.`;
+      sendAway(ws, withReason('Butt kicked you off the server. You can join again if Butt says it is OK.', reason), 'You were kicked');
+      announceRemoved(`${a.name} was kicked by Butt`);
+      return null;
+    } },
+  ban: { help: '/ban NAME [reason] - send a player off and keep that name out', needsName: true,
+    run(a, reason) {
+      const already = !!a.ban;
+      ACCOUNTS.ban(a, reason);
+      const ws = findOnline(a);
+      if (ws) sendAway(ws, banText(a), BAN_TITLE);
+      if (already) return `${a.name} was already banned.`;
+      announceRemoved(`${a.name} was banned by Butt`);
+      return null;
+    } },
+  unban: { help: '/unban NAME - let a banned name back in', needsName: true,
+    run(a) {
+      if (!a.ban) return `${a.name} isn't banned.`;
+      ACCOUNTS.unban(a);
+      log(`${a.name} was unbanned by Butt`);
+      return `${a.name} can join again.`;
+    } },
+  bans: { help: '/bans - list the banned names',
+    run() {
+      const banned = ACCOUNTS.all().filter(a => a.ban);
+      return banned.length ? `Banned: ${banned.map(a => a.name + (a.ban.reason ? ` (${a.ban.reason})` : '')).join(', ')}` : 'Nobody is banned.';
+    } },
+  resetpass: { help: '/resetpass NAME - forget a password; they choose a new one next time they join', needsName: true,
+    run(a) {
+      ACCOUNTS.reset(a);
+      log(`${a.name}'s password was reset by Butt`);
+      return `${a.name} will be asked to choose a new password the next time they join.`;
+    } },
+  help: { help: '/help - show these commands',
+    run: () => Object.values(COMMANDS).map(c => c.help) },
+};
+
+function findOnline(a) {
+  const key = nameKey(a.name);
+  for (const [ws, c] of clients) if (c.key === key && !c.ending) return ws;
+  return null;
+}
+function announceRemoved(text) {
+  log(text);
+  broadcast({ t: 'chat', system: true, text });
+}
+
+// Names can have spaces, so take the longest run of words that is a name;
+// whatever follows is the reason.
+function splitName(words) {
+  for (let n = words.length; n > 0; n--) {
+    const key = nameKey(words.slice(0, n).join(' '));
+    if (key === 'butt') return { butt: true };
+    const a = ACCOUNTS.get(key);
+    if (a) return { a, rest: words.slice(n).join(' ') };
+  }
+  return null;
+}
+
+function runCommand(ws, c, text) {
+  const reply = (r) => { for (const line of [].concat(r)) send(ws, { t: 'chat', system: true, text: line }); };
+  if (!isButt(c.name)) return reply('Only Butt can use server commands.');
+  const [word, ...rest] = text.slice(1).trim().split(/\s+/);
+  const name = word.toLowerCase();
+  const cmd = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : null;
+  if (!cmd) return reply('No such command. Type /help to see them.');
+  try {
+    if (!cmd.needsName) return reply(cmd.run());
+    if (!rest.length) return reply(cmd.help);
+    const found = splitName(rest);
+    if (!found) return reply(`No player is called "${rest.join(' ')}".`);
+    if (found.butt) return reply("That can't be done to Butt.");
+    const answer = cmd.run(found.a, found.rest);
+    if (answer) reply(answer);
+  } catch (e) {
+    log(`!! /${name} failed: ${e.message}`);
+    reply(`That didn't work: ${e.message}`);
+  }
 }
 
 const isInt = (n) => Number.isInteger(n) && Math.abs(n) < 100000;
 
 const handlers = {
-  hello(ws, msg) {
-    if (clients.has(ws)) return;
+  async hello(ws, msg) {
+    if (clients.has(ws) || ws.signingIn) return;
+    ws.signingIn = true; // one sign-in per connection
     if (msg.protocol !== PROTOCOL) {
       send(ws, { t: 'reject', reason: 'The game page is out of date. Refresh the page (Ctrl+F5) and try again.' });
       ws.close();
@@ -403,34 +641,28 @@ const handlers = {
       ws.close();
       return;
     }
-    const name = msg.name.trim();
-    const key = nameKey(name);
-    // Some names need a password: the page then shows a password box.
-    if (isButt(name) && !SECRETS.checkButtPassword(msg.password)) {
-      send(ws, { t: 'reject', needPassword: true,
-        reason: msg.password ? 'Wrong password.' : 'This name needs a password.' });
+    let who;
+    try {
+      who = await signIn(ws, msg);
+    } catch (e) {
+      log(`!! Sign-in failed: ${e.stack || e}`);
+      who = { reason: 'Something went wrong on the server. Try again.' };
+    }
+    if (ws.readyState !== WebSocket.OPEN) return; // left while we were checking
+    if (!who.name) {
+      send(ws, { t: 'reject', ...who });
       ws.close();
       return;
     }
-    if (!isButt(name)) {
-      rollPlayDay();
-      if (closedHours()) {
-        send(ws, { t: 'reject', reason: CLOSED_JOIN_TEXT });
-        ws.close();
-        return;
-      }
-      if (timeLeftMs() <= 0) {
-        send(ws, { t: 'reject', reason: TIME_UP_TEXT, screen: true });
-        ws.close();
-        return;
-      }
-    }
+    const name = who.name;
+    const key = nameKey(name);
     // Same name already connected: almost always that player's own old tab
     // (a refresh, or a dropped Wi-Fi link the server hasn't noticed yet).
     // The new connection takes over quietly.
     for (const [oldWs, c] of clients) {
       if (c.key === key) {
         clients.delete(oldWs);
+        dropVoice(c);
         send(oldWs, { t: 'reject', reason: 'You joined from another window, so this one was disconnected.' });
         oldWs.terminate();
         broadcast({ t: 'leave', name: c.name, players: onlineNames() });
@@ -458,12 +690,14 @@ const handlers = {
       profile,
       players: onlineNames(),
       others,
+      voice: voiceList(),
       ...sim.joinState(),
       clock: clockMsg()
     });
     broadcast({ t: 'join', name, color, players: onlineNames() }, ws);
     if (!isButt(name) || othersThanButtOn()) log(`${name} joined${profile ? '' : ' for the first time'} (${clients.size} online)`);
     broadcast(clockMsg());
+    if (isButt(name)) send(ws, { t: 'chat', system: true, text: 'Type /help in chat to see your server commands.' });
   },
 
   // Block edits arrive batched: [[x, y, z, id], ...]
@@ -524,9 +758,34 @@ const handlers = {
     SECRETS.checkBedtimeWord(text, (isBedtime) => {
       if (isBedtime) return bedtime();
       if (!clients.has(ws)) return;
+      if (text.startsWith('/')) return runCommand(ws, c, text); // never shown to the others
       log(`<${c.name}> ${text}`);
       broadcast({ t: 'chat', name: c.name, text });
     });
+  },
+
+  // ---- voice chat ----
+  voiceJoin(ws, msg) {
+    const c = clients.get(ws);
+    if (c.ending) return;
+    c.voiceId = null;
+    const peers = voiceList();
+    c.voiceId = nextVoiceId++;
+    send(ws, { t: 'voiceReady', n: msg.n, id: c.voiceId, ice: VOICE.iceServers(log), peers });
+    broadcast({ t: 'voice', list: voiceList() });
+  },
+
+  voiceLeave(ws) {
+    dropVoice(clients.get(ws));
+  },
+
+  // Only between two players who are both in voice.
+  voiceSignal(ws, msg) {
+    const from = clients.get(ws).voiceId;
+    if (!from || !msg.data || typeof msg.data !== 'object' || JSON.stringify(msg.data).length > 32768) return;
+    for (const [tws, c] of clients) {
+      if (c.voiceId && c.voiceId === msg.to && tws !== ws) send(tws, { t: 'voiceSignal', from, data: msg.data });
+    }
   },
 
   save(ws, msg) {
@@ -684,6 +943,7 @@ function playerOf(ws) {
 
 wss.on('connection', (ws, req) => {
   ws.isAlive = true;
+  ws.ip = req.socket.remoteAddress;
   ws.on('pong', () => { ws.isAlive = true; });
 
   ws.on('message', (data) => {
@@ -696,10 +956,12 @@ wss.on('connection', (ws, req) => {
     const handler = msg && handlers[msg.t];
     if (!handler) return;
     if (msg.t !== 'hello' && !clients.has(ws)) return;
+    const failed = (e) => log(`!! Error handling "${msg.t}": ${e.stack || e}`);
     try {
-      handler(ws, msg);
+      const r = handler(ws, msg);
+      if (r && r.catch) r.catch(failed); // hello is async
     } catch (e) {
-      log(`!! Error handling "${msg.t}": ${e.stack || e}`);
+      failed(e);
     }
   });
 
@@ -707,6 +969,7 @@ wss.on('connection', (ws, req) => {
     const c = clients.get(ws);
     if (!c) return;
     clients.delete(ws);
+    dropVoice(c);
     broadcast({ t: 'leave', name: c.name, players: onlineNames() });
     if (!isButt(c.name) || othersThanButtOn()) log(`${c.name} left (${clients.size} online)`);
     broadcast(clockMsg());
@@ -838,7 +1101,7 @@ function lanAddresses() {
   return out.sort((a, b) => rank(a.address) - rank(b.address));
 }
 
-httpServer.on('error', (err) => {
+frontServer.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
     console.error(`\n  Port ${PORT} is already in use. Is the server already running in another window?`);
     console.error(`  To use another port, run:  ${LAUNCH} --port 8081\n`);
@@ -854,7 +1117,7 @@ function exitAfterEnter(code) {
   process.stdin.once('data', () => process.exit(code)).resume();
 }
 
-httpServer.listen(PORT, '0.0.0.0', () => {
+frontServer.listen(PORT, '0.0.0.0', () => {
   const addrs = lanAddresses();
   const line = '='.repeat(60);
   console.log(line);
@@ -870,6 +1133,7 @@ httpServer.listen(PORT, '0.0.0.0', () => {
   }
   console.log('');
   console.log(`  On this PC you can also use: http://localhost:${PORT}`);
+  if (httpsServer && addrs.length) console.log(`  To talk in voice chat, use:  https://${addrs[0].address}:${PORT}`);
   console.log('');
   console.log(`  World: ${WORLD_NAME} (seed ${world.seed})${isNewWorld ? ' - brand new' : ''}`);
   if (archivedOldWorld) console.log(`  (The old-terrain world was kept in ${archivedOldWorld})`);
