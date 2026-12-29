@@ -302,12 +302,14 @@ function onlineNames() {
 }
 
 // ---------------------------------------------------------------------------
-// House rules: a shared hour and a half of play a day, only with two or more players
-// on, and not before 3 pm on weekdays. "Butt" is exempt from all of it, and
-// with Butt on the game runs whatever the player count.
+// House rules: a shared half hour of play a day (Butt can add more with
+// /addtime), only with two or more players on, and not before 3 pm on
+// weekdays. "Butt" is exempt from all of it, and with Butt on the game runs
+// whatever the player count.
 // The day and the hours come from this PC's clock.
 // ---------------------------------------------------------------------------
-const PLAY_LIMIT_MS = 90 * 60 * 1000; // 1.5 hours
+const PLAY_LIMIT_MS = 30 * 60 * 1000; // half an hour a day...
+const ADD_TIME_MS = 30 * 60 * 1000;   // ...and what each /addtime adds, for that day only
 const PLAYERS_TO_START = 2;
 const WEEKDAY_OPEN_HOUR = 15; // 3 pm
 const PLAYTIME_FILE = path.join(WORLDS_DIR, 'playtime.json'); // shared by every world
@@ -327,14 +329,16 @@ function closedHours(d = new Date()) {
 }
 
 let playtime = readJson(PLAYTIME_FILE);
-if (!playtime || typeof playtime.usedMs !== 'number') playtime = { day: localDay(), usedMs: 0 };
+if (!playtime || typeof playtime.usedMs !== 'number') playtime = { day: localDay(), usedMs: 0, extraMs: 0 };
+if (!(playtime.extraMs > 0)) playtime.extraMs = 0; // saved before /addtime existed
+const playLimitMs = () => PLAY_LIMIT_MS + playtime.extraMs;
 let playtimeDirty = false;
 function rollPlayDay() {
   const day = localDay();
   if (playtime.day === day) return;
-  playtime = { day, usedMs: 0 }; // midnight: a fresh 1.5 hours
+  playtime = { day, usedMs: 0, extraMs: 0 }; // midnight: a fresh half hour
   playtimeDirty = true;
-  log('A new day: the play timer is back to 1.5 hours.');
+  log('A new day: the play timer is back to half an hour.');
 }
 function savePlaytime() {
   if (!playtimeDirty) return;
@@ -345,7 +349,15 @@ function savePlaytime() {
     log(`!! Could not save the play timer: ${e.message}`);
   }
 }
-const timeLeftMs = () => Math.max(0, PLAY_LIMIT_MS - playtime.usedMs);
+const timeLeftMs = () => Math.max(0, playLimitMs() - playtime.usedMs);
+function addPlayTime() {
+  rollPlayDay();
+  // Never start from below zero, so the whole half hour can be played.
+  playtime.usedMs = Math.min(playtime.usedMs, playLimitMs());
+  playtime.extraMs += ADD_TIME_MS;
+  playtimeDirty = true;
+  savePlaytime();
+}
 
 // Players still counted (not on their way out).
 function activePlayers() {
@@ -391,9 +403,9 @@ setInterval(() => {
       : 'Game paused: waiting for a second player. Play timer stopped.');
   }
   if (clockCounting()) {
-    playtime.usedMs = Math.min(PLAY_LIMIT_MS, playtime.usedMs + dt);
+    playtime.usedMs = Math.min(playLimitMs(), playtime.usedMs + dt);
     playtimeDirty = true;
-    if (playtime.usedMs >= PLAY_LIMIT_MS) {
+    if (playtime.usedMs >= playLimitMs()) {
       log("Time's up for today: saving everyone and sending them home.");
       savePlaytime();
       for (const [ws, c] of clients) if (!isButt(c.name)) sendAway(ws, TIME_UP_TEXT);
@@ -549,7 +561,7 @@ const COMMANDS = {
       const ws = findOnline(a);
       if (!ws) return `${a.name} isn't on the server.`;
       sendAway(ws, withReason('Butt kicked you off the server. You can join again if Butt says it is OK.', reason), 'You were kicked');
-      announceRemoved(`${a.name} was kicked by Butt`);
+      announce(`${a.name} was kicked by Butt`);
       return null;
     } },
   ban: { help: '/ban NAME [reason] - send a player off and keep that name out', needsName: true,
@@ -559,7 +571,7 @@ const COMMANDS = {
       const ws = findOnline(a);
       if (ws) sendAway(ws, banText(a), BAN_TITLE);
       if (already) return `${a.name} was already banned.`;
-      announceRemoved(`${a.name} was banned by Butt`);
+      announce(`${a.name} was banned by Butt`);
       return null;
     } },
   unban: { help: '/unban NAME - let a banned name back in', needsName: true,
@@ -580,6 +592,13 @@ const COMMANDS = {
       log(`${a.name}'s password was reset by Butt`);
       return `${a.name} will be asked to choose a new password the next time they join.`;
     } },
+  addtime: { help: "/addtime - add half an hour to today's play time",
+    run() {
+      addPlayTime();
+      announce(`⏱ Butt added half an hour! ${Math.ceil(timeLeftMs() / 60000)} minutes left today.`);
+      broadcast(clockMsg());
+      return [];
+    } },
   help: { help: '/help - show these commands',
     run: () => Object.values(COMMANDS).map(c => c.help) },
 };
@@ -589,7 +608,7 @@ function findOnline(a) {
   for (const [ws, c] of clients) if (c.key === key && !c.ending) return ws;
   return null;
 }
-function announceRemoved(text) {
+function announce(text) {
   log(text);
   broadcast({ t: 'chat', system: true, text });
 }
@@ -1086,7 +1105,7 @@ function bedtime() {
   if (shuttingDown) return;
   log('Bedtime! Saving everyone and shutting down...');
   rollPlayDay();
-  playtime.usedMs = PLAY_LIMIT_MS; // no more play today
+  playtime.usedMs = playLimitMs(); // no more play today
   playtimeDirty = true;
   broadcast({ t: 'bye' });
   setTimeout(() => shutdown('bedtime'), BEDTIME_SAVE_WAIT_MS);

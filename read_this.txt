@@ -177,9 +177,10 @@ PLAY TIME RULES
   * The game only runs when at least 2 players are on. If you're the
     only one, you'll see "Waiting for another player..." and the world
     stays frozen until someone else joins. So play together!
-  * You get 1.5 hours of play a day, shared by everyone. The clock in the
+  * You get half an hour of play a day, shared by everyone. The clock in the
     bottom-left corner counts down while the game is running and stops
     whenever it's waiting for a second player.
+  * Butt can add half an hour at a time (see SERVER COMMANDS).
   * When the time is used up, your game is saved and you'll see
     "come back again tomorrow". The clock resets at midnight.
   * Monday to Friday, the server only lets you in from 3 pm.
@@ -258,6 +259,9 @@ SERVER COMMANDS (only Butt can use these)
   /bans ................. list the banned names
   /resetpass NAME ....... forget a password; that player chooses a new
                           one the next time they join
+  /addtime .............. add half an hour to today's play time. Use it
+                          again for more. If everyone was already sent
+                          home, they can join again
   /help ................. show this list
 
   The player sees the reason, if you give one. A ban is for the NAME:

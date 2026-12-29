@@ -18,12 +18,13 @@ JOINING (any PC on the same Wi-Fi / network, including the host)
      Use the same name each time to keep your inventory and position.
   Names, scrambled passwords and bans are kept in
   %LOCALAPPDATA%\VoxelCraft\accounts.json, for every world. Butt's chat
-  commands: /kick /ban /unban /bans /resetpass /help
+  commands: /kick /ban /unban /bans /resetpass /addtime /help
 
 PLAY TIME RULES
   The game runs only while 2 or more players are on (one player alone waits).
-  1.5 hours of play a day, shared by everyone, counted only while the game runs;
-  it starts again at midnight. Monday-Friday nobody can join before 3 pm.
+  Half an hour of play a day, shared by everyone, counted only while the game
+  runs; it starts again at midnight. Each /addtime from Butt adds another half
+  hour, for that day only. Monday-Friday nobody can join before 3 pm.
   Uses this PC's clock.
 
 SAVES
