@@ -189,6 +189,12 @@
   .trade-cost { font-size: 12px; font-weight: bold; text-align: right; }
   .trade-cost.free { color: #15803d; font-size: 14px; }
   .trade-cost .short { color: #b91c1c; }
+  /* What the bird has to say before a second-round fight */
+  .talk-panel { max-width: 600px; }
+  .talk-panel .bird-say { font-size: 17px; line-height: 1.5; min-height: 9.5em; margin-bottom: 10px; }
+  .talk-replies { display: flex; flex-direction: column; gap: 6px; min-height: 84px; }
+  .talk-replies .mc-btn { width: 100%; text-align: left; padding: 8px 12px; }
+  .talk-replies .mc-btn:disabled { filter: grayscale(1) brightness(0.85); cursor: default; }
   .slot-bless { position: absolute; left: 1px; top: -1px; font-size: 11px; pointer-events: none; }
   /* The Tome of Reason: an open book, two pages at a time */
   .book-wrap { width: min(820px, 100%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
@@ -241,6 +247,7 @@
     clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%); box-shadow: 0 2px 4px rgba(0,0,0,0.4);
   }
   .book-ribbon:hover { background: #ef4444; }
+  .book.two { background: linear-gradient(135deg, #0e7490 0%, #155e75 45%, #083344 100%); }
   .book-follow { font-size: 13px; color: #e9d5ff; text-align: center; min-height: 1.2em; font-style: italic; text-shadow: 1px 1px 0 #000; }
   .book-hint { font-size: 12px; color: #d4d4d8; text-align: center; text-shadow: 1px 1px 0 #000; }
   @media (max-width: 680px) {
@@ -368,18 +375,27 @@
   }
   #hotbar .backpack-slot:hover { filter: brightness(1.12); }
   /* Armor: a figure of you with a slot for each piece beside it. */
-  .armor-panel { display: flex; gap: 8px; align-items: center; justify-content: center; }
+  .armor-panel {
+    display: grid; grid-template-columns: var(--s) auto var(--s); grid-template-rows: repeat(3, var(--s));
+    gap: 3px; justify-content: center;
+  }
   #armor-figure {
     background: linear-gradient(#5b6b80, #3b4655);
     border: 2px solid #373737;
     border-radius: 4px;
-    image-rendering: pixelated;
+    box-sizing: border-box;
+    grid-area: 1 / 2 / 4 / 3;
+    height: 100%;
+    aspect-ratio: 128 / 208;
   }
-  .armor-slots { display: flex; flex-direction: column; gap: 6px; }
+  /* Helmet, chestplate and leggings to the left of you; off hand and boots to the right. */
+  .armor-slots { display: contents; }
+  .armor-slot:nth-child(1) { grid-area: 1 / 1; }
+  .armor-slot:nth-child(2) { grid-area: 2 / 1; }
+  .armor-slot:nth-child(3) { grid-area: 3 / 1; }
+  .armor-slot:nth-child(4) { grid-area: 3 / 3; }
+  .armor-slot:nth-child(5) { grid-area: 2 / 3; }
   .armor-slot .armor-ghost { opacity: 0.22; filter: grayscale(1) brightness(1.6); }
-  .armor-col { width: 190px; }
-  .armor-points { font-size: 11px; font-weight: bold; margin-top: 6px; min-height: 14px; }
-  .armor-note { font-size: 10.5px; margin-top: 4px; }
   #hunger-bar span { display: inline-block; }
   #hunger-bar.hungry span { animation: hunger-jiggle 0.9s ease-in-out infinite; }
   @keyframes hunger-jiggle {
@@ -733,17 +749,33 @@
 
 
   /* Inventory & Crafting Layout */
-  .inv-layout {
-    display: grid;
-    grid-template-columns: auto auto auto;
-    justify-content: center;
-    gap: 14px;
+  /* Everything but the recipe book is always in view: --s, the slot size,
+     shrinks to fit the window (7 slots tall, 9 across). Only the recipes scroll. */
+  #inv-modal { --s: clamp(24px, min((100vh - 130px) / 7, (100vw - 76px) / 9), 40px); padding: 8px; }
+  #inv-modal .mc-panel { width: auto; max-width: 100%; max-height: 100%; padding: 8px 12px 10px; }
+  #inv-modal .slot { width: var(--s); height: var(--s); box-sizing: border-box; }
+  #inv-modal .inv-grid { grid-template-columns: repeat(9, var(--s)); }
+  #inv-modal .slot > .item-art, #inv-modal .slot > .iso { width: calc(var(--s) * 0.75); height: calc(var(--s) * 0.75); }
+  .inv-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .inv-head strong { font-size: 14px; flex: 1; }
+  .inv-head .mc-btn { padding: 2px 9px; }
+  .inv-label { font-size: 11.5px; font-weight: bold; line-height: 16px; white-space: nowrap; }
+  .inv-layout { display: grid; grid-template-columns: minmax(0, 246px) auto; justify-content: center; gap: 12px; }
+  .inv-top { display: flex; justify-content: space-between; margin-bottom: 8px; }
+  .inv-main #backpack-grid { margin-bottom: 8px; }
+  /* As tall as the column beside it, however many recipes there are */
+  .inv-recipes { position: relative; display: flex; flex-direction: column; height: 0; min-height: 100%; }
+  .inv-recipes .recipe-list { flex: 1; min-height: 0; max-height: none; align-content: start; }
+  .inv-help {
+    position: absolute; inset: 0; z-index: 4; overflow-y: auto; padding: 8px 10px;
+    background: #f4f4f5; border: 2px solid #52525b; border-radius: 4px; font-size: 11.5px; line-height: 1.4;
   }
-  @media (max-width: 1040px) {
-    .inv-layout { grid-template-columns: auto auto; }
-  }
-  @media (max-width: 680px) {
-    .inv-layout { grid-template-columns: 1fr; }
+  .inv-help p { margin: 0 0 6px; }
+  @media (max-width: 599px) { /* narrow: recipes go underneath */
+    #inv-modal { --s: clamp(24px, min((100vh - 260px) / 7, (100vw - 76px) / 9), 40px); }
+    .inv-layout { grid-template-columns: auto; }
+    .inv-main { order: -1; }
+    .inv-recipes { width: 0; min-width: 100%; height: clamp(110px, 100vh - 7 * var(--s) - 150px, 230px); min-height: 0; }
   }
   .inv-grid {
     display: grid;
@@ -756,15 +788,17 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 12px;
-    margin: 8px 0;
+    gap: 6px;
+    height: calc(var(--s) * 3 + 6px);
   }
+  .craft-out { position: relative; }
+  .craft-out .mc-btn { position: absolute; top: calc(100% + 5px); left: 0; width: 100%; padding: 1px 0; font-size: 13px; }
   .craft-grid-3 {
     display: grid;
-    grid-template-columns: repeat(3, 40px);
+    grid-template-columns: repeat(3, var(--s));
     gap: 3px;
   }
-  .craft-grid-3.two { grid-template-columns: repeat(2, 40px); }
+  .craft-grid-3.two { grid-template-columns: repeat(2, var(--s)); }
   .recipe-tile .needs-table { position: absolute; left: 1px; top: -1px; font-size: 10px; }
   /* Splitting a stack: hold it, slide along the bar, let go, tap a slot */
   #split-bar {
@@ -1351,7 +1385,7 @@
     </div>
 
     <div style="background:rgba(255,255,255,0.45); padding:9px 12px; border-radius:6px; font-size:11.5px; line-height:1.5;">
-      <span class="mouse-only"><b>WASD</b> move &middot; <b>Mouse</b> look &middot; <b>Left-click</b> mine &middot; <b>Right-click</b> place &middot; <b>E</b> inventory &middot; <b>Esc</b> menu, controls &amp; saving</span>
+      <span class="mouse-only"><b>WASD / Arrows</b> move &middot; <b>R</b> sprint (not Ctrl) &middot; <b>Mouse</b> look &middot; <b>Left-click</b> mine &middot; <b>Right-click</b> place &middot; <b>E</b> inventory &middot; <b>Esc</b> menu, controls &amp; saving</span>
       <span class="touch-only"><b>Left thumb</b> move &middot; <b>Drag right side</b> look &middot; <b>ATTACK</b> hit / hold to mine &middot; <b>USE</b> place, open, eat / hold to draw a bow &middot; <b>SPRINT</b> on/off &middot; turn your phone sideways for the best view</span>
     </div>
   </div>
@@ -1366,6 +1400,7 @@
     <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:8px;">
       <button class="mc-btn mc-btn-green" id="btn-resume">▶ Resume Game</button>
       <button class="mc-btn mc-btn-amber" id="btn-toggle-autojump">⤴ Auto-Jump: ON</button>
+      <button class="mc-btn" id="btn-toggle-autosprint">🏃 Always Sprint: OFF</button>
       <button class="mc-btn" id="btn-back-title">⏏ Leave Server</button>
     </div>
     <div id="voice-panel">
@@ -1407,7 +1442,7 @@
     <div class="controls-list mouse-only">
       <b>WASD / Arrows</b><span>Move</span>
       <b>Mouse / Drag</b><span>Look</span>
-      <b>R or 2× W</b><span>Sprint (tap once; lasts until you stop)</span>
+      <b>R, 2× W or 2× ↑</b><span>Sprint (tap once; lasts until you stop) &middot; or turn on Always Sprint above</span>
       <b>Space</b><span>Jump &middot; double-tap in Creative to fly</span>
       <b>Shift</b><span>Sneak (won't walk off ledges) &middot; raise shield &middot; fly down</span>
       <b>Left mouse (hold)</b><span>Mine blocks &middot; attack</span>
@@ -1422,53 +1457,54 @@
     </div>
     <div style="margin-top:10px; font-size:11px; color:#374151; text-align:center;">
       Tip: In <b>Survival</b> you start empty-handed &mdash; punch a tree, craft planks, sticks &amp; a <b>Crafting Table</b>. Place the table and use it to make a <b>Wooden Pickaxe</b>.
-      Pickaxes speed up stone and ore, axes speed up wood, and a <b>Furnace</b> smelts Iron Ore into Iron Ingots.
+      Pickaxes speed up stone and ore, axes speed up wood, shovels speed up dirt and sand, and a <b>Furnace</b> smelts Iron Ore into Iron Ingots.
     </div>
   </div>
 </div>
 
 <!-- INVENTORY & CRAFTING MODAL (2x2 from the backpack, 3x3 at a crafting table) -->
 <div id="inv-modal" class="modal-backdrop hidden">
-  <div class="mc-panel" style="max-width:1000px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-      <strong style="font-size:16px;" id="inv-title">BACKPACK</strong>
-      <button class="mc-btn mc-btn-red" id="btn-close-inv" style="padding:4px 10px;">✕ Close</button>
+  <div class="mc-panel">
+    <div class="inv-head">
+      <strong id="inv-title">BACKPACK</strong>
+      <button class="mc-btn" id="btn-inv-help" title="How this works">?</button>
+      <button class="mc-btn mc-btn-red" id="btn-close-inv">✕ Close</button>
     </div>
 
     <div class="inv-layout">
-      <div>
-        <div style="font-size:12px; font-weight:bold; margin-bottom:4px;" id="craft-title">Crafting</div>
-        <div class="craft-area">
-          <div class="craft-grid-3" id="craft-grid"></div>
-          <div style="font-size:20px; font-weight:bold;">➔</div>
-          <div class="slot" id="craft-output" title="Click to craft, or drag the result into a slot"></div>
-        </div>
-        <div style="display:flex; justify-content:center; gap:6px; margin-bottom:8px;">
-          <button class="mc-btn" id="btn-clear-craft" style="padding:4px 8px; font-size:11px;">Return Craft Items</button>
-        </div>
-
-        <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">
-          Recipe Book <span id="recipe-count" style="font-weight:normal;"></span>
-          <span style="font-weight:normal; font-size:10.5px;">(pick one, then click the result to make it, again and again; red = still needed)</span>
-        </div>
+      <div class="inv-recipes">
+        <div class="inv-label">Recipe Book <span id="recipe-count" style="font-weight:normal;"></span></div>
         <div class="recipe-list" id="recipe-list"></div>
-      </div>
-
-      <div>
-        <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">Backpack <span style="font-weight:normal; font-size:10.5px;">(drag to move &middot; hold, then slide to split &middot; <span class="mouse-only">right-drag moves half &middot; </span>tap swaps backpack / hotbar)</span></div>
-        <div class="inv-grid" id="backpack-grid" style="margin-bottom:10px;"></div>
-        <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">Active Hotbar (Slots 1–9)</div>
-        <div class="inv-grid" id="inv-hotbar-grid"></div>
-      </div>
-
-      <div class="armor-col">
-        <div style="font-size:12px; font-weight:bold; margin-bottom:4px;">Armor</div>
-        <div class="armor-panel">
-          <canvas id="armor-figure" width="128" height="208"></canvas>
-          <div class="armor-slots" id="armor-slots"></div>
+        <div class="inv-help hidden" id="inv-help">
+          <p><b>Crafting:</b> pick a recipe, then click the result to make it, again and again. Red = still needed. ↩ puts the crafting items back.</p>
+          <p><b>Moving things:</b> drag to move &middot; hold, then slide to split &middot; <span class="mouse-only">right-drag moves half &middot; </span>tap swaps backpack / hotbar.</p>
+          <p><b>Armor:</b> drag a piece onto its slot (or click it) to wear it. Click a worn piece to take it off. The slot beside your hand only holds a shield: sneak to raise it.</p>
         </div>
-        <div class="armor-points" id="armor-points"></div>
-        <div class="armor-note">Drag armor onto its slot (or click it) to wear it. Click a worn piece to take it off. The bottom slot is your off hand: it only holds a shield. Sneak to raise it.</div>
+      </div>
+
+      <div class="inv-main">
+        <div class="inv-top">
+          <div>
+            <div class="inv-label" id="armor-points"></div>
+            <div class="armor-panel">
+              <canvas id="armor-figure" width="128" height="208"></canvas>
+              <div class="armor-slots" id="armor-slots"></div>
+            </div>
+          </div>
+          <div>
+            <div class="inv-label" id="craft-title">Crafting</div>
+            <div class="craft-area">
+              <div class="craft-grid-3" id="craft-grid"></div>
+              <div style="font-size:18px; font-weight:bold;">➔</div>
+              <div class="craft-out">
+                <div class="slot" id="craft-output" title="Click to craft, or drag the result into a slot"></div>
+                <button class="mc-btn" id="btn-clear-craft" title="Put the crafting items back" aria-label="Put the crafting items back">↩</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="inv-grid" id="backpack-grid"></div>
+        <div class="inv-grid" id="inv-hotbar-grid"></div>
       </div>
     </div>
   </div>
@@ -1578,6 +1614,18 @@
   </div>
 </div>
 
+<!-- THE WHOOPSIE_BIRD WOULD LIKE A WORD: read before a second-round fight -->
+<div id="talk-modal" class="modal-backdrop hidden">
+  <div class="mc-panel bird-panel talk-panel">
+    <div class="bird-head">
+      <strong>🐦 The Whoopsie_Bird would like a word</strong>
+      <span id="talk-count"></span>
+    </div>
+    <div id="talk-say" class="bird-say"></div>
+    <div id="talk-replies" class="talk-replies"></div>
+  </div>
+</div>
+
 <!-- THE TOME OF REASON: an open book, two pages at a time -->
 <div id="book-modal" class="modal-backdrop hidden">
   <div class="book-wrap">
@@ -1612,9 +1660,9 @@
   // The game is always played on a server: open it from the address the
   // server window shows (http://...), then join the shared world.
   // =========================================================================
-  const NET_PROTOCOL = 19; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 21; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
-  // Weapons were balanced for mobs (a fist does 10); against a 20-health
+  // Weapons are balanced for mobs (a fist counts as 10 here); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
   const PVP_DAMAGE_SCALE = 0.28;
   // The server sends everyone its clock every second. This long without hearing
@@ -1763,7 +1811,7 @@
           f: !!player.flying,
           h: held ? held.id : 0,
           a: game.armor.map(st => (st ? st.id : 0)),
-          r: game.reading ? game.reading.page + 1 : 0,
+          r: game.reading ? game.reading.page + 1 + (game.reading.two ? 50 : 0) : 0,
           b: visibleBlessingFlags(),
           ri: game.mount ? game.mount.id : 0,
           m: game.mode === 'creative',
@@ -2270,7 +2318,7 @@
 
     // ---- PvP ----
     attackPlayer(r) {
-      const base = heldDamage();
+      const base = heldDamage(10);
       const dmg = Math.max(1, Math.round(base * PVP_DAMAGE_SCALE));
       r.hurtTimer = 0.3; // flash them right away; the server does the rest
       this.send({ t: 'hitPlayer', name: r.name, dmg });
@@ -2285,6 +2333,7 @@
           y: player.y + 0.6 + Math.random() * 0.5,
           z: player.z + (Math.random() - 0.5) * 1.2,
           vy: 2 + Math.random() * 2.5,
+          spread: 2.6, // a whole backpack: strewn over a few blocks
           age: 0,
           itemId: st.id,
           count: st.count,
@@ -2309,7 +2358,7 @@
 
     // ---- dropped items: the server owns them; we ask to pick them up ----
     sendDrop(d) {
-      this.send({ t: 'drop', x: d.x, y: d.y, z: d.z, vy: d.vy, age: d.age, itemId: d.itemId, count: d.count, bl: d.bl });
+      this.send({ t: 'drop', x: d.x, y: d.y, z: d.z, vx: d.vx, vy: d.vy, vz: d.vz, spread: d.spread, age: d.age, itemId: d.itemId, count: d.count, bl: d.bl });
     },
 
     // The server's play clock: seconds left today and whether it's counting.
@@ -2399,11 +2448,12 @@
       game.openFurnace = null;
       game.openChest = null;
       game.openBird = false;
+      game.openTalk = false;
       game.openSign = null;
       game.reading = null;
       cancelMining();
       exitLockSafe();
-      for (const id of ['death-screen', 'pause-modal', 'inv-modal', 'furnace-modal', 'chest-modal', 'sign-modal', 'bird-modal', 'book-modal', 'boss-bar']) {
+      for (const id of ['death-screen', 'pause-modal', 'inv-modal', 'furnace-modal', 'chest-modal', 'sign-modal', 'bird-modal', 'talk-modal', 'book-modal', 'boss-bar']) {
         document.getElementById(id).classList.add('hidden');
       }
       document.getElementById('start-modal').classList.remove('hidden');
@@ -2441,7 +2491,10 @@
         this.chestSnap.clear();
         data.mode = 'survival'; // the server is always survival
         loadGameFromData(data);
-        for (const d of msg.drops || []) drops.push(d);
+        for (const d of msg.drops || []) {
+          d.going = d.age > VoxelShared.DROP_LIFETIME - VoxelShared.DROP_WARN;
+          drops.push(d);
+        }
         whoopsie.stickDown = !!msg.stickDown;
         applyWhoopsieState(msg.whoopsie || { phase: null });
         if (!msg.profile) {
@@ -2581,6 +2634,7 @@
           m.wing = !!(flags & 16);
           m.angry = !!(flags & 32);
           m.saddled = !!(flags & 64);
+          m.burn = !!(flags & 128);
           const alert = !!(flags & 4);
           if (alert && !m.alerted && Math.hypot(m.x - player.x, m.z - player.z) < 24) {
             m.alertTimer = 0.9;
@@ -2648,8 +2702,20 @@
         updateBossBar();
       },
 
+      // We have heard the bird out; these have not yet.
+      talkWait(msg) {
+        if (talk.done && Array.isArray(msg.names)) showToast(`Still listening to the Whoopsie_Bird: ${msg.names.join(', ')}.`);
+      },
+
       sparkle(msg) {
         if (this.inWorld) sparkleBurst(msg.x, msg.y, msg.z, !!msg.big, !!msg.angry);
+      },
+
+      // The fox or wolf took our bone.
+      fed() {
+        takeItems(VoxelShared.BONE_ID, 1);
+        renderHotbar();
+        sfx.eat();
       },
 
       // ---- riding pigs ----
@@ -2709,7 +2775,7 @@
         }
         const before = game.health;
         damagePlayer(msg.amount, msg.by ? `player:${msg.by}` : msg.cause);
-        if (msg.fire && !game.dead) setOnFire(before / 2);
+        if (msg.fire && !game.dead) setOnFire(msg.fire === 2 ? game.health - 3 : before / 2); // 2: a player's Fire bow
         if (Number.isInteger(msg.wb)) birdAttackLanded(msg.wb);
         player.knockX = msg.kx * 7;
         player.knockZ = msg.kz * 7;
@@ -2740,6 +2806,12 @@
         if (i !== -1) drops.splice(i, 1);
       },
 
+      // About to vanish: make it blink.
+      dropSoon(msg) {
+        const d = drops.find(d => d.id === msg.id);
+        if (d) d.going = true;
+      },
+
       took(msg) {
         this.handlers.dropDel.call(this, msg);
         if (addItemToInventory(msg.itemId, msg.count, false, msg.bl)) {
@@ -2747,7 +2819,7 @@
           renderHotbar();
         } else {
           // Filled up meanwhile: put it back on the ground at our feet.
-          this.sendDrop({ x: player.x, y: player.y + 0.4, z: player.z, vy: 2, age: -1, itemId: msg.itemId, count: msg.count, bl: msg.bl });
+          this.sendDrop({ x: player.x, y: player.y + 0.4, z: player.z, vy: 2, spread: 0, age: -1, itemId: msg.itemId, count: msg.count, bl: msg.bl });
         }
       },
 
@@ -2938,6 +3010,11 @@
     46: { name: 'Stone Axe',      isBlock: false, icon: '🪓', damage: 8,  iconColor: '#8a8a8a', toolClass: 'axe', toolSpeed: 4 },
     47: { name: 'Iron Axe',       isBlock: false, icon: '🪓', damage: 11, iconColor: '#e4e4e7', toolClass: 'axe', toolSpeed: 6 },
     48: { name: 'Diamond Axe',    isBlock: false, icon: '🪓', damage: 15, iconColor: '#3ad4de', toolClass: 'axe', toolSpeed: 12 },
+    // Shovels: for dirt, grass, sand, gravel, clay and snow.
+    167: { name: 'Wooden Shovel',  isBlock: false, icon: '⛏️', damage: 4,  iconColor: '#a67c46', toolClass: 'shovel', toolSpeed: 2 },
+    168: { name: 'Stone Shovel',   isBlock: false, icon: '⛏️', damage: 6,  iconColor: '#8a8a8a', toolClass: 'shovel', toolSpeed: 4 },
+    169: { name: 'Iron Shovel',    isBlock: false, icon: '⛏️', damage: 9,  iconColor: '#e4e4e7', toolClass: 'shovel', toolSpeed: 6 },
+    170: { name: 'Diamond Shovel', isBlock: false, icon: '⛏️', damage: 13, iconColor: '#3ad4de', toolClass: 'shovel', toolSpeed: 12 },
     49: { name: 'Wooden Sword',   isBlock: false, icon: '🗡️', damage: 11, iconColor: '#a67c46' },
     50: { name: 'Stone Sword',    isBlock: false, icon: '🗡️', damage: 15, iconColor: '#8a8a8a' },
     51: { name: 'Iron Sword',     isBlock: false, icon: '🗡️', damage: 20, iconColor: '#e4e4e7' },
@@ -2976,6 +3053,18 @@
           iconFilter: 'sepia(1) hue-rotate(60deg) saturate(2.5)' },
     98: { name: 'Plum Goose Egg',     isBlock: false, icon: '🥚', iconColor: '#d8b4fe', gooseEgg: 3, food: 2, heal: 1,
           iconFilter: 'sepia(1) hue-rotate(230deg) saturate(2.5)' },
+    // The second round: the second book, and the eggs it leads to.
+    171: { name: 'Tome of Rea2ons', isBlock: false, icon: '📘', iconColor: '#0e7490', book: true },
+    172: { name: 'Golden Goose Egg',  isBlock: false, icon: '🥚', iconColor: '#fbbf24', gooseEgg: 4, food: 2, heal: 1,
+          iconFilter: 'sepia(1) hue-rotate(5deg) saturate(6)' },
+    173: { name: 'Musical Goose Egg', isBlock: false, icon: '🥚', iconColor: '#f472b6', gooseEgg: 5, food: 2, heal: 1,
+          iconFilter: 'sepia(1) hue-rotate(285deg) saturate(4)' },
+    174: { name: 'Moonlit Goose Egg', isBlock: false, icon: '🥚', iconColor: '#475569', gooseEgg: 6, food: 2, heal: 1,
+          iconFilter: 'sepia(1) hue-rotate(185deg) saturate(2) brightness(0.55)' },
+    175: { name: 'Ghostly Goose Egg', isBlock: false, icon: '🥚', iconColor: '#e2e8f0', gooseEgg: 7, food: 2, heal: 1,
+          iconFilter: 'grayscale(1) brightness(1.15) opacity(0.6)' },
+    // In sky rocks and on the tops of high mountains.
+    176: { name: 'Emerald Ore', isBlock: true, tex: 88, drop: 39, swatch: '#22c55e', hardness: 6.0, toolClass: 'pickaxe' },
     // Worn in the off-hand slot (armorSlot 4, next to the armor). Sneaking
     // raises it: hits from in front are blocked (see shieldBlocks).
     99: { name: 'Shield',         isBlock: false, icon: '🛡️', iconColor: '#a67c46', shield: true, armorSlot: 4 },
@@ -3004,7 +3093,7 @@
     130: { name: 'Giant Button',   isBlock: true, tex: 82, drop: 130, swatch: '#f08a24', hardness: 2.0, toolClass: 'pickaxe' },
     131: { name: 'Gumdrop',        isBlock: false, icon: '🍬', iconColor: '#a855f7', food: 3, heal: 1 },
     // Small lollipops (see VoxelShared.WILD_LOLLY_ID): the wild kind goes off
-    // when you come close; dug up in time it becomes one you can use like TNT.
+    // when you come close; dug up in time it becomes one you can plant yourself.
     132: { name: 'Fizzing Lollipop', isBlock: true, tex: 83, drop: 133, swatch: '#f0386b', hardness: 0.7, toolClass: 'pickaxe',
            passable: true, swatchClass: 'lolly-swatch', icon: '🍭', iconColor: '#f0386b' },
     133: { name: 'Boom Lollipop',  isBlock: true, tex: 83, drop: 133, swatch: '#f0386b', hardness: 0.4,
@@ -3070,7 +3159,8 @@
   const { LADDER_ID, ROPE_ID, STRING_ID, PASSABLE, CLIMBABLE, IS_TORCH, WALL_TORCH_BASE, WALL_TORCH_DIRS } = VoxelShared;
 
   // Tool recipe shape is fixed per class so no two recipes share an ingredient
-  // signature: pickaxe = 3 material + 2 sticks, axe = 3 + 1, sword = 2 + 1.
+  // signature: pickaxe = 3 material + 2 sticks, axe = 3 + 1, sword = 2 + 1,
+  // shovel = 1 + 2.
   const RECIPES = [
     { name: 'Oak Planks (x4)',    ingredients: [{ id: 5, count: 1 }], output: { id: 6, count: 4 } },
     { name: 'Planks from Birch (x4)', ingredients: [{ id: 72, count: 1 }], output: { id: 6, count: 4 } },
@@ -3087,15 +3177,19 @@
 
     { name: 'Wooden Pickaxe',     ingredients: [{ id: 6, count: 3 }, { id: 30, count: 2 }], output: { id: 42, count: 1 } },
     { name: 'Wooden Axe',         ingredients: [{ id: 6, count: 3 }, { id: 30, count: 1 }], output: { id: 45, count: 1 } },
+    { name: 'Wooden Shovel',      ingredients: [{ id: 6, count: 1 }, { id: 30, count: 2 }], output: { id: 167, count: 1 } },
     { name: 'Wooden Sword',       ingredients: [{ id: 6, count: 2 }, { id: 30, count: 1 }], output: { id: 49, count: 1 } },
     { name: 'Stone Pickaxe',      ingredients: [{ id: 4, count: 3 }, { id: 30, count: 2 }], output: { id: 43, count: 1 } },
     { name: 'Stone Axe',          ingredients: [{ id: 4, count: 3 }, { id: 30, count: 1 }], output: { id: 46, count: 1 } },
+    { name: 'Stone Shovel',       ingredients: [{ id: 4, count: 1 }, { id: 30, count: 2 }], output: { id: 168, count: 1 } },
     { name: 'Stone Sword',        ingredients: [{ id: 4, count: 2 }, { id: 30, count: 1 }], output: { id: 50, count: 1 } },
     { name: 'Iron Pickaxe',       ingredients: [{ id: 40, count: 3 }, { id: 30, count: 2 }], output: { id: 44, count: 1 } },
     { name: 'Iron Axe',           ingredients: [{ id: 40, count: 3 }, { id: 30, count: 1 }], output: { id: 47, count: 1 } },
+    { name: 'Iron Shovel',        ingredients: [{ id: 40, count: 1 }, { id: 30, count: 2 }], output: { id: 169, count: 1 } },
     { name: 'Iron Sword',         ingredients: [{ id: 40, count: 2 }, { id: 30, count: 1 }], output: { id: 51, count: 1 } },
     { name: 'Diamond Pickaxe',    ingredients: [{ id: 32, count: 3 }, { id: 30, count: 2 }], output: { id: 35, count: 1 } },
     { name: 'Diamond Axe',        ingredients: [{ id: 32, count: 3 }, { id: 30, count: 1 }], output: { id: 48, count: 1 } },
+    { name: 'Diamond Shovel',     ingredients: [{ id: 32, count: 1 }, { id: 30, count: 2 }], output: { id: 170, count: 1 } },
     { name: 'Diamond Sword',      ingredients: [{ id: 32, count: 2 }, { id: 30, count: 1 }], output: { id: 33, count: 1 } },
 
     { name: 'TNT Block',          ingredients: [{ id: 8, count: 4 }, { id: 31, count: 2 }], output: { id: 15, count: 1 } },
@@ -3133,6 +3227,7 @@
   const toolShapes = (tier, m) => ({
     [`${tier} Pickaxe`]: [m + m + m, ' S ', ' S '],
     [`${tier} Axe`]: [m + m, m + 'S'],
+    [`${tier} Shovel`]: [m, 'S', 'S'],
     [`${tier} Sword`]: [m, m, 'S']
   });
   // Wooden armor has its String in the first gap (x).
@@ -3801,6 +3896,9 @@
     fillNoise(87, '#d2ab74', 4);
     rect(87, 1, 5, 14, 1, '#caa26a'); rect(87, 1, 10, 14, 1, '#caa26a');
     rect(87, 0, 0, 16, 1, '#a9814c'); rect(87, 0, 15, 16, 1, '#a9814c');
+    // 88: Emerald ore
+    drawStoneBase(88);
+    drawOre(88, STONE, [[2, 2, 0], [9, 3, 2], [4, 9, 2], [11, 11, 0]], '#22c55e', '#bbf7d0', '#0f7a3a');
 
     return c;
   }
@@ -3838,9 +3936,11 @@
     varying float vDist;
     varying float vBlockLight;
     varying float vSkyLight;
+    varying vec3 vView;
     void main() {
       vec4 worldPos = vec4(aPos, 1.0);
       vec4 viewPos = uView * worldPos;
+      vView = viewPos.xyz;
       vDist = length(viewPos.xyz);
       vUV = aUV;
       vColor = aColor;
@@ -3867,6 +3967,9 @@
     varying float vDist;
     varying float vBlockLight;
     varying float vSkyLight;
+    varying vec3 vView;
+    uniform float uGlowers;       // how many people with Extra Sparkle are in view
+    uniform vec4 uGlower[4];      // where they are, seen from the camera, and how bright
     void main() {
       vec4 base = vColor;
       if (uUseTex > 0.5) {
@@ -3882,6 +3985,15 @@
       float sunContrib = uLightLevel * sky;
       float combinedLight = max(max(sunContrib, blockGlow), uCaveAmbient);
       vec3 warmTint = mix(vec3(1.0), vec3(1.16, 1.04, 0.82), blockGlow * (1.0 - sunContrib * 0.75));
+      // Extra Sparkle: a very faint glow, only worth anything in the dark.
+      if (uGlowers > 0.5) {
+        float extra = 0.0;
+        for (int i = 0; i < 4; i++) {
+          float near = max(0.0, 1.0 - distance(vView, uGlower[i].xyz) / 7.0);
+          extra = max(extra, uGlower[i].w * near);
+        }
+        combinedLight = max(combinedLight, min(1.0, uCaveAmbient + extra));
+      }
       vec3 lit = base.rgb * max(0.0, combinedLight + uGlow) * warmTint;
       // Fog fades toward the sky only where the sky is actually visible; deep
       // underground the distance haze goes black instead of sky blue.
@@ -3924,6 +4036,8 @@
   const uLightLevelLoc = gl.getUniformLocation(prog, 'uLightLevel');
   const uCaveAmbientLoc = gl.getUniformLocation(prog, 'uCaveAmbient');
   const uGlowLoc = gl.getUniformLocation(prog, 'uGlow');
+  const uGlowersLoc = gl.getUniformLocation(prog, 'uGlowers');
+  const uGlowerLoc = gl.getUniformLocation(prog, 'uGlower[0]');
   const uWaterFogLoc = gl.getUniformLocation(prog, 'uWaterFog');
   const uWaterFogColorLoc = gl.getUniformLocation(prog, 'uWaterFogColor');
 
@@ -4785,7 +4899,10 @@
           }
         };
         const { head } = part;
-        box(wx, y, wz, wx + 1, y + BED_H, wz + 1, (f) => {
+        // A hair inside its cell (except where the halves meet), so it doesn't
+        // flicker against glass beside or below it.
+        const g = 0.004, mx = head ? -fx : fx, mz = head ? -fz : fz; // towards the other half
+        box(wx + (mx < 0 ? 0 : g), y + g, wz + (mz < 0 ? 0 : g), wx + 1 - (mx > 0 ? 0 : g), y + BED_H, wz + 1 - (mz > 0 ? 0 : g), (f) => {
           if (f === 2) return head ? 57 : 56;
           if (f === 3) return 7;
           const d = FACE_DIRS[f];
@@ -5054,7 +5171,8 @@
             if (bId === CHEST_ID) {
               // A box a little narrower and lower than a full block.
               const c = 1 / 16;
-              emitShadedBox(wx + c, y, wz + c, wx + 1 - c, y + 14 / 16, wz + 1 - c,
+              emitShadedBox(wx + c, y + 0.004, wz + c, // (just clear of a glass floor)
+                wx + 1 - c, y + 14 / 16, wz + 1 - c,
                 (f) => getFaceTile(CHEST_ID, f), light[padIdx] / BLOCK_LIGHT_MAX, sky[padIdx] / MAX_LIGHT);
               continue;
             }
@@ -5095,12 +5213,13 @@
               // Exactly one face is drawn where two blocks meet, or the two
               // would sit on the same plane and flicker through each other.
               // Water hides its own side against anything solid (the solid
-              // block's face shows through the water instead); glass hides
-              // against glass and water.
+              // block's face shows through the water instead). Glass hides
+              // against every full block: the neighbour's own face is already
+              // there to see through the glass.
               if (!SEE_THROUGH[nb]) {
                 if (isWater && nb !== 10) continue;
-                if (isGlass && (nb === 10 || IS_WATER[nb])) continue;
-                if (!isWater && !isGlass && !IS_WATER[nb] && nb !== 10) continue;
+                if (isGlass) continue;
+                if (!isWater && !IS_WATER[nb] && nb !== 10) continue;
               }
 
               const ny = y + dir.dy;
@@ -5468,6 +5587,8 @@
     game.invOpen = false;
     game.openFurnace = null;
     game.openChest = null;
+    game.openTalk = false;
+    document.getElementById('talk-modal').classList.add('hidden');
     game.openBird = false;
     game.openSign = null;
     game.reading = null;
@@ -5501,6 +5622,7 @@
   const has = (id) => countItem(id) > 0;
   const FORT = VoxelShared.SKY_FORTRESS;
   const GOOSE_PLACES = ['far north-west', 'far north-east', 'far south-east', 'far south-west'];
+  const EDGE_PLACES = ['northern', 'eastern', 'southern', 'western'];
   // [biome, title, hint, reward, how many]
   const OLD_LANDS = [
     ['Plains', 'Wide Open Spaces', 'Take a walk in the Plains, the flat green grassland.', 38, 2],
@@ -5515,6 +5637,7 @@
   const TRAILS = {
     egg:  { name: '🥚 The Mysterious Egg', open: () => true },
     bird: { name: '🐦 The Whoopsie_Bird', open: hatched },
+    again: { name: '📘 The Whoopsie_Bird, Again', open: () => !!whoopsie.two },
     land: { name: '🗺️ Around the Old World', open: () => true },
     edge: { name: '🧭 Beyond the Old Edge', open: () => true }
   };
@@ -5570,10 +5693,32 @@
       check: () => calmedOnce(), world: () => calmedOnce() },
     { id: 'bird-all', trail: 'bird', step: 6, title: 'You Ate ALL of Them?!', rewardId: 41, rewardCount: 4,
       hint: 'Eat the other kinds of Goose Egg, one at a time, and calm the bird down after each.',
-      check: () => whoopsie.phase === 'calmed', world: () => whoopsie.phase === 'calmed' },
+      check: () => whoopsie.phase === 'calmed', world: () => whoopsie.phase === 'calmed' || !!whoopsie.two },
     { id: 'bird-bless', trail: 'bird', step: 7, title: 'Blessed by a Bird', rewardId: 32, rewardCount: 3,
       hint: 'Bring gold and emeralds to the Whoopsie_Bird and have a weapon or a piece of armor blessed.',
       check: () => [...game.inventory, ...game.armor].some(st => st && st.bl && st.bl.length) },
+
+    // ---- the second round: the middle of every edge of the world ----
+    { id: 'again-tome', trail: 'again', step: 1, title: 'The Sequel', rewardId: 38, rewardCount: 4,
+      hint: 'The Whoopsie_Bird has written another book. Go and get your free Tome of Rea2ons.',
+      check: () => has(VoxelShared.TOME2_ID), world: () => !!whoopsie.two && whoopsie.two.told },
+    ...['Gold in the North', 'A Tune in the East', 'Moonlight in the South', 'Nothing There in the West'].map((title, i) => ({
+      id: `again-goose${i}`, trail: 'again', step: 2, title, rewardId: 39, rewardCount: 3,
+      hint: `Get a ${ITEMS[VoxelShared.GOOSE2_EGG_IDS[i]].name} from the ${EDGE_PLACES[i]} edge of the world. The Tome of Rea2ons has the exact spot. Don't go alone.`,
+      check: () => has(VoxelShared.GOOSE2_EGG_IDS[i]), world: () => !!whoopsie.two && whoopsie.two.told
+    })),
+    { id: 'again-ask', trail: 'again', step: 3, title: 'You Again', rewardId: 36, rewardCount: 3,
+      hint: 'Carry all four new kinds of Goose Egg to the Whoopsie_Bird and ask about them.',
+      check: () => !!whoopsie.two && whoopsie.two.told, world: () => !!whoopsie.two && whoopsie.two.told },
+    { id: 'again-eat', trail: 'again', step: 4, title: 'We Need to Talk', rewardId: 34, rewardCount: 8,
+      hint: 'Get everyone together at the bird, in your best armor, and eat one of the new Goose Eggs. Then listen carefully.',
+      check: () => !!whoopsie.two && whoopsie.two.eaten.length >= 1, world: () => !!whoopsie.two && whoopsie.two.eaten.length >= 1 },
+    { id: 'again-all', trail: 'again', step: 5, title: 'Forgiven, Again', rewardId: 32, rewardCount: 6,
+      hint: 'Eat the other new kinds too, one at a time, and calm the bird down after each. These fights are twice as long.',
+      check: () => !!whoopsie.two && whoopsie.two.done, world: () => !!whoopsie.two && whoopsie.two.done },
+    { id: 'again-bless', trail: 'again', step: 6, title: 'The Good Blessings', rewardId: 32, rewardCount: 4,
+      hint: 'Five new Blessings are open. Get one for a pickaxe, a bow or anything you like to wear.',
+      check: () => [...game.inventory, ...game.armor].some(st => LATE_BLESSINGS.some(k => hasBlessing(st, k))) },
 
     // ---- a visit to every kind of land ----
     ...OLD_LANDS.map(([biome, title, hint, rewardId, rewardCount]) => ({
@@ -5694,7 +5839,6 @@
 
   const { ARROW_ID, BOW_ID, ARROW_LIFETIME } = VoxelShared;
   const arrows = []; // arrows in flight (and briefly stuck), drawn every frame
-  const DROP_LIFETIME = 300;
 
   // ---- Hostile mobs (the server spawns and runs them) ------------------------
   const { HOSTILE_TYPES } = VoxelShared;
@@ -5901,7 +6045,8 @@
 
     const held = game.inventory[game.selectedSlot];
     const heldId = held ? held.id : 0;
-    const total = getBreakSeconds(t.blockId, heldId);
+    // Quick Dig (pickaxes): everything takes half as long.
+    const total = getBreakSeconds(t.blockId, heldId) / (hasBlessing(held, 'swift') ? 2 : 1);
     const key = `${t.x},${t.y},${t.z}`;
 
     // Looking away, switching tools or the block changing under you restarts the
@@ -5985,41 +6130,52 @@
   // Using TNT lights it: the block turns into a lit charge that blinks, then
   // blows TNT_FUSE seconds later. Whoever lit it runs the blast (online the
   // others are told so they see the charge, hear the bang and take damage).
-  // k says what is lit: undefined for TNT, 'lolly' for a Boom Lollipop, 'wild'
-  // for a wild one fizzing. A wild one stays in the ground until it blows, so
-  // that it can still be dug up, which puts it out.
+  // k says what is lit: undefined for TNT, 'wild' for a wild lollipop
+  // fizzing, 'planted' for one a player put down, 'lolly' for one set off by
+  // another blast. The first two stay in the ground until they blow, so that
+  // they can still be dug up, which puts them out. Only wild ones and TNT break
+  // blocks; the others just pop.
   const primedTNT = []; // { x, y, z, t, fuse, mine, k }
   const { WILD_LOLLY_ID, BOOM_LOLLY_ID } = VoxelShared;
   const EXPLOSIVE = { [VoxelShared.TNT_ID]: 1, [WILD_LOLLY_ID]: 1, [BOOM_LOLLY_ID]: 1 };
-  function fizzAt(x, y, z) {
+  const ROOTED = { wild: WILD_LOLLY_ID, planted: BOOM_LOLLY_ID };
+  const justPops = (k) => k === 'planted' || k === 'lolly';
+  function fizzAt(x, y, z, k = 'wild') {
     if (primedTNT.some(p => p.x === x && p.y === y && p.z === z)) return;
     const fuse = VoxelShared.LOLLY_FUSE;
-    primedTNT.push({ x, y, z, t: 0, fuse, mine: true, k: 'wild' });
-    net.send({ t: 'prime', x, y, z, fuse, k: 'wild' });
+    primedTNT.push({ x, y, z, t: 0, fuse, mine: true, k });
+    net.send({ t: 'prime', x, y, z, fuse, k });
     sfx.fuse();
     showToast('A lollipop is fizzing! Dig it up or raise your shield!');
   }
 
-  // Wild lollipops go off when you come close.
+  // Lollipops go off when you come close, wild or planted. One you have just
+  // planted yourself waits until you have stepped away from it.
+  const freshLollies = new Map(); // "x,y,z" -> [x, y, z]
+  const lollyDist = (x, y, z) => Math.hypot(x + 0.5 - player.x, y - player.y, z + 0.5 - player.z);
   let lollyTimer = 0;
   function checkLollipops(dt) {
     lollyTimer -= dt;
     if (lollyTimer > 0 || game.mode === 'creative' || game.dead) return;
     lollyTimer = 0.1;
-    if (Math.max(Math.abs(player.x), Math.abs(player.z)) < VoxelShared.MID_MAX_BOUND - 40) return; // none back there
+    for (const [key, c] of freshLollies) {
+      if (lollyDist(...c) > VoxelShared.LOLLY_REACH + 1 || world.getBlock(...c) !== BOOM_LOLLY_ID) freshLollies.delete(key);
+    }
     const R = VoxelShared.LOLLY_REACH, px = Math.floor(player.x), py = Math.floor(player.y), pz = Math.floor(player.z);
     for (let x = px - R; x <= px + R; x++) {
       for (let y = py - R; y <= py + R; y++) {
         for (let z = pz - R; z <= pz + R; z++) {
-          if (world.getBlock(x, y, z) !== WILD_LOLLY_ID) continue;
-          if (Math.hypot(x + 0.5 - player.x, y - player.y, z + 0.5 - player.z) <= R) fizzAt(x, y, z);
+          const id = world.getBlock(x, y, z);
+          if ((id !== WILD_LOLLY_ID && id !== BOOM_LOLLY_ID) || lollyDist(x, y, z) > R) continue;
+          if (id === WILD_LOLLY_ID) fizzAt(x, y, z);
+          else if (!freshLollies.has(`${x},${y},${z}`)) fizzAt(x, y, z, 'planted');
         }
       }
     }
   }
   // Sticky sugar holds your feet while one fizzes at you.
-  const stuckInSugar = () => primedTNT.some(p => p.k === 'wild' &&
-    Math.hypot(p.x + 0.5 - player.x, p.y + 0.5 - player.y, p.z + 0.5 - player.z) < VoxelShared.LOLLY_RADIUS);
+  const stuckInSugar = () => primedTNT.some(p => ROOTED[p.k] &&
+    Math.hypot(p.x + 0.5 - player.x, p.y + 0.5 - player.y, p.z + 0.5 - player.z) < (p.k === 'wild' ? VoxelShared.LOLLY_RADIUS : VoxelShared.POP_RADIUS));
 
   function primeTNT(x, y, z, fuse = VoxelShared.TNT_FUSE, remote = false, k = undefined) {
     if (primedTNT.some(p => p.x === x && p.y === y && p.z === z)) return;
@@ -6040,13 +6196,13 @@
     for (let i = primedTNT.length - 1; i >= 0; i--) {
       const p = primedTNT[i];
       p.t += dt;
-      if (p.k === 'wild' && world.getBlock(p.x, p.y, p.z) !== WILD_LOLLY_ID) {
+      if (ROOTED[p.k] && world.getBlock(p.x, p.y, p.z) !== ROOTED[p.k]) {
         primedTNT.splice(i, 1); // somebody dug it up in time
         continue;
       }
       if (p.mine && p.t >= p.fuse) {
         primedTNT.splice(i, 1);
-        if (p.k === 'wild') world.setBlock(p.x, p.y, p.z, 0);
+        if (ROOTED[p.k]) world.setBlock(p.x, p.y, p.z, 0);
         explodeTNT(p.x, p.y, p.z, p.k);
       } else if (!p.mine && p.t >= p.fuse + 3) {
         primedTNT.splice(i, 1); // its owner left before it blew
@@ -6073,11 +6229,12 @@
     if (game.mode === 'creative' || game.dead || !game.started) return;
     const dx = player.x - cx, dy = (player.y + 0.9) - cy, dz = player.z - cz;
     const d = Math.hypot(dx, dy, dz);
-    const wild = k === 'wild';
-    const dmg = wild ? (d < VoxelShared.LOLLY_RADIUS ? VoxelShared.LOLLY_DAMAGE : 0) : VoxelShared.tntDamage(d);
+    const lolly = !!k; // any kind of lollipop
+    const dmg = k === 'wild' ? (d < VoxelShared.LOLLY_RADIUS ? VoxelShared.LOLLY_DAMAGE : 0)
+      : justPops(k) ? VoxelShared.popDamage(d) : VoxelShared.tntDamage(d);
     if (dmg <= 0) return;
     const len = Math.hypot(dx, dz) || 1;
-    if (wild && shieldBlocks(dx / len, dz / len)) {
+    if (lolly && shieldBlocks(dx / len, dz / len)) {
       sfx.shieldBlock();
       player.knockX = (dx / len) * 3;
       player.knockZ = (dz / len) * 3;
@@ -6088,7 +6245,7 @@
     player.knockX = (dx / len) * push;
     player.knockZ = (dz / len) * push;
     player.vy = Math.max(player.vy, 4 * (1 - d / VoxelShared.TNT_DAMAGE_RADIUS));
-    if (wild) {
+    if (lolly) {
       damagePlayer(dmg, 'lolly');
       return;
     }
@@ -6106,6 +6263,8 @@
           const bx = tx + dx, by = ty + dy, bz = tz + dz;
           const bId = world.getBlock(bx, by, bz);
           if (bId === 0 || IS_WATER[bId] || ITEMS[bId]?.unbreakable) continue;
+          // A pop only sets off other lollipops.
+          if (justPops(k) && bId !== WILD_LOLLY_ID && bId !== BOOM_LOLLY_ID) continue;
           if (EXPLOSIVE[bId]) {
             const lit = primedTNT.findIndex(p => p.x === bx && p.y === by && p.z === bz);
             if (lit !== -1) primedTNT.splice(lit, 1); // a wild one already fizzing
@@ -6177,7 +6336,10 @@
     sfx.swing();
     player.swinging = true;
     player.swingAnim = 0;
-    net.send({ t: 'shoot', ...a, power });
+    net.send({
+      t: 'shoot', ...a, power,
+      aim: hasBlessing(held, 'aim'), punch: hasBlessing(held, 'punch'), flame: hasBlessing(held, 'flame')
+    });
   }
 
   function cancelBow() {
@@ -6428,6 +6590,12 @@
       return;
     }
 
+    // A bone for a fox or a wolf.
+    if (who && (who.type === 'fox' || who.type === 'wolf') && held && held.id === VoxelShared.BONE_ID) {
+      net.send({ t: 'feed', id: who.id });
+      return;
+    }
+
     // A pig: put a saddle on it, or get on if it has one.
     if (who && who.type === 'pig' && !game.mount) {
       if (who.saddled) {
@@ -6465,7 +6633,11 @@
         openSignModal(`${t.x},${t.y},${t.z}`);
         return;
       }
-      if (t.blockId === 15 || t.blockId === BOOM_LOLLY_ID) {
+      if (t.blockId === BOOM_LOLLY_ID) {
+        fizzAt(t.x, t.y, t.z, 'planted');
+        return;
+      }
+      if (t.blockId === 15) {
         primeTNT(t.x, t.y, t.z);
         return;
       }
@@ -6575,6 +6747,10 @@
           world.setBlock(px, py, pz, placeId);
           if (head) world.setBlock(...head);
           sfx.blockPlace();
+          if (placeId === BOOM_LOLLY_ID) {
+            freshLollies.set(`${px},${py},${pz}`, [px, py, pz]);
+            showToast("Step back! Once you do, it fizzes at anyone who comes close. Even you.", 4000);
+          }
           startPlaceRun(held.id, placeId, [px, py, pz], [px - t.x, py - t.y, pz - t.z]);
           if (game.mode === 'survival') {
             held.count--;
@@ -6599,8 +6775,8 @@
       return;
     }
 
-    if (held && held.id === VoxelShared.TOME_ID) {
-      openBook(null);
+    if (held && (held.id === VoxelShared.TOME_ID || held.id === VoxelShared.TOME2_ID)) {
+      openBook(null, held.id === VoxelShared.TOME2_ID);
       return;
     }
 
@@ -6657,7 +6833,9 @@
       x: player.x + dir.x * 1.1,
       y: eyeY - 0.25,
       z: player.z + dir.z * 1.1,
+      vx: dir.x * 2.5 + (Math.random() - 0.5) * 0.8, // tossed the way you look
       vy: 2.2,
+      vz: dir.z * 2.5 + (Math.random() - 0.5) * 0.8,
       itemId: held.id,
       count: 1,
       bl: held.bl,
@@ -6843,8 +7021,9 @@
     const m = game.mount;
     el.classList.toggle('hidden', !m);
     if (!m) return;
-    const full = Math.max(0, Math.ceil(m.hp / 2));
-    el.textContent = '🐷 ' + '🧡'.repeat(full) + '🖤'.repeat(Math.max(0, m.max / 2 - full));
+    // Always ten hearts, however much health that is.
+    const full = Math.max(0, Math.min(10, Math.ceil(m.hp / m.max * 10)));
+    el.textContent = '🐷 ' + '🧡'.repeat(full) + '🖤'.repeat(10 - full);
   }
 
   // Blocked at (nx, nz) by a single block: step straight up onto it, without
@@ -6897,6 +7076,10 @@
   const AUTO_JUMP_KEY = 'voxelcraft-autojump';
   let autoJump = true;
   try { autoJump = localStorage.getItem(AUTO_JUMP_KEY) !== 'off'; } catch (e) {}
+  // Always Sprint: moving forward sprints without any key (sneaking still walks).
+  const AUTO_SPRINT_KEY = 'voxelcraft-autosprint';
+  let autoSprint = false;
+  try { autoSprint = localStorage.getItem(AUTO_SPRINT_KEY) === 'on'; } catch (e) {}
 
   // Look speed: the menu slider, 1 = normal. It scales mouse and touch looking
   // alike, and is remembered per browser.
@@ -7103,7 +7286,7 @@
 
     if (riding || forwardInput <= 0) {
       player.sprinting = false;
-    } else if (keys.has('KeyR')) { // not Ctrl: Ctrl+W closes the browser tab, and no page can stop that
+    } else if (autoSprint || keys.has('KeyR')) { // not Ctrl: Ctrl+W closes the browser tab, and no page can stop that
       player.sprinting = !player.crouching;
     }
 
@@ -7333,14 +7516,10 @@
     for (let i = drops.length - 1; i >= 0; i--) {
       const d = drops[i];
       d.age += dt;
-      // Items left lying around vanish after 5 minutes (the server removes them).
-      d.vy -= 18 * dt;
-      const ny = d.y + d.vy * dt;
-      if (!isSolidAt(Math.floor(d.x), Math.floor(ny - 0.15), Math.floor(d.z)) && ny > MIN_Y + 2) {
-        d.y = ny;
-      } else {
-        d.vy = 0;
-      }
+      // The server decides when an item left lying around vanishes. (d.age
+      // here only drives the bobbing and the pickup delay.)
+      if (Math.hypot(player.x - d.x, player.z - d.z) > 160) continue; // out of sight
+      VoxelShared.stepDrop(d, dt, isSolidAt);
 
       if (!canCollect) continue;
       const dist = Math.hypot(player.x - d.x, (player.y + 0.8) - d.y, player.z - d.z);
@@ -7582,18 +7761,21 @@
     }
   }
 
+  const NO_TAPER = [1, 1, 1];
   // A box along three arbitrary orthonormal axes: `o` is the origin, A/B/C
   // the item's side, handle and thickness axes in world space, `c` and `s`
-  // the box centre and size in those axes.
-  function appendOrientedBox(arr, o, A, B, C, c, s, rgb, sky, blk) {
+  // the box centre and size in those axes. taper (optional) = [axis, scales]:
+  // at the far end of that axis the cross-section is scaled by `scales`.
+  function appendOrientedBox(arr, o, A, B, C, c, s, rgb, sky, blk, taper) {
     for (let f = 0; f < 6; f++) {
       const dir = FACE_DIRS[f];
       const shade = blk >= 0.99 ? 1.0 : dir.shade;
       for (const qi of QUAD_ORDER) {
         const v = dir.verts[qi];
-        const la = c[0] + (v[0] - 0.5) * s[0];
-        const lb = c[1] + (v[1] - 0.5) * s[1];
-        const lc = c[2] + (v[2] - 0.5) * s[2];
+        const k = taper && v[taper[0]] ? taper[1] : NO_TAPER;
+        const la = c[0] + (v[0] - 0.5) * s[0] * k[0];
+        const lb = c[1] + (v[1] - 0.5) * s[1] * k[1];
+        const lc = c[2] + (v[2] - 0.5) * s[2] * k[2];
         arr.push(
           o[0] + A[0] * la + B[0] * lb + C[0] * lc,
           o[1] + A[1] * la + B[1] * lb + C[1] * lc,
@@ -8091,8 +8273,8 @@
         const hand = add(shoulder, B, -0.68);
         const [IA, IB, IC] = pointy ? [B, C, R] : [R, B, C];
         const o = add(hand, IB, 0.13 * k);
-        for (const [c, sz, rgb, bright] of heldItemParts(r.h)) {
-          appendOrientedBox(arr, o, IA, IB, IC, c.map(v => v * k), sz.map(v => v * k), rgb, bright ? 1.0 : sky, bright ? 1.0 : blk);
+        for (const [c, sz, rgb, bright, taper] of heldItemParts(r.h)) {
+          appendOrientedBox(arr, o, IA, IB, IC, c.map(v => v * k), sz.map(v => v * k), rgb, bright ? 1.0 : sky, bright ? 1.0 : blk, taper);
         }
       }
       // Shield on the left arm: held out in front while sneaking, otherwise
@@ -8106,7 +8288,7 @@
       }
       // An open book in their hands while they read the Tome of Reason.
       if (side === -1 && r.r) {
-        appendOrientedBox(arr, shoulder, R, B, C, [0.3, -0.62, 0.24], [0.42, 0.05, 0.3], [0.45, 0.2, 0.75], sky, blk);
+        appendOrientedBox(arr, shoulder, R, B, C, [0.3, -0.62, 0.24], [0.42, 0.05, 0.3], r.r > 50 ? [0.06, 0.46, 0.56] : [0.45, 0.2, 0.75], sky, blk);
         appendOrientedBox(arr, shoulder, R, B, C, [0.3, -0.59, 0.24], [0.38, 0.03, 0.27], [0.96, 0.93, 0.84], sky, blk);
       }
     }
@@ -8114,7 +8296,7 @@
   }
 
   // Voxel models for held tools, weapons and items. Each part is
-  // [centre(a, b, c), size(a, b, c), colour, fullBright?] in item space:
+  // [centre(a, b, c), size(a, b, c), colour, fullBright?, taper?] in item space:
   // a = sideways (where a pick or axe head points), b = up the handle,
   // c = thickness. Units are blocks.
   function heldItemParts(id) {
@@ -8160,10 +8342,27 @@
               [[-0.19, 0.17, 0], [0.06, 0.07, 0.05], dark],
               [[0.19, 0.17, 0], [0.06, 0.07, 0.05], dark]];
     }
+    const light = mat.map(v => Math.min(1, v * 1.18 + 0.1));
     if (def.toolClass === 'axe') {
-      return [handle(0.5),
-              [[0.07, 0.16, 0], [0.12, 0.15, 0.045], mat],
-              [[0.145, 0.16, 0], [0.04, 0.22, 0.045], dark]];
+      // The head flares out from the handle, taller and thinner toward a pale
+      // cutting edge.
+      return [handle(0.56),
+              [[-0.005, 0.15, 0], [0.075, 0.1, 0.064], dark],        // socket round the handle
+              [[-0.055, 0.15, 0], [0.03, 0.075, 0.054], mat],        // blunt back
+              [[0.05, 0.15, 0], [0.04, 0.085, 0.048], mat],          // neck
+              [[0.09, 0.15, 0], [0.04, 0.085, 0.048], mat, false, [0, [1, 1.6, 0.8]]],   // blade
+              [[0.13, 0.15, 0], [0.04, 0.136, 0.0384], mat, false, [0, [1, 1.75, 0.65]]],
+              [[0.161, 0.15, 0], [0.022, 0.238, 0.025], light, false, [0, [1, 0.8, 0.35]]]]; // edge
+    }
+    if (def.toolClass === 'shovel') {
+      return [handle(0.44),
+              [[0, -0.265, 0], [0.12, 0.034, 0.044], WOOD],          // cross grip
+              [[0, 0.135, 0], [0.058, 0.09, 0.056], dark],           // collar
+              [[0, 0.185, 0], [0.15, 0.035, 0.034], dark],           // shoulders
+              [[0, 0.255, 0], [0.165, 0.11, 0.022], mat],            // blade,
+              [[0, 0.255, 0], [0.022, 0.11, 0.034], dark],           // its rib,
+              [[0, 0.33, 0], [0.165, 0.04, 0.022], mat, false, [1, [0.72, 1, 0.8]]],     // and rounded tip
+              [[0, 0.361, 0], [0.119, 0.022, 0.0176], light, false, [1, [0.45, 1, 0.5]]]];
     }
     if (def.shield) return SHIELD_PARTS.map(([c, s, col]) => [c.map(v => v * 0.5), s.map(v => v * 0.5), col]);
     if (def.armorSlot !== undefined) {
@@ -8240,8 +8439,8 @@
 
     // A Giant blessing draws the weapon twice as big (from the grip).
     const k = hasBlessing(held, 'giant') ? 1.9 : 1;
-    for (const [c, s, rgb, bright] of heldItemParts(held.id)) {
-      appendOrientedBox(arr, o, A, B, C, c.map(v => v * k), s.map(v => v * k), rgb, bright ? 1.0 : sky, bright ? 1.0 : blk);
+    for (const [c, s, rgb, bright, taper] of heldItemParts(held.id)) {
+      appendOrientedBox(arr, o, A, B, C, c.map(v => v * k), s.map(v => v * k), rgb, bright ? 1.0 : sky, bright ? 1.0 : blk, taper);
     }
     // The fist wrapped around the grip.
     appendOrientedBox(arr, o, A, B, C, [0, -0.13, 0.01], [0.085, 0.085, 0.085], SKIN, sky, blk);
@@ -8615,6 +8814,7 @@
     gl.uniform1f(uWaterFogLoc, underwater ? 1 : 0);
     gl.uniform3f(uWaterFogColorLoc, mistR, mistG, mistB);
     gl.uniform1f(uLightLevelLoc, dayFactor);
+    setGlowers(view);
     gl.uniform1f(uCaveAmbientLoc, CAVE_AMBIENT);
 
     // 1. Opaque World Chunks
@@ -8652,8 +8852,8 @@
     const dynTextured = [];
     const dynSprites = []; // dropped items drawn as pictures (item sprite sheet)
     for (const d of drops) {
-      // Blink during the last 10 seconds before it vanishes.
-      if (d.age > DROP_LIFETIME - 10 && Math.floor(d.age * 6) % 2 === 0) continue;
+      // Blink during the last few seconds before it vanishes.
+      if (d.going && Math.floor(d.age * 6) % 2 === 0) continue;
       const bob = Math.sin(d.age * 4) * 0.08;
       const tex = ITEMS[d.itemId]?.tex ?? 3;
       const dl = world.getEntityLight(d.x, d.y, d.z);
@@ -8707,7 +8907,7 @@
         // A lollipop: its head swells and flashes on top of the stick.
         const s = 0.5 + 0.35 * Math.min(1, p.t / p.fuse), hy = p.y + 0.68;
         appendTexturedCube(dynTextured, cx, hy, cz, s, 67, p.t * 9, tl.block, tl.sky);
-        if (p.k !== 'wild') appendColoredBox(dynColored, cx, p.y + 0.2, cz, 0.1, 0.4, 0.1, 0.96, 0.96, 0.95, 1, 0, tl.block, tl.sky);
+        if (!ROOTED[p.k]) appendColoredBox(dynColored, cx, p.y + 0.2, cz, 0.1, 0.4, 0.1, 0.96, 0.96, 0.95, 1, 0, tl.block, tl.sky);
         if (Math.floor(p.t * 10) % 2 === 0) appendColoredBox(dynColored, cx, hy, cz, s + 0.12, s + 0.12, s + 0.12, 1, 1, 1, 0.6, 0, 1.0, 1.0);
         continue;
       }
@@ -8907,6 +9107,7 @@
   const TOOL_ART = {
     42: 'pickaxe', 43: 'pickaxe', 44: 'pickaxe', 35: 'pickaxe',
     45: 'axe', 46: 'axe', 47: 'axe', 48: 'axe',
+    167: 'shovel', 168: 'shovel', 169: 'shovel', 170: 'shovel',
     49: 'sword', 50: 'sword', 51: 'sword', 33: 'sword',
     [SHIELD_ID]: 'shield', [VoxelShared.LEATHER_ID]: 'leather', [VoxelShared.SADDLE_ID]: 'saddle'
   };
@@ -8955,10 +9156,40 @@
       curve(9, 5, 27, 5, 28, 23, 4.4, main);
       curve(10, 5.5, 25, 5.5, 26.5, 21, 1.3, light);
     } else if (kind === 'axe') {
-      line([8, 28, 21, 9], 5.5, OUT); line([8, 28, 21, 9], 3, WOOD);
-      poly([15, 8, 21, 3, 28, 6, 29, 14, 25, 20, 19, 15], main);
-      line([22, 4.5, 27.4, 7, 27.6, 13], 1.4, light);
-      line([18, 13.5, 22, 17], 1.4, dark);
+      // Drawn upright, then leaned over: a straight handle through a head that
+      // narrows behind the blade and flares to a curved, polished edge.
+      g.translate(17.2, 16.6); g.rotate(0.7); g.scale(0.88, 0.88);
+      line([2, -12.5, 2, 15], 5.5, OUT); line([2, -12.5, 2, 15], 3, WOOD);
+      line([1.2, 2, 1.2, 14.5], 0.9, '#a87643');
+      const head = () => {
+        g.beginPath(); g.moveTo(6.5, -10.5); g.lineTo(6.5, -4);
+        g.lineTo(-1, -4); g.quadraticCurveTo(-5.5, -3, -8, 3.5);
+        g.quadraticCurveTo(-14.5, -6, -9, -15);
+        g.quadraticCurveTo(-6, -10.5, -1, -10.5); g.closePath();
+      };
+      head(); g.fillStyle = main; g.fill();
+      g.save(); head(); g.clip();
+      curve(-8, 5, -14.5, -6, -9, -17, 5, light);                    // the edge
+      line([-5, -3.6, 6.5, -3.6], 2, dark);                          // underside
+      g.fillStyle = dark; g.fillRect(-0.6, -11, 1.1, 8);             // socket seam
+      g.restore();
+      head(); g.strokeStyle = OUT; g.lineWidth = 1.6; g.stroke();
+    } else if (kind === 'shovel') {
+      g.translate(15.6, 16.4); g.rotate(0.72); g.scale(0.92, 0.92);
+      line([-3.2, 16, 3.2, 16], 4.8, OUT); line([0, 15, 0, -4], 5.2, OUT);
+      line([-3.2, 16, 3.2, 16], 2.4, WOOD_D); line([0, 15, 0, -4], 2.8, WOOD);
+      line([-0.7, 1, -0.7, 13], 0.9, '#a87643');
+      const blade = () => {
+        g.beginPath(); g.moveTo(-5.5, -4); g.lineTo(5.5, -4); g.lineTo(5.8, -11);
+        g.quadraticCurveTo(5, -16.5, 0, -18.5); g.quadraticCurveTo(-5, -16.5, -5.8, -11); g.closePath();
+      };
+      blade(); g.fillStyle = main; g.fill();
+      g.save(); blade(); g.clip();
+      line([-4, -5, -4.2, -11, -1, -16.5], 1.8, light);
+      line([4.8, -4, 5, -11, 2, -16.5], 1.8, dark);
+      g.restore();
+      line([0, -4, 0, -10], 1.8, dark);
+      blade(); g.strokeStyle = OUT; g.lineWidth = 1.6; g.stroke();
     } else if (kind === 'helmet') {
       poly([5, 25, 5, 14, 8, 8, 16, 5, 24, 8, 27, 14, 27, 25, 21, 25, 21, 17, 11, 17, 11, 25], main);
       line([8, 14, 10, 9.5, 16, 7.5], 1.6, light);
@@ -9149,12 +9380,12 @@
     }, 3200);
   }
 
-  function showToast(msg) {
+  function showToast(msg, ms = 2400) {
     const el = document.getElementById('toast');
     el.textContent = msg;
     el.style.opacity = '1';
     clearTimeout(toastTimeout);
-    toastTimeout = setTimeout(() => { el.style.opacity = '0'; }, 2400);
+    toastTimeout = setTimeout(() => { el.style.opacity = '0'; }, ms);
   }
 
   // All-or-nothing: the whole insertion is planned before anything is written.
@@ -9447,8 +9678,8 @@
     cg.innerHTML = '';
     const atTable = game.craftSize === 3;
     cg.classList.toggle('two', !atTable);
-    document.getElementById('inv-title').textContent = `${atTable ? 'CRAFTING TABLE' : 'BACKPACK'} (Press E or Esc to Close)`;
-    document.getElementById('craft-title').textContent = atTable ? '3x3 Crafting Table' : '2x2 Crafting (a Crafting Table gives you 3x3)';
+    document.getElementById('inv-title').textContent = `${atTable ? 'CRAFTING TABLE' : 'BACKPACK'} (E or Esc closes)`;
+    document.getElementById('craft-title').textContent = atTable ? 'Crafting (3x3)' : 'Crafting (2x2)';
     for (const i of craftCells()) {
       const div = document.createElement('div');
       div.className = 'slot';
@@ -9639,7 +9870,7 @@
     }
     const pts = armorPoints();
     document.getElementById('armor-points').textContent =
-      pts ? `🛡️ ${pts}/${ARMOR_MAX}: blocks ${Math.round(pts * ARMOR_BLOCK_PER_POINT * 100)}% of each hit` : 'No armor on';
+      pts ? `🛡️ ${pts}/${ARMOR_MAX}: blocks ${Math.round(pts * ARMOR_BLOCK_PER_POINT * 100)}%` : 'Armor: none on';
     renderStatusBars();
     drawArmorFigure();
   }
@@ -10562,6 +10793,11 @@
       closeBook();
       return;
     }
+    if (game.openTalk) {
+      closeTalk();
+      showToast('Right-click the Whoopsie_Bird to hear the rest. The fight can\'t start until you do.', 5000);
+      return;
+    }
     if (game.openFurnace) {
       closeFurnaceModal();
       return;
@@ -10705,15 +10941,23 @@
   // While playing, keep the browser's Ctrl shortcuts (save, bookmark, find,
   // print...) from popping up over the game. Ctrl+W, T and N can't be blocked.
   let ctrlDown = false;
+  let lastCtrlHintTime = -Infinity;
   window.addEventListener('keydown', (e) => {
     ctrlDown = e.ctrlKey;
+    // Ctrl is sprint in Minecraft, so players try it: point them to R.
+    if (e.key === 'Control' && !e.repeat && !autoSprint && game.started && !game.paused && !game.invOpen &&
+        !game.dead && !net.chatOpen && !game.openSign && performance.now() - lastCtrlHintTime > 15000) {
+      lastCtrlHintTime = performance.now();
+      showToast('Sprint is R, not Ctrl (Ctrl+W closes the tab). Or turn on Always Sprint in the menu', 5000);
+    }
     if (e.ctrlKey && game.started && !game.paused && !net.chatOpen && !game.openSign) e.preventDefault();
   }, { capture: true });
   window.addEventListener('keyup', (e) => { ctrlDown = e.ctrlKey; }, { capture: true });
   window.addEventListener('blur', () => { ctrlDown = false; stopPlaceRun(); });
 
   let lastSpaceTapTime = 0;
-  let lastWTapTime = 0;
+  let lastForwardTapTime = 0;
+  let lastForwardTapCode = '';
 
   window.addEventListener('keydown', (e) => {
     // Moving or jumping gets you out of bed.
@@ -10769,13 +11013,14 @@
       }
     }
 
-    // Double-Tap W toggles Sprint
-    if (e.code === 'KeyW' && !e.repeat) {
+    // Double-Tap W or Up Arrow starts Sprint
+    if ((e.code === 'KeyW' || e.code === 'ArrowUp') && !e.repeat) {
       const now = performance.now();
-      if (now - lastWTapTime < 280) {
+      if (e.code === lastForwardTapCode && now - lastForwardTapTime < 280) {
         player.sprinting = true;
       }
-      lastWTapTime = now;
+      lastForwardTapTime = now;
+      lastForwardTapCode = e.code;
     }
 
     keys.add(e.code);
@@ -11264,6 +11509,19 @@
     showToast(`Auto-Jump ${autoJump ? 'Enabled' : 'Disabled'}`);
   });
 
+  const autoSprintBtn = document.getElementById('btn-toggle-autosprint');
+  function showAutoSprint() {
+    autoSprintBtn.textContent = `🏃 Always Sprint: ${autoSprint ? 'ON' : 'OFF'}`;
+    autoSprintBtn.classList.toggle('mc-btn-amber', autoSprint);
+  }
+  showAutoSprint();
+  autoSprintBtn.addEventListener('click', () => {
+    autoSprint = !autoSprint;
+    try { localStorage.setItem(AUTO_SPRINT_KEY, autoSprint ? 'on' : 'off'); } catch (e) {}
+    showAutoSprint();
+    showToast(`Always Sprint ${autoSprint ? 'Enabled' : 'Disabled'}`);
+  });
+
   document.getElementById('btn-back-title').addEventListener('click', () => net.leave());
   document.getElementById('btn-wait-leave').addEventListener('click', () => net.leave());
 
@@ -11278,6 +11536,9 @@
 
   document.getElementById('btn-close-furnace').addEventListener('click', closeFurnaceModal);
   document.getElementById('btn-close-chest').addEventListener('click', closeChestModal);
+  document.getElementById('btn-inv-help').addEventListener('click', () => {
+    document.getElementById('inv-help').classList.toggle('hidden');
+  });
   document.getElementById('btn-close-inv').addEventListener('click', closeInventoryModal);
   document.getElementById('btn-clear-craft').addEventListener('click', () => {
     endInvDrag();
@@ -11368,7 +11629,7 @@
   // 13. THE WHOOPSIE_BIRD: its model, trades, the Tome of Reason, Blessings
   // =========================================================================
   // What the server last said about the bird (see sim.js whoopsieView).
-  const whoopsie = { phase: null, id: null, hp: 0, max: VoxelShared.WHOOPSIE_HP, told: false, eaten: [], goose: [] };
+  const whoopsie = { phase: null, id: null, hp: 0, max: VoxelShared.WHOOPSIE_HP, told: false, eaten: [], goose: [], round: 1, egg: null, two: null };
   const GOLD_ID = 41, EMERALD_ID = 39;
   // How far you can see under water (blocks), and with a Deep Sight helmet.
   const UNDERWATER_VIEW = 14, DEEP_SIGHT_VIEW = 40;
@@ -11382,8 +11643,16 @@
     guard:   { name: 'Guard',   icon: '🛡️', desc: '2 more armor points: hits hurt less.', cost: [[GOLD_ID, 3], [EMERALD_ID, 2]], fits: 'armor' },
     feather: { name: 'Feather', icon: '🪶', desc: 'Never take fall damage again.', cost: [[EMERALD_ID, 2]], fits: 'boots' },
     deepsight: { name: 'Deep Sight', icon: '🤿', desc: `See ${DEEP_SIGHT_VIEW} blocks under water instead of ${UNDERWATER_VIEW}.`,
-                 cost: [[GOLD_ID, 2], [EMERALD_ID, 2]], fits: 'helmet' }
+                 cost: [[GOLD_ID, 2], [EMERALD_ID, 2]], fits: 'helmet' },
+    // These need the second round (`late`).
+    swift:   { name: 'Quick Dig', icon: '⛏️', desc: 'Everything you dig with this pickaxe takes half as long.', cost: [[GOLD_ID, 5], [EMERALD_ID, 24]], fits: 'pickaxe', late: true },
+    extrasparkle: { name: 'Extra Sparkle', icon: '🌟', desc: 'You glow, very faintly, while you hold or wear it. Best seen in the dark.', cost: [[GOLD_ID, 3], [EMERALD_ID, 16]], fits: 'any', late: true },
+    aim:     { name: 'Target Assist', icon: '🎯', desc: 'Arrows bend towards a mob you are nearly aiming at.', cost: [[GOLD_ID, 4], [EMERALD_ID, 32]], fits: 'bow', late: true },
+    punch:   { name: 'Knockback', icon: '💨', desc: 'Arrows send whatever they hit flying.', cost: [[GOLD_ID, 4], [EMERALD_ID, 20]], fits: 'bow', late: true },
+    flame:   { name: 'Fire', icon: '🔥', desc: 'Arrows burn, and set what they hit on fire for a few seconds.', cost: [[GOLD_ID, 5], [EMERALD_ID, 32]], fits: 'bow', late: true }
   };
+  const GOLD_GIFT = 4; // gold ingots the bird gives an emerald back for
+  const LATE_BLESSINGS = Object.keys(BLESSINGS).filter(k => BLESSINGS[k].late);
 
   function withBlessings(stack, bl) {
     const clean = VoxelShared.cleanBlessings(bl);
@@ -11399,18 +11668,23 @@
     if (!def) return 'Hold a weapon or a piece of armor.';
     const fits = BLESSINGS[key].fits;
     const weapon = !!def.damage, armor = def.armorSlot !== undefined;
-    if (fits === 'weapon' && !weapon) return 'Only for swords, axes and pickaxes.';
+    if (fits === 'weapon' && !weapon) return 'Only for swords, axes, pickaxes and shovels.';
     if (fits === 'armor' && !armor) return 'Only for armor.';
     if (fits === 'boots' && def.armorSlot !== 3) return 'Only for boots.';
     if (fits === 'helmet' && def.armorSlot !== 0) return 'Only for helmets.';
+    if (fits === 'pickaxe' && def.toolClass !== 'pickaxe') return 'Only for pickaxes.';
+    if (fits === 'bow' && !def.bow) return 'Only for bows.';
     if (fits === 'any' && !weapon && !armor && !def.bow) return 'Only for weapons and armor.';
     if (hasBlessing(st, key)) return 'Already blessed with this.';
     return null;
   }
 
-  function heldDamage() {
+  // A bare hand (or a block, or food) barely hurts a mob: no better than the
+  // worst tool. Against players it still counts as 10 (see attackPlayer).
+  const FIST_DAMAGE = 4;
+  function heldDamage(fist = FIST_DAMAGE) {
     const held = game.inventory[game.selectedSlot];
-    const base = (held && ITEMS[held.id]?.damage) ? ITEMS[held.id].damage : 10;
+    const base = (held && ITEMS[held.id]?.damage) ? ITEMS[held.id].damage : fist;
     return hasBlessing(held, 'might') ? Math.round(base * 1.5) : base;
   }
   function attackReach() {
@@ -11420,13 +11694,35 @@
     return game.armor.reduce((n, st) => n + (hasBlessing(st, 'guard') ? 2 : 0), 0);
   }
   const hasFeatherBoots = () => hasBlessing(game.armor[3], 'feather');
-  // Sent with our position: 1 = sparkles around us, 2 = holding a Giant weapon.
+  // Sent with our position: 1 = sparkles around us, 2 = holding a Giant weapon,
+  // 4 = a very faint glow.
   function visibleBlessingFlags() {
     const held = game.inventory[game.selectedSlot];
     let f = 0;
     if (hasBlessing(held, 'sparkle') || game.armor.some(st => hasBlessing(st, 'sparkle'))) f |= 1;
     if (hasBlessing(held, 'giant')) f |= 2;
+    if (hasBlessing(held, 'extrasparkle') || game.armor.some(st => hasBlessing(st, 'extrasparkle'))) f |= 4;
     return f;
+  }
+
+  // Tell the shader where the people glowing with Extra Sparkle are (up to 4,
+  // nearest first). Their places are given as the camera sees them.
+  const glowerData = new Float32Array(16);
+  function setGlowers(view) {
+    const list = [];
+    if (game.started && !game.dead && (visibleBlessingFlags() & 4)) list.push([player.x, player.y + 1, player.z, 0]);
+    for (const r of net.remotes.values()) {
+      const d = Math.hypot(r.x - player.x, r.y - player.y, r.z - player.z);
+      if ((r.b & 4) && !r.d && d < 60) list.push([r.x, r.y + 1, r.z, d]);
+    }
+    list.sort((a, b) => a[3] - b[3]);
+    glowerData.fill(0);
+    list.slice(0, 4).forEach(([x, y, z], i) => {
+      for (let k = 0; k < 3; k++) glowerData[i * 4 + k] = view[k] * x + view[4 + k] * y + view[8 + k] * z + view[12 + k];
+      glowerData[i * 4 + 3] = 0.3;
+    });
+    gl.uniform1f(uGlowersLoc, Math.min(4, list.length));
+    gl.uniform4fv(uGlowerLoc, glowerData);
   }
 
   function countItem(id) {
@@ -11442,14 +11738,20 @@
       if (st.count <= 0) game.inventory[i] = null;
     }
   }
-  const hasAllGooseEggs = () => GOOSE_EGG_IDS.every(id => countItem(id) > 0);
+  const hasAllGooseEggs = (ids = GOOSE_EGG_IDS) => ids.every(id => countItem(id) > 0);
 
   function applyWhoopsieState(msg) {
     const was = whoopsie.phase;
     Object.assign(whoopsie, {
       phase: msg.phase || null, id: msg.id ?? null, hp: msg.hp || 0, max: msg.max || VoxelShared.WHOOPSIE_HP,
-      told: !!msg.told, eaten: Array.isArray(msg.eaten) ? msg.eaten : [], goose: Array.isArray(msg.goose) ? msg.goose : []
+      told: !!msg.told, eaten: Array.isArray(msg.eaten) ? msg.eaten : [], goose: Array.isArray(msg.goose) ? msg.goose : [],
+      round: msg.round || 1, egg: msg.egg ?? null, two: msg.two || null
     });
+    if (whoopsie.phase === 'talk' && was !== 'talk') {
+      talk = { at: 0, shown: 0, done: false, put: false, blip: 0 };
+      if (game.openBird) closeBirdModal();
+    }
+    if (whoopsie.phase !== 'talk' && game.openTalk) closeTalk();
     if (whoopsie.phase === 'angry' && was !== 'angry') {
       if (was) sfx.screech();
       if (game.openBird) closeBirdModal();
@@ -11531,6 +11833,7 @@
   // (almost) the same spot would flicker and stripe as they fight to be seen.
   const WB_SCALE = 3;
   const WB_GROW_SECONDS = 2.5;
+  // From the fourth fight on, so in all of the second round.
   const birdIsHuge = (m) => !!m.angry && whoopsie.eaten.length >= 4;
   function appendWhoopsieBird(arr, m, an) {
     const now = performance.now() / 1000;
@@ -11760,25 +12063,26 @@
   function updateBossBar() {
     const bird = mobs.find(m => m.type === VoxelShared.WHOOPSIE);
     const show = net.inWorld && whoopsie.phase === 'angry' && !!bird && Math.hypot(bird.x - player.x, bird.z - player.z) < 72;
-    const key = show ? `${whoopsie.hp}/${whoopsie.max}/${whoopsie.eaten.length}` : '';
+    const eaten = whoopsie.round === 2 && whoopsie.two ? whoopsie.two.eaten.length : whoopsie.eaten.length;
+    const key = show ? `${whoopsie.hp}/${whoopsie.max}/${whoopsie.round}/${eaten}` : '';
     if (key === bossBarKey) return;
     bossBarKey = key;
     document.getElementById('boss-bar').classList.toggle('hidden', !show);
     if (!show) return;
     document.getElementById('bb-fill').style.width = `${Math.max(0, Math.min(1, whoopsie.hp / whoopsie.max)) * 100}%`;
     document.getElementById('bb-hp').textContent = `${whoopsie.hp} / ${whoopsie.max}`;
-    document.getElementById('bb-egg').textContent = `(egg ${whoopsie.eaten.length} of 4)`;
+    document.getElementById('bb-egg').textContent = `(${whoopsie.round === 2 ? 'new ' : ''}egg ${eaten} of 4)`;
   }
 
   // ---- Its attacks' side effects ---------------------------------------------------
   // The bird hits softly but its attacks mess with your screen. Which way
-  // depends on the egg it is upset about (msg.wb, the kind 0-3), and only when
+  // depends on the egg it is upset about (msg.wb, the kind 0-7), and only when
   // the hit lands: a raised shield stops the effect along with the damage.
   // Every effect also brings the next chapter of that egg's story.
   //   0 Speckled  sermon  half the screen goes blank while it tells you off
   //   1 Sky-Blue  flip    the whole window hangs upside down amid SQUAWKs
   //   2 Mossy     circle  all black but for a bouncing porthole: "MY EGGS."
-  //   3 Plum      all three, taking turns
+  //   3 Plum      all three, taking turns (and so do 4-7, the second round's)
   // Hits landing during an effect add speech bubbles instead of restarting it,
   // and there is a short breather after each one.
   const FX_SECONDS = 10, FX_BREATHER = 2.5, FX_ORDER = ['sermon', 'flip', 'circle'];
@@ -11847,6 +12151,65 @@
       again: 'Sorry, I have forgotten who I am cross with. Let me start again.',
       bubbles: ['Nigel? No. Not a Nigel.', 'Susan the Second!', 'What about "Eggbert"? Too obvious?', 'Hold still, I am thinking of names.',
         'I was going to throw it a party. With a CAKE.', 'Is there egg in cake? DON\'T TELL ME.', 'Which one was the dentist again?', 'Pamela would have been kind to you.']
+    },
+    { // Golden: Gary, the rich one
+      chapters: [
+        'GARY was made of GOLD! Do you know how hard it is to hug a golden egg? He was FREEZING. And so heavy. ' +
+          'He went through the nest. Then he went through the tree. We loved him very much.',
+        'He lent money to everybody. He lent Uncle Bartholomew four gold coins to buy a moth. ' +
+          'And now who do we pay it back to? NOBODY. Do you know how much I owe? ALL of it. So actually... no. NO. I am still sad.',
+        'He was going to buy the sky. All of it. He had already bought the bit above the pond. ' +
+          'There was a sign: "GARY\'S SKY. NO CLOUDS." The clouds could not read. It broke his heart.',
+        'What did he taste of? No, don\'t tell me. Was it expensive? DON\'T TELL ME. ' +
+          'I hope your teeth are worth something now. That is all I will say. I will also say SQUAWK.'
+      ],
+      again: 'Let me count to ten. One. Two. GARY.',
+      bubbles: ['He was 24 carrots! CARATS!', 'You ate my INHERITANCE.', 'I want a RECEIPT.', 'That is coming out of your pocket money.',
+        'He was going to buy the SKY!', 'Do you take cards? I will take it in CARDS.', 'Ding! That was Gary\'s last coin.', 'You swallowed a BANK.']
+    },
+    { // Musical: Rosalind, the singer
+      chapters: [
+        'ROSALIND could SING. From inside the shell! It sounded like a kettle that believes in itself. ' +
+          'People came from miles away. Then they went miles away again. That is called a TOUR.',
+        'She had one song. It was called "Let Me Out". It was very moving. We never knew what it was about.',
+        'She was saving the HIGH NOTE for her birthday. The day she hatched! And now I have to do it FOR her. ' +
+          'Are you ready? Cover your ears. SKREEEEEEEE. That was the warm-up.',
+        'I play her song on the banjo now. I do not have a banjo. Or fingers. I just stand there and think about it. ' +
+          'La la la. Join in! No? You are a TERRIBLE audience. You keep HITTING the band.'
+      ],
+      again: 'And a one, and a two, and a ROSALIND.',
+      bubbles: ['LA LA LAAAAA!', 'You are off-key AND off my list.', 'She was up for an AWARD!', 'No flash photography!',
+        'That was the chorus. There are ninety more.', 'Clap on the TWO and the FOUR!', 'Encore? You want an ENCORE?!', 'The kettle just isn\'t the same.']
+    },
+    { // Moonlit: Agnes, the astronaut
+      chapters: [
+        'AGNES was going to the MOON! It is square, so she would not have rolled off. She had thought of EVERYTHING. ' +
+          'She had a helmet. It was a shell. She was wearing it already.',
+        'We built her a rocket out of a bucket. We counted down from ten. Then we remembered nobody had brought any fire. ' +
+          'So we counted back up again. She was very professional about it.',
+        'Every night the moon comes up and looks for her. "Where is Agnes?" it says. It doesn\'t say it out loud. It is a moon. ' +
+          'But I can tell. LOOK at it. Look at its big sad corners.',
+        'One small step for an egg! That is what she was going to say. She didn\'t have any feet, so it would have been a VERY small step. ' +
+          'Now I am going to help YOU get to the moon. Hold still. Here comes the ROCKET.'
+      ],
+      again: 'Ten. Nine. Eight. AGNES.',
+      bubbles: ['LIFT-OFF!', 'Houston, you are a PROBLEM.', 'She packed her own SANDWICHES!', 'The moon saw what you did.',
+        'Three, two, one, PECK!', 'There is no breakfast in space.', 'I still have the bucket.', 'Up you go! And down. And up!']
+    },
+    { // Ghostly: Percy, who was already a ghost
+      chapters: [
+        'You can\'t eat PERCY! He was ALREADY a ghost! How did you even CHEW him? ' +
+          'Do you feel a bit chilly inside? That is him. He is looking at your bones. He says they are "fine".',
+        'He was the best at hide-and-seek. He hid in 1987 and I only found him because he sneezed. ' +
+          'Ghosts don\'t have noses. So who sneezed? WHO SNEEZED?',
+        'Every night he said "Boo". We said "Hello, Percy." He said "No, you are supposed to be SCARED." ' +
+          'So we were scared. We were scared for him every night at eight o\'clock. That is what family IS.',
+        'If you hear a small voice in your tummy tonight, be polite. Ask him how he is. He likes fish, and doors. ' +
+          'And tell him I miss him. And tell him he still owes Gary four coins. Oh no. GARY.'
+      ],
+      again: 'Boo. Sorry. I was doing an impression. PERCY.',
+      bubbles: ['Boo! That one was from Percy.', 'You are HAUNTED now. Enjoy.', 'He walked through walls. You walk into them.', 'Can you hear a tiny knocking?',
+        'He\'s behind you. No, IN you.', 'Your tummy just said my name.', 'He only wanted to scare a cow.', 'WHO SNEEZED?']
     }
   ];
   const BUBBLES = [ // said about any of them
@@ -11859,7 +12222,7 @@
   const birdFx = {
     active: null, left: 0, breather: 0, turn: 0, lastBubble: '',
     kind: 0,        // the egg it is upset about
-    told: [0, 0, 0, 0], // chapters told of each story
+    told: [0, 0, 0, 0, 0, 0, 0, 0], // chapters told of each story
     side: 'left',   // the half of the screen the story is on
     caption: null,  // the story so far: { kind, text, shown, linger }
     bubbles: [],    // { el, text, shown, linger }
@@ -12048,6 +12411,10 @@
       showToast('The Whoopsie_Bird is far too angry to trade! Calm it down first.');
       return;
     }
+    if (whoopsie.phase === 'talk') {
+      openTalk();
+      return;
+    }
     game.openBird = true;
     game.invOpen = true;
     cancelMining();
@@ -12080,8 +12447,20 @@
     const blessBox = document.getElementById('bird-blessings');
     const target = document.getElementById('bird-bless-target');
     const calmed = whoopsie.phase === 'calmed';
+    const two = calmed ? whoopsie.two : null;
 
-    if (calmed) {
+    if (two && two.done) {
+      say.textContent = '"I have run out of cousins to be upset about. You have been... well, you have been HERE. ' +
+        'Bring me emeralds and gold, and you can have any blessing I know."';
+    } else if (two && two.told) {
+      say.textContent = '"You are not going to eat any more of my cousins. I can tell. You have a kind face. Put the egg down." ' +
+        `(${two.eaten.length}/4 new kinds eaten. Hold one and right-click to eat it.)`;
+    } else if (two && hasAllGooseEggs(VoxelShared.GOOSE2_EGG_IDS)) {
+      say.textContent = '"What is that in your bag? It smells like FAMILY."';
+    } else if (two && !countItem(VoxelShared.TOME2_ID)) {
+      say.textContent = '"Whoopsie... sorry about all the pecking. I can bless things for you now! ' +
+        'Also, I wrote ANOTHER book. It has twice the reasons. I am sure nothing will go wrong this time."';
+    } else if (calmed) {
       say.textContent = '"Whoopsie... sorry about all the pecking. Let me make it up to you! Bring me emeralds and gold, ' +
         'pick your gear, and I\'ll bless it."';
     } else if (whoopsie.eaten.length) {
@@ -12124,6 +12503,37 @@
         showToast('You got the Tome of Reason! Hold it and right-click to read.');
         renderBirdModal();
       }));
+    if (whoopsie.phase === 'calm' || calmed) {
+      const rich = countItem(GOLD_ID) >= GOLD_GIFT;
+      trades.appendChild(row('🎁', 'Give it something shiny',
+        '"For ME? Here, have a green one. They also grow on the tops of mountains, and in rocks up in the sky. And foxes and wolves dig them up, if you bring a bone."',
+        `${costHtml([[GOLD_ID, GOLD_GIFT]])} → 1 × ${ITEMS[EMERALD_ID].icon} ${ITEMS[EMERALD_ID].name}`, '', 'Give', rich ? () => {
+          if (countItem(GOLD_ID) < GOLD_GIFT) return;
+          if (!addItemToInventory(EMERALD_ID, 1)) { showToast('Your inventory is full.'); return; }
+          takeItems(GOLD_ID, GOLD_GIFT);
+          sfx.chirp();
+          renderHotbar();
+          renderBirdModal();
+        } : null));
+    }
+    if (two) {
+      const have2 = countItem(VoxelShared.TOME2_ID) > 0;
+      trades.appendChild(row('📘', 'The Tome of Rea2ons', 'The second book. Now with more edges.',
+        'FREE', 'free', have2 ? 'Got it' : 'Take', have2 ? null : () => {
+          if (!addItemToInventory(VoxelShared.TOME2_ID, 1)) { showToast('Your inventory is full.'); return; }
+          sfx.pickup();
+          renderHotbar();
+          showToast('You got the Tome of Rea2ons! Hold it and right-click to read.');
+          renderBirdModal();
+        }));
+    }
+    if (two && !two.told && hasAllGooseEggs(VoxelShared.GOOSE2_EGG_IDS)) {
+      trades.appendChild(row('🥚', 'Ask about the new Goose Eggs', 'You found all four new kinds. You can probably guess.',
+        '', '', 'Ask', () => {
+          net.send({ t: 'askEggs' });
+          sfx.chirp();
+        }));
+    }
     if (whoopsie.phase === 'calm' && !whoopsie.told && hasAllGooseEggs()) {
       trades.appendChild(row('🥚', 'Ask about the Goose Eggs', 'You found all four kinds. What are they for?',
         '', '', 'Ask', () => {
@@ -12143,9 +12553,12 @@
         ? `Blessing your ${ITEMS[held.id].name}${held.bl ? ` (already: ${blessingNames(held.bl)})` : ''}. Click a slot to pick something else.`
         : 'Pick the weapon or armor to bless from your hotbar below.';
     }
-    for (const [key, B] of Object.entries(BLESSINGS)) {
-      if (!calmed) {
-        blessBox.appendChild(row('❔', '???', 'Locked', '???', '', null, null, true));
+    // Once some are open, the ones that fit what you hold come first.
+    const list = Object.entries(BLESSINGS);
+    if (calmed) list.sort(([a], [b]) => !!blessingMisfit(held, a) - !!blessingMisfit(held, b));
+    for (const [key, B] of list) {
+      if (!calmed || (B.late && !(two && two.done))) {
+        blessBox.appendChild(row('❔', '???', calmed ? 'Locked. There may be a second book about this.' : 'Locked', '???', '', null, null, true));
         continue;
       }
       const misfit = blessingMisfit(held, key);
@@ -12168,7 +12581,7 @@
   function buyBlessing(key) {
     const held = game.inventory[game.selectedSlot];
     const B = BLESSINGS[key];
-    if (whoopsie.phase !== 'calmed' || blessingMisfit(held, key) || !B.cost.every(([id, n]) => countItem(id) >= n)) return;
+    if (whoopsie.phase !== 'calmed' || (B.late && !(whoopsie.two && whoopsie.two.done)) || blessingMisfit(held, key) || !B.cost.every(([id, n]) => countItem(id) >= n)) return;
     for (const [id, n] of B.cost) takeItems(id, n);
     withBlessings(held, [...(held.bl || []), key]);
     sfx.quest();
@@ -12183,7 +12596,10 @@
   const GOOSE_EAT_RANGE = VoxelShared.GOOSE_EAT_RANGE;
   function eatGooseEgg(held) {
     const def = ITEMS[held.id];
-    const allowed = whoopsie.phase === 'angry' || whoopsie.phase === 'calmed' || (whoopsie.phase === 'calm' && whoopsie.told);
+    // R: the round this kind of egg belongs to. `fight`: eating it starts one.
+    const second = def.gooseEgg > 3, R = second ? whoopsie.two : whoopsie;
+    const fight = !!R && R.told && !R.done && whoopsie.phase === (second ? 'calmed' : 'calm');
+    const allowed = second ? !!R && R.told : whoopsie.phase !== 'calm' || whoopsie.told;
     if (!allowed) {
       showToast("This egg looks far too strange to eat. Maybe the Whoopsie_Bird knows what it's for.");
       return;
@@ -12192,13 +12608,17 @@
       showToast('Not while the Whoopsie_Bird is watching! Calm it down first.');
       return;
     }
-    if (whoopsie.phase === 'calm' && whoopsie.eaten.includes(def.gooseEgg)) {
+    if (whoopsie.phase === 'talk') {
+      showToast('Not while the Whoopsie_Bird is talking to you! That would be VERY rude.');
+      return;
+    }
+    if (fight && R.eaten.includes(def.gooseEgg)) {
       showToast('Somebody already ate one of this kind. Try a different Goose Egg.');
       return;
     }
     // Eating a new kind starts a fight, so it has to happen at the bird with
     // everyone online there too (the server checks this as well).
-    if (whoopsie.phase === 'calm') {
+    if (fight) {
       const bird = mobs.find(m => m.type === VoxelShared.WHOOPSIE);
       const near = (x, z) => !!bird && Math.hypot(x - bird.x, z - bird.z) <= GOOSE_EAT_RANGE;
       if (!near(player.x, player.z)) {
@@ -12223,7 +12643,142 @@
     renderHotbar();
     renderStatusBars();
     showToast(`You ate the ${def.name}. It tastes... suspicious.`);
-    if (whoopsie.phase === 'calm') net.send({ t: 'ateGoose', kind: def.gooseEgg });
+    if (fight) net.send({ t: 'ateGoose', kind: def.gooseEgg });
+  }
+
+  // ---- The talk before a second-round fight ----------------------------------------
+  // Everyone near the bird has to hear all of it before the fight can start:
+  // the server waits for `talkDone`. Each part is spoken out before it can be
+  // answered. Any answer will do. [what it says, [answers]]
+  const TALKS = {
+    4: [
+      ['Sit down. No, not on the grass. That is MY grass. Fine. Sit on the grass.', ['Sit on the grass', 'Stay standing, nervously']],
+      ['I am not angry. I am DISAPPOINTED. I looked it up. It is like angry, but with more sighing. Haaaaah. Hear that?', ['Very good sighing', 'Are you sure you\'re not angry?']],
+      ['That was my cousin GARY. He was solid gold. When he was born, the scales broke. Then the table broke. Then the midwife moved to another country.', ['He sounds heavy', 'He sounds shiny']],
+      ['He was the only one of us with a JOB. He was a paperweight. The papers have been everywhere since Tuesday.', ['I\'m sorry about the papers', 'What was on the papers?']],
+      ['And we had TALKED about this. Four times! I sat with you afterwards and said "I feel better". Do you know what I did NOT say? I did not say "more please".', ['You sort of hinted', 'That is fair']],
+      ['So I have been practising. I have been doing push-ups. I don\'t have arms, so I have mostly been lying face down. But for a LONG time.', ['Uh-oh', 'That\'s called a nap']],
+      ['Thank you for listening. You are a good listener. I feel calm now. Very calm. So calm that my feathers have gone red. Are you ready?', ['Ready!', 'Not really. (It doesn\'t mind.)']]
+    ],
+    5: [
+      ['Shh. Listen. Do you hear that? That is the sound of nobody singing.', ['It\'s lovely and quiet', 'I hear a cow']],
+      ['ROSALIND used to sing at this time of day. Two notes. One of them was good.', ['Which one?', 'Two is plenty']],
+      ['She was going to be on a poster. I had bought the drawing pins. What am I going to do with six drawing pins?', ['Put up a different poster', 'Sit on them?']],
+      ['I asked you nicely, last time. I said: "Let us never speak of it again." And then you came back with your MOUTH.', ['It goes everywhere with me', 'Sorry about my mouth']],
+      ['I have written a song about how I feel. It goes: AAAAAAAAAAAAAAAA. The second verse is the same, but louder.', ['Beautiful', 'Please don\'t do the second verse']],
+      ['You didn\'t clap. I noticed that. I am going to remember it for the next ten minutes, very hard, with my beak.', ['Clap now', 'Is it too late to clap?']],
+      ['Now I shall sing the HIGH NOTE. When you hear it, the concert has begun. Please have your swords out. No refunds.', ['Take your seat', 'Ask for a refund']]
+    ],
+    6: [
+      ['Look up. What do you see? That is right. The sky. And who is NOT in it? AGNES.', ['Me neither', 'I see a cloud']],
+      ['Agnes was going to be the first egg on the moon. She had trained for it. We put her on a swing. She was sick in her own shell.', ['Brave Agnes', 'Eww']],
+      ['She had a dream, and a bucket. You need both. A dream with no bucket is just sleeping.', ['That\'s quite wise', 'What about a bucket with no dream?']],
+      ['I wrote to the moon to say she isn\'t coming. It has not written back. It is too UPSET to write back.', ['Maybe the post is slow', 'Poor moon']],
+      ['That is seven of my family now. SEVEN. Or six. I have been counting on my toes, and one of my feet is in a welly.', ['It is seven', 'Take the welly off?']],
+      ['Agnes left me her countdown. She said, "Only use this in an emergency." Do you think this is an emergency? I think this is an emergency.', ['It isn\'t!', 'It might be a bit of one']],
+      ['Ten. Nine. Eight. Seven. I forget what comes next. I will skip to the end. Hold on to something.', ['Hold on to something', 'It\'s SIX!']]
+    ],
+    7: [
+      ['Boo.', ['Aaah!', 'Hello, Percy?']],
+      ['No. It is only me. I was doing PERCY\'s voice. Somebody has to, now.', ['It was very good', 'I got goosebumps']],
+      ['He was already a ghost, you know. He had one thing left, and it was not being eaten. That was his WHOLE THING.', ['I didn\'t know', 'How does that even work?']],
+      ['This is the last one. There are no more cousins. There is an aunt, but she is a duck, and we don\'t talk about it.', ['Hello to your aunt', 'A DUCK?']],
+      ['Sometimes I think: "Who keeps telling them where the eggs are?" And then I look at my bookshelf. And then I think about something else.', ['It was in your book', 'Say nothing']],
+      ['You wrote that down, didn\'t you? You think this is MY fault. That is exactly what Kevin would have said. After looking at my teeth.', ['You have no teeth', 'We miss Kevin too']],
+      ['When this is over, I will give you something good. I always do. I am a very GENEROUS bird. But first I am going to throw you over that hill.', ['Which hill?', 'Fair enough']],
+      ['Ready? Percy is. He says he will be cheering for you. From INSIDE. One last time, then. For the whole family. SQUAWK!', ['For the family!', 'Draw your sword']]
+    ]
+  };
+  // at: the part it is on; shown: how much of it has been said; done: we heard
+  // it all; put: closed early (it won't open again by itself).
+  let talk = { at: 0, shown: 0, done: false, put: false, blip: 0 };
+  const talkParts = () => TALKS[whoopsie.egg] || TALKS[7];
+
+  function openTalk() {
+    if (whoopsie.phase !== 'talk' || game.openTalk) return;
+    if (talk.done) {
+      showToast('You have heard it all. Waiting for everyone else to finish listening...');
+      return;
+    }
+    game.openTalk = true;
+    game.invOpen = true;
+    lmbHeld = false;
+    cancelBow();
+    cancelMining();
+    exitLockSafe();
+    renderTalk();
+    document.getElementById('talk-modal').classList.remove('hidden');
+  }
+
+  function closeTalk() {
+    game.openTalk = false;
+    game.invOpen = false;
+    talk.put = true;
+    document.getElementById('talk-modal').classList.add('hidden');
+    requestLockSafe();
+  }
+
+  function renderTalk() {
+    const parts = talkParts(), [text, answers] = parts[talk.at];
+    document.getElementById('talk-count').textContent = `${talk.at + 1} / ${parts.length}`;
+    document.getElementById('talk-say').textContent = text.slice(0, Math.floor(talk.shown));
+    const box = document.getElementById('talk-replies');
+    box.innerHTML = '';
+    for (const a of answers) {
+      const b = document.createElement('button');
+      b.className = 'mc-btn';
+      b.textContent = a;
+      b.disabled = true;
+      b.addEventListener('click', answerTalk);
+      box.appendChild(b);
+    }
+    showTalk();
+  }
+
+  function showTalk() {
+    const text = talkParts()[talk.at][0];
+    document.getElementById('talk-say').textContent = text.slice(0, Math.floor(talk.shown));
+    const said = talk.shown >= text.length;
+    for (const b of document.getElementById('talk-replies').children) b.disabled = !said;
+  }
+
+  function answerTalk() {
+    if (!game.openTalk || talk.shown < talkParts()[talk.at][0].length) return;
+    sfx.chirp();
+    talk.shown = 0;
+    talk.at++;
+    if (talk.at < talkParts().length) {
+      renderTalk();
+      return;
+    }
+    talk.at = 0;
+    talk.done = true;
+    closeTalk();
+    net.send({ t: 'talkDone' });
+    showToast('Get ready! The fight starts as soon as everyone here has heard it out.', 5000);
+  }
+
+  function tickTalk(dt) {
+    if (whoopsie.phase !== 'talk') return;
+    if (!game.openTalk) {
+      // It opens by itself for anyone near the bird, unless they closed it.
+      if (talk.done || talk.put || !game.started || game.dead || game.paused || game.invOpen || net.chatOpen) return;
+      const bird = mobs.find(m => m.type === VoxelShared.WHOOPSIE);
+      if (bird && Math.hypot(bird.x - player.x, bird.z - player.z) < VoxelShared.TALK_RANGE / 2) openTalk();
+      return;
+    }
+    if (game.dead) { closeTalk(); talk.put = false; return; }
+    const text = talkParts()[talk.at][0];
+    if (talk.shown >= text.length) return;
+    const last = text[Math.floor(talk.shown) - 1];
+    talk.shown += dt * SPEECH_CPS * (last && '.!?'.includes(last) ? 0.12 : 1);
+    talk.blip -= dt;
+    if (talk.blip <= 0) {
+      talk.blip = 0.09 + Math.random() * 0.05;
+      const hz = 360 + Math.random() * 300;
+      sfx.tone(hz, hz * 1.2, 0.05, 'triangle', 0.045);
+    }
+    showTalk();
   }
 
   // ---- The Tome of Reason ------------------------------------------------------------
@@ -12255,9 +12810,43 @@
     return pages;
   }
 
+  // The second one, about the middle of each edge of the world.
+  function bookTwoPages() {
+    const sites = (whoopsie.two && whoopsie.two.sites) || [];
+    const pages = [
+      `<h3>The Tome of Rea2ons</h3><p style="text-align:center"><i>by W. Bird (definitely)</i></p>` +
+      `<p>People said the first book had all the reasons. It did not. I found more behind the sofa.</p>` +
+      `<p><b>Rea2on #1:</b> The corners are empty now. You know what you did.</p>` +
+      `<p><b>Rea2on #2:</b> But between two corners there is an EDGE.</p>`,
+      `<p><b>Rea2on #3:</b> The middle of an edge is the furthest you can get from a corner without falling off. So that is where my cousins live.</p>` +
+      `<p><b>Rea2on #4:</b> Each of them has THREE StickPowMen. One was not enough. You know what you did.</p>` +
+      `<p><b>Rea2on #5:</b> Only when all three are gone will the ground give up its secret. Upwards. Stand back.</p>` +
+      `<p><b>Rea2on #5½:</b> Bring ladders, or a lot of dirt. Bring friends. Bring a shield.</p>`
+    ];
+    VoxelShared.GOOSE2_EGG_IDS.forEach((id, i) => {
+      const c = sites[i];
+      pages.push(`<h3>${ITEMS[id].icon} The ${ITEMS[id].name}s</h3>` + (c
+        ? `<p>These live at the <b>${EDGE_PLACES[i]} edge</b> of the world.</p>` +
+          `<p>Go to <span class="coords">X ${c[0]}, Z ${c[2]}</span>.</p>` +
+          (c[4] ? `<p>The glass pillar is up! The chest is on top, at <span class="coords">Y ${c[1]}</span>. Don't look down.</p>`
+            : c[3] ? `<p>StickPowMen still spinning there: <b>${c[3]}</b>.</p><p>When they are all gone, look UP. All the way to <span class="coords">Y ${c[1]}</span>.</p>`
+            : '<p>The ground is rumbling...</p>')
+        : '<p>The page is smudged. Something about an edge.</p>'));
+    });
+    pages.push(`<p><b>Rea2on #6:</b> Once you have all four new kinds, show them to the Whoopsie_Bird. It loves surprises.</p>` +
+      `<p><b>Rea2on #7:</b> It will want to talk about it. For quite a long time. Listen to ALL of it. It can tell when you don't.</p>` +
+      `<p><b>Rea2on #8:</b> It has been doing push-ups. Twice as many.</p>`);
+    pages.push(`<h3>The End, Again</h3><p><b>Rea2on #94:</b> There is no third book. Stop asking.</p>` +
+      `<p style="text-align:center">🐦🐦</p>`);
+    return pages;
+  }
+  const openPages = () => (game.reading.two ? bookTwoPages() : bookPages());
+
   // follow: the name of the player we are reading along with, or null.
-  function openBook(follow) {
-    game.reading = { page: 0, follow };
+  // two: it is the second book.
+  function openBook(follow, two = false) {
+    game.reading = { page: 0, follow, two };
+    document.querySelector('#book-modal .book').classList.toggle('two', two);
     game.invOpen = true;
     cancelMining();
     exitLockSafe();
@@ -12277,7 +12866,7 @@
   function turnPage(dir) {
     const rd = game.reading;
     if (!rd || rd.follow) return;
-    const n = bookPages().length;
+    const n = openPages().length;
     const page = Math.max(0, Math.min(n - 1, rd.page + dir * 2));
     if (page - (page % 2) === rd.page) return;
     rd.page = page;
@@ -12288,7 +12877,7 @@
   function renderBook(turned = 0) {
     const rd = game.reading;
     if (!rd) return;
-    const pages = bookPages();
+    const pages = openPages();
     rd.page = Math.max(0, Math.min(pages.length - 1, rd.page));
     rd.page -= rd.page % 2;
     const L = rd.page, Rt = rd.page + 1;
@@ -12305,11 +12894,11 @@
   }
 
   function readAlongWith(r) {
-    openBook(r.name);
-    game.reading.page = Math.max(0, r.r - 1);
+    openBook(r.name, r.r > 50);
+    game.reading.page = (r.r - 1) % 50;
     renderBook();
     net.send({ t: 'readAlong', name: r.name });
-    showToast(`You join ${r.name} in reading the Tome of Reason.`);
+    showToast(`You join ${r.name} in reading the Tome of ${r.r > 50 ? 'Rea2ons' : 'Reason'}.`);
   }
 
   document.getElementById('btn-close-bird').addEventListener('click', closeBirdModal);
@@ -12328,16 +12917,28 @@
   function tickWhoopsieUi(dt) {
     if (!net.inWorld) return;
     tickBirdFx(dt);
+    tickTalk(dt);
+    // Mobs set alight by a Fire bow.
+    for (const m of mobs) {
+      if (!m.burn || particles.length > 400 || Math.random() > dt * 40 || Math.hypot(m.x - player.x, m.z - player.z) > 48) continue;
+      const w = m.type === VoxelShared.WHOOPSIE ? 2 : 0.4;
+      particles.push({
+        x: m.x + (Math.random() - 0.5) * 2 * w, y: m.y + Math.random() * w * 3.5, z: m.z + (Math.random() - 0.5) * 2 * w,
+        vx: 0, vy: 0.8 + Math.random(), vz: 0, r: 1, g: 0.4 + Math.random() * 0.4, b: 0.08,
+        life: 0.35 + Math.random() * 0.35, grav: -0.6, size: 0.08 + Math.random() * 0.08, glow: true
+      });
+    }
     const rd = game.reading;
     if (rd && rd.follow) {
       const r = net.remotes.get(rd.follow);
-      if (!r || !r.r) {
+      const at = r && r.r ? (r.r - 1) % 50 : -1;
+      if (at < 0 || (r.r > 50) !== rd.two) {
         showToast(`${rd.follow} closed the book. You can keep reading on your own.`);
         rd.follow = null;
         renderBook();
-      } else if ((r.r - 1) - ((r.r - 1) % 2) !== rd.page) {
-        const dir = r.r - 1 > rd.page ? 1 : -1;
-        rd.page = r.r - 1;
+      } else if (at - (at % 2) !== rd.page) {
+        const dir = at > rd.page ? 1 : -1;
+        rd.page = at;
         sfx.page();
         renderBook(dir);
       }
@@ -12357,7 +12958,7 @@
   net.initUI();
   // Testing aid: open the page with ?debug to reach the game state from the console.
   if (/[?&]debug\b/.test(location.search)) {
-    window.__vc = { voice, birdFx, birdAttackLanded, tickBirdFx, STORIES, whoopsie, game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, primeTNT, primedTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS, collidesAt, playerEyeY };
+    window.__vc = { heldDamage, checkLollipops, updatePrimedTNT, explodeTNT, fizzAt, freshLollies, applyWhoopsieState, renderBirdModal, talkToWhoopsie, tickTalk, answerTalk, getTalk: () => talk, eatGooseEgg, openBook, turnPage, blessingMisfit, BLESSINGS, advanceMining, TALKS, voice, birdFx, birdAttackLanded, tickBirdFx, STORIES, whoopsie, game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, primeTNT, primedTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS, collidesAt, playerEyeY };
   }
   findSafeSpawn();
   setDefaultStarterInventory();

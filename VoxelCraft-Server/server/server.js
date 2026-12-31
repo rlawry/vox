@@ -14,8 +14,8 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 19;
-const LOLLY_KINDS = new Set(['wild', 'lolly']); // explosives that aren't TNT: a wild lollipop, a harvested one
+const PROTOCOL = 21;
+const LOLLY_KINDS = new Set(['wild', 'planted', 'lolly']); // explosives that aren't TNT: a wild lollipop, one a player planted, one set off by another blast
 
 const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');
 const V = require('../public/shared/voxel-shared.js');
@@ -129,6 +129,7 @@ function saveWorld() {
   try {
     world.flow = sim.flow.pending();
     world.mounts = sim.mountsState();
+    world.drops = sim.dropsState();
     writeJson(WORLD_FILE, world);
     worldDirty = false;
   } catch (e) {
@@ -475,9 +476,9 @@ function cleanState(m) {
     h: Number.isInteger(m.h) && m.h >= 0 && m.h < 256 ? m.h : 0, // held item id
     // worn ids: helmet, chestplate, leggings, boots, off-hand shield (0 = none)
     a: [0, 1, 2, 3, 4].map(i => (Array.isArray(m.a) && Number.isInteger(m.a[i]) && m.a[i] >= 0 && m.a[i] < 256 ? m.a[i] : 0)),
-    r: Number.isInteger(m.r) && m.r >= 0 && m.r < 50 ? m.r : 0, // reading the Tome of Reason: page + 1
+    r: Number.isInteger(m.r) && m.r >= 0 && m.r < 100 ? m.r : 0, // reading a Tome: page + 1 (+ 50 in the second one)
     ri: Number.isInteger(m.ri) && m.ri > 0 ? m.ri : 0,          // id of the pig they are riding (0 = none)
-    b: Number.isInteger(m.b) && m.b >= 0 && m.b < 16 ? m.b : 0  // blessings others can see (1 sparkle, 2 giant weapon)
+    b: Number.isInteger(m.b) && m.b >= 0 && m.b < 16 ? m.b : 0  // blessings others can see (1 sparkle, 2 giant weapon, 4 faint glow)
   };
 }
 
@@ -841,7 +842,7 @@ const handlers = {
   // other players hear it and take their own damage.
   boom(ws, msg) {
     if (![msg.x, msg.y, msg.z].every(isInt)) return;
-    sim.onBoom(playerOf(ws), msg.x, msg.y, msg.z);
+    sim.onBoom(playerOf(ws), msg.x, msg.y, msg.z, msg.k);
     broadcast({ t: 'boom', x: msg.x, y: msg.y, z: msg.z, by: clients.get(ws).name,
       k: LOLLY_KINDS.has(msg.k) ? msg.k : undefined }, ws);
   },
@@ -849,10 +850,20 @@ const handlers = {
   // A player dropped or spilled an item.
   drop(ws, msg) {
     if (![msg.x, msg.y, msg.z].every(Number.isFinite)) return;
-    sim.addDrop({ x: msg.x, y: msg.y, z: msg.z, vy: Number(msg.vy) || 0, age: Number(msg.age) || 0, itemId: msg.itemId, count: msg.count, bl: msg.bl });
+    const within = (n, lo, hi) => Math.max(lo, Math.min(hi, Number(n) || 0));
+    const thrown = Number.isFinite(msg.vx) && Number.isFinite(msg.vz);
+    sim.addDrop({ x: msg.x, y: msg.y, z: msg.z, vy: within(msg.vy, -10, 10), age: within(msg.age, -2, 0),
+      vx: thrown ? within(msg.vx, -6, 6) : undefined, vz: thrown ? within(msg.vz, -6, 6) : undefined,
+      spread: Number.isFinite(msg.spread) ? within(msg.spread, 0, 3) : 1,
+      itemId: msg.itemId, count: msg.count, bl: msg.bl });
   },
 
   // ---- riding pigs (see sim.js) ----
+  // A bone for a fox or a wolf.
+  feed(ws, msg) {
+    if (Number.isInteger(msg.id)) sim.onFeed(playerOf(ws), msg.id);
+  },
+
   saddle(ws, msg) {
     if (Number.isInteger(msg.id)) sim.onSaddle(playerOf(ws), msg.id);
   },
@@ -879,6 +890,11 @@ const handlers = {
     sim.onAskEggs(playerOf(ws));
   },
 
+  // They have read everything the bird had to say before the fight.
+  talkDone(ws) {
+    sim.onTalkDone(playerOf(ws));
+  },
+
   ateGoose(ws, msg) {
     sim.onAteGoose(playerOf(ws), msg.kind);
   },
@@ -887,7 +903,7 @@ const handlers = {
   readAlong(ws, msg) {
     const c = clients.get(ws);
     for (const [tws, k] of clients) {
-      if (k.name === msg.name && tws !== ws) send(tws, { t: 'toast', text: `${c.name} is reading the Tome of Reason with you!` });
+      if (k.name === msg.name && tws !== ws) send(tws, { t: 'toast', text: `${c.name} is reading the book with you!` });
     }
   },
 

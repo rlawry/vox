@@ -20,12 +20,17 @@ const EGG_OUTRAGE = [
   '"WAIT. That was an EGG?! That was KEVIN! Sit down. No, stand up. I have a LOT to say about this!"',
   '"That was BRENDA! You have turned my whole world UPSIDE DOWN! SQUAAAWK!"',
   '"GERALD?! You ate GERALD?! Everything has gone dark. All I can see is MY EGGS. MY EGGS. MY EGGS."',
-  '"That one did not even have a NAME yet! I am going to do ALL of the things AT you!"'
+  '"That one did not even have a NAME yet! I am going to do ALL of the things AT you!"',
+  // the second round
+  '"GARY! You ate GARY! He was worth more than your HOUSE!"',
+  '"ROSALIND! She never even got to sing the HIGH NOTE! So I will! SKREEEEEE!"',
+  '"AGNES! She was going to the MOON! Now I will send YOU there!"',
+  '"PERCY! He was ALREADY a ghost! That is just RUDE!"'
 ];
 
 const PASSIVE_PER_PLAYER = 30;   // animals kept within MOB_SPAWN_MAX of each player
 const SNAPSHOT_RANGE = 150;      // mobs sent to a player within this many blocks
-const DROP_LIFETIME = 300;       // seconds before an untouched item vanishes
+const MAX_DROPS = 2000;          // items lying around the whole world; past this the oldest go
 const CHUNK_KEEP = 20;           // server keeps generated chunks this many chunks from someone
 const BOSS_SPIN = 2.4;           // StickPowMan turns this many radians a second
 const BOSS_ARROW_SPEED = 26;
@@ -36,6 +41,11 @@ const HUT_CHECK_SECONDS = 2;
 const HUT_GROUND = new Set([1, 2, 8, 20, // grass, dirt, sand, snow, and the whimsical biomes' ground
   V.SUGAR_GRASS_ID, V.MOON_MOSS_ID, 21, 0, 1, 2, 3].map((id, i) => (i > 6 ? V.QUILT_BASE + id : id)));
 const GUARD_GROUND = new Set([1, 2, 3, 4, 8, 20, 27, 29]); // grass, dirt, stone, sand, snow, gravel, clay
+// Anything a guard at the edge of the world may stand on.
+const EDGE_GROUND = new Set([...GUARD_GROUND, ...HUT_GROUND].filter(id => id && id !== 21));
+const PILLAR_LAYER_SECONDS = 0.15; // the glass pillars grow a block this often
+const TALK_PATIENCE = 180;       // once somebody has heard the bird out, the rest get this long
+const BURN_TICK = 0.5, BURN_TICKS = 8, BURN_DAMAGE = 2; // a mob set alight by a Fire arrow
 const MOB_TYPE_INDEX = Object.fromEntries(MOB_TYPES.map((t, i) => [t, i]));
 
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -138,6 +148,12 @@ class Sim {
     this.drops = new Map();
     this.arrows = new Map();
     this.nextId = 1;
+    // Items that were lying around when the server last stopped.
+    for (const d of Array.isArray(state.drops) ? state.drops : []) {
+      if (!d || ![d.x, d.y, d.z].every(Number.isFinite) || !(d.itemId > 0 && d.itemId < 256)) continue;
+      const drop = this.makeDrop({ ...d, spread: 0 });
+      this.drops.set(drop.id, drop);
+    }
     this.snapshotTimer = 0;
     this.populationTimer = 0;
     this.furnaceTimer = 0;
@@ -163,6 +179,10 @@ class Sim {
     this.evictTimer = 30;
     this.spawnStickPowMan();
     this.spawnGooseGuards();
+    this.talkDone = new Set(); // who has heard the bird out before a second-round fight
+    this.talkWait = 0;
+    this.pillarTimer = 0;
+    this.openSecondRound();
 
     // Incubators with the Rainbow Egg in them: "x,y,z" -> seconds kept warm.
     if (!state.incubators || typeof state.incubators !== 'object') state.incubators = {};
@@ -215,6 +235,29 @@ class Sim {
     m.hp += V.MOUNT_HP - V.PIG_HP;
     this.dirty = true;
     this.net.send(p.ws, { t: 'saddled', id });
+  }
+
+  // A bone for a fox or a wolf. Now and then it fetches an emerald in return;
+  // either way it isn't hungry again for a while.
+  onFeed(p, id) {
+    const m = this.mobs.get(id);
+    if (!m || (m.type !== 'fox' && m.type !== 'wolf') || !p.s || p.s.d) return;
+    if (Math.hypot(m.x - p.s.x, m.y - p.s.y, m.z - p.s.z) > 9) return;
+    const now = Date.now();
+    if (m.fullUntil > now) {
+      this.net.send(p.ws, { t: 'toast', text: `This ${m.type} is full. Try another one, or come back later.` });
+      return;
+    }
+    m.fullUntil = now + V.BONE_FULL * 1000;
+    m.resting = true; // sits down with it
+    m.aiTimer = 4;
+    const lucky = rand() < V.BONE_LUCK;
+    if (lucky) this.addDrop({ x: m.x, y: m.y + 0.8, z: m.z, vy: 3, age: 0, itemId: V.EMERALD_ID, count: 1, spread: 0.5 });
+    this.net.send(p.ws, { t: 'fed', id });
+    this.net.send(p.ws, { t: 'toast', text: lucky
+      ? `The ${m.type} buries the bone and digs up an EMERALD for you!`
+      : `The ${m.type} crunches the bone and wags its tail. It likes you!` });
+    this.net.broadcast({ t: 'sparkle', x: r2(m.x), y: r2(m.y + 0.8), z: r2(m.z) });
   }
 
   onMount(p, id) {
@@ -299,6 +342,10 @@ class Sim {
   //                   which of the four kinds have been eaten
   //   goose           the four buried chests [{ x, y, z, guard, guardDown }]:
   //                   guard is where its StickPowMan stands, guardDown once beaten
+  //   two             the second round, once the first is over (see openSecondRound):
+  //                   { sites, told, eaten (kinds 4-7), done }. Between its fights
+  //                   phase is 'calmed'; before one it is 'talk' (everyone has to
+  //                   hear the bird out), and `round` is 2 until the fight is over
   updateIncubators(dt) {
     this.incubatorTimer += dt;
     if (this.incubatorTimer < 1) return;
@@ -438,6 +485,7 @@ class Sim {
     const avoid = [[0, 0, 40], [28, -18, 20], [-32, -28, 20], [V.SKY_FORTRESS.x, V.SKY_FORTRESS.z, 30]];
     const W = this.state.whoopsie;
     if (W && W.home) avoid.push([W.home.x, W.home.z, 24]);
+    if (W && W.two) for (const s of W.two.sites) avoid.push([s.x, s.z, 32]);
     for (let r = 0; r <= 72; r += 6) {
       const n = r ? Math.round(r / 2) : 1;
       for (let k = 0; k < n; k++) {
@@ -645,8 +693,12 @@ class Sim {
     const W = this.state.whoopsie, m = this.whoopsie;
     if (!W || !m) return { phase: null };
     return {
-      phase: W.phase, id: m.id, hp: m.hp, max: (W.phase === 'angry' && W.max) || V.WHOOPSIE_HP, told: !!W.told, eaten: W.eaten.slice(),
-      goose: W.goose.map(g => [g.x, g.y, g.z])
+      phase: W.phase, id: m.id, hp: m.hp, max: (W.phase === 'angry' && W.max) || V.WHOOPSIE_HP, round: W.round || 1, egg: W.egg, told: !!W.told, eaten: W.eaten.slice(),
+      goose: W.goose.map(g => [g.x, g.y, g.z]),
+      two: W.two ? {
+        told: W.two.told, eaten: W.two.eaten.slice(), done: W.two.done,
+        sites: W.two.sites.map(s => [s.x, V.PILLAR_TOP + 1, s.z, s.guards.filter(g => !g.down).length, s.up ? 1 : 0])
+      } : null
     };
   }
 
@@ -669,6 +721,14 @@ class Sim {
     };
     const homeDist = Math.hypot(W.home.x - m.x, W.home.z - m.z);
     let moveSpd = 0;
+    if (W.phase === 'talk') { // stands and lectures whoever is nearest
+      m.talkTimer = 1;
+      let best = Infinity;
+      for (const p of players) {
+        const d = Math.hypot(p.s.x - m.x, p.s.z - m.z);
+        if (d < best) { best = d; m.talkTo = { x: p.s.x, z: p.s.z }; }
+      }
+    }
 
     if (W.phase === 'angry') {
       let target = null, best = Infinity;
@@ -748,6 +808,7 @@ class Sim {
 
   calmWhoopsie(byName) {
     const W = this.state.whoopsie, m = this.whoopsie;
+    if (W.round === 2) { this.calmSecondRound(byName); return; }
     const left = 4 - W.eaten.length;
     W.phase = left > 0 ? 'calm' : 'calmed';
     m.aggro = false;
@@ -758,7 +819,8 @@ class Sim {
       text: `🕊 ${byName ? byName + ' calmed' : 'Someone calmed'} the Whoopsie_Bird down! It blinks: ` + (left > 0
         ? `"Whoopsie! Sorry about that. I forgive you. Just promise you will NOT eat the other ${left > 1 ? left + ' kinds' : 'kind'}." ` +
           `(${W.eaten.length}/4 kinds eaten. You know what you have to do.)`
-        : '"Whoopsie! Sorry about that. I get a bit cranky when people eat eggs in front of me." Its Blessing trades are open now.') });
+        : '"Whoopsie! Sorry about that. I get a bit cranky when people eat eggs in front of me." Its Blessing trades are open now. And it has written a SECOND book...') });
+    this.openSecondRound();
     this.broadcastWhoopsie();
   }
 
@@ -766,13 +828,15 @@ class Sim {
     const W = this.state.whoopsie, m = this.whoopsie;
     W.phase = 'angry';
     W.egg = kind;
-    m.hp = W.hp = W.max = V.WHOOPSIE_ROUND_HP[Math.max(0, Math.min(3, W.eaten.length - 1))];
+    m.hp = W.hp = W.max = W.round === 2
+      ? V.WHOOPSIE_ROUND2_HP[Math.max(0, Math.min(3, W.two.eaten.length - 1))]
+      : V.WHOOPSIE_ROUND_HP[Math.max(0, Math.min(3, W.eaten.length - 1))];
     m.wingCd = 2;
     m.talkTimer = 0;
     this.dirty = true;
     this.net.broadcast({ t: 'sparkle', ...this.birdMiddle(m), big: true, angry: true });
     this.net.broadcast({ t: 'chat', system: true,
-      text: `🥚 ${byName} ate a Goose Egg (${W.eaten.length}/4 kinds). 😡 The Whoopsie_Bird turns bright red and its wings grow HUGE! ` +
+      text: (W.round === 2 ? '🥚 The Whoopsie_Bird has said what it had to say.' : `🥚 ${byName} ate a Goose Egg (${W.eaten.length}/4 kinds).`) + ` 😡 The Whoopsie_Bird turns bright red and its wings grow HUGE! ` +
         `${EGG_OUTRAGE[kind]} It attacks! Beat it down to calm it.` });
     this.broadcastWhoopsie();
   }
@@ -788,6 +852,7 @@ class Sim {
   // "What do we do with these eggs?" The bird has no idea.
   onAskEggs(p) {
     const W = this.state.whoopsie;
+    if (W && W.phase === 'calmed' && W.two && !W.two.told) { this.askSecondEggs(p); return; }
     if (!W || W.phase !== 'calm' || W.told) return;
     W.told = true;
     this.dirty = true;
@@ -797,11 +862,13 @@ class Sim {
     this.broadcastWhoopsie();
   }
 
-  // Someone ate a Goose Egg (kind 0-3). Each new kind sets off a fight.
+  // Someone ate a Goose Egg (kinds 0-3, or 4-7 in the second round). Each new
+  // kind sets off a fight.
   onAteGoose(p, kind) {
     const W = this.state.whoopsie;
-    if (!W || W.phase !== 'calm' || !W.told || !Number.isInteger(kind) || kind < 0 || kind > 3) return;
-    if (W.eaten.includes(kind)) return;
+    if (!W || !Number.isInteger(kind) || kind < 0 || kind > 7) return;
+    const second = kind > 3, R = second ? W.two : W;
+    if (!R || W.phase !== (second ? 'calmed' : 'calm') || !R.told || R.eaten.includes(kind)) return;
     // Only at the bird, with everyone online there (the browser checks first;
     // this stops an out-of-date page starting a fight from far away).
     const m = this.whoopsie;
@@ -810,9 +877,202 @@ class Sim {
       if (p.ws) this.net.send(p.ws, { t: 'toast', text: `The Whoopsie_Bird didn't see that. Everyone has to be here with it. Still missing: ${away.map(q => q.name).join(', ')}.` });
       return;
     }
-    W.eaten.push(kind);
+    R.eaten.push(kind);
     this.dirty = true;
-    this.enrageWhoopsie(p.name, kind);
+    if (second) this.startTalk(p.name, kind);
+    else this.enrageWhoopsie(p.name, kind);
+  }
+
+  // ---- The second round -------------------------------------------------------
+  // Once the first four eggs have been fought over, pick the four spots at the
+  // edges of the world and post the guards.
+  openSecondRound() {
+    const W = this.state.whoopsie;
+    if (!W) return;
+    if (!W.two) {
+      if (W.phase !== 'calmed' || W.eaten.length < 4) return;
+      const sites = [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([sx, sz]) => { // N, E, S, W
+        const { x, z, h } = this.findEdgeLand(sx, sz);
+        const guards = [];
+        for (let k = 0; k < V.EDGE_GUARDS; k++) guards.push({ ...this.edgeGuardSpot(x, z, (k / V.EDGE_GUARDS) * Math.PI * 2 + 0.5), down: false });
+        return { x, z, h, guards, next: null, up: false };
+      });
+      W.two = { sites, told: false, eaten: [], done: false };
+      this.dirty = true;
+    }
+    W.two.sites.forEach((site, i) => site.guards.forEach((g, k) => {
+      if (g.down || [...this.mobs.values()].some(m => m.edge && m.edge[0] === i && m.edge[1] === k)) return;
+      const m = {
+        id: this.nextId++, type: V.STICKPOWMAN, boss: true, edge: [i, k],
+        x: g.x + 0.5, y: g.y, z: g.z + 0.5, vx: 0, vy: 0, vz: 0, yaw: k * 2.1,
+        hp: V.STICKPOWMAN_HP, hurtTimer: 0, alertTimer: 0, volleyCd: V.STICKPOWMAN_VOLLEY * (1 + k / 3), // not all at once
+        aggro: false, target: null, onGround: true
+      };
+      this.mobs.set(m.id, m);
+    }));
+  }
+
+  // Dry, fairly level land nobody has built on, as near as possible to the
+  // middle of an edge of the world, and low enough for a very tall pillar.
+  findEdgeLand(sx, sz) {
+    const T = this.world.terrain, R = V.EDGE_DISTANCE;
+    const untouched = (x, z) => {
+      const cx = Math.floor(x / CHUNK_SIZE), cz = Math.floor(z / CHUNK_SIZE);
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (this.world.modsByChunk.has(`${cx + dx},${cz + dz}`)) return false;
+      return true;
+    };
+    for (let d = 0; d <= 640; d += 16) {
+      for (const side of d ? [d, -d] : [0]) {
+        for (let r = R; r >= R - 60; r -= 20) {
+          const x = sx * r + sz * side, z = sz * r + sx * side;
+          const h = T.getSurfaceHeight(x, z);
+          if (h <= SEA_LEVEL + 1 || h > 34 || !untouched(x, z) || T.skyRocksNear(x, z, 40).length) continue;
+          let level = true;
+          for (let k = 0; k < 8 && level; k++) {
+            const a = k * Math.PI / 4, n = T.getSurfaceHeight(Math.round(x + Math.cos(a) * 9), Math.round(z + Math.sin(a) * 9));
+            level = n > SEA_LEVEL && Math.abs(n - h) <= 6;
+          }
+          if (level) return { x, z, h };
+        }
+      }
+    }
+    return this.findDryLand(sx * R, sz * R);
+  }
+
+  // Open ground about 8 blocks from (x, z), as near to direction `angle` as can
+  // be, and with a clear view of the middle if there is such a spot.
+  edgeGuardSpot(x, z, angle) {
+    const T = this.world.terrain, midY = T.getSurfaceHeight(x, z) + 2.4;
+    for (const mustSee of [true, false]) {
+      for (const turn of [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8]) {
+        for (const r of [8, 10, 7, 12]) {
+          const gx = Math.round(x + Math.cos(angle + turn) * r), gz = Math.round(z + Math.sin(angle + turn) * r);
+          const y = T.getSurfaceHeight(gx, gz);
+          if (y <= SEA_LEVEL || !EDGE_GROUND.has(this.world.getBlock(gx, y, gz))) continue;
+          if ([1, 2, 3, 4].some(dy => this.world.getBlock(gx, y + dy, gz) !== 0)) continue;
+          if (mustSee && !this.lineClear(gx + 0.5, y + 3.4, gz + 0.5, x + 0.5, midY, z + 0.5)) continue;
+          return { x: gx, y: y + 1, z: gz };
+        }
+      }
+    }
+    const gx = Math.round(x + Math.cos(angle) * 8), gz = Math.round(z + Math.sin(angle) * 8);
+    return { x: gx, y: Math.max(SEA_LEVEL, this.world.terrain.getSurfaceHeight(gx, gz)) + 1, z: gz };
+  }
+
+  // One of the three at an edge is beaten. The last one wakes the pillar.
+  edgeGuardDown(m, byName) {
+    const [i, k] = m.edge, W = this.state.whoopsie, site = W.two.sites[i];
+    site.guards[k].down = true;
+    const left = site.guards.filter(g => !g.down).length;
+    if (!left && site.next === null) site.next = site.h - 3;
+    this.dirty = true;
+    this.net.broadcast({ t: 'chat', system: true,
+      text: `⚔ A StickPowMan at the edge of the world was defeated${byName ? ' by ' + byName : ''}! ` + (left
+        ? `${left} more ${left > 1 ? 'are' : 'is'} still spinning.`
+        : 'That was the last one here. The ground rumbles... stand back from the middle!') });
+    this.broadcastWhoopsie();
+  }
+
+  // Glass pillars growing out of the ground, a layer at a time. They wait for
+  // anyone standing in the way.
+  updatePillars(dt, players) {
+    const W = this.state.whoopsie;
+    if (!W || !W.two) return;
+    this.pillarTimer -= dt;
+    if (this.pillarTimer > 0) return;
+    this.pillarTimer = PILLAR_LAYER_SECONDS;
+    W.two.sites.forEach((s, i) => {
+      if (s.up || s.next === null) return;
+      const inWay = players.filter(p => Math.abs(p.s.x - s.x - 0.5) < 1.9 && Math.abs(p.s.z - s.z - 0.5) < 1.9 &&
+        p.s.y < s.next + 1.1 && p.s.y + 1.9 > s.next);
+      if (inWay.length) {
+        this.pillarTimer = 1.5;
+        for (const p of inWay) this.net.send(p.ws, { t: 'toast', text: 'Something is trying to grow right where you are. Move over!' });
+        return;
+      }
+      if (s.next <= V.PILLAR_TOP) {
+        const layer = [];
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) layer.push([s.x + dx, s.next, s.z + dz, 10]);
+        s.next++;
+        this.placeBlocks(layer);
+        return;
+      }
+      s.up = true;
+      const y = V.PILLAR_TOP + 1, key = `${s.x},${y},${s.z}`;
+      const slots = new Array(V.CHEST_SLOTS).fill(null);
+      slots[13] = { id: V.GOOSE2_EGG_IDS[i], count: 4 };
+      if (!this.state.chests) this.state.chests = {};
+      this.state.chests[key] = { slots };
+      this.placeBlocks([[s.x, y, s.z, V.CHEST_ID]]);
+      this.net.broadcast({ t: 'chest', key, slots });
+      this.net.broadcast({ t: 'sparkle', x: s.x + 0.5, y: y + 1, z: s.z + 0.5, big: true });
+      this.net.broadcast({ t: 'chat', system: true, text: '🗼 A pillar of glass has grown right up into the sky! There is a chest at the very top.' });
+      this.broadcastWhoopsie();
+    });
+  }
+
+  askSecondEggs(p) {
+    this.state.whoopsie.two.told = true;
+    this.dirty = true;
+    this.net.broadcast({ t: 'chat', system: true,
+      text: `🐦 ${p.name} showed the Whoopsie_Bird the new Goose Eggs. It goes very quiet: "Those are my COUSINS. Where did you... ` +
+        'No. No no no. We have been through this. Do NOT eat them. If you do, you and I are going to have a very long TALK."' });
+    this.broadcastWhoopsie();
+  }
+
+  // A second-round egg was eaten. No fight yet: first it has things to say.
+  startTalk(byName, kind) {
+    const W = this.state.whoopsie, m = this.whoopsie;
+    W.phase = 'talk';
+    W.round = 2;
+    W.egg = kind;
+    W.talker = byName;
+    this.talkDone.clear();
+    this.talkWait = 0;
+    this.dirty = true;
+    this.net.broadcast({ t: 'sparkle', ...this.birdMiddle(m), big: true, angry: true });
+    this.net.broadcast({ t: 'chat', system: true,
+      text: `🥚 ${byName} ate a Goose Egg (${W.two.eaten.length}/4 new kinds). The Whoopsie_Bird would like a word with ALL of you.` });
+    this.broadcastWhoopsie();
+  }
+
+  onTalkDone(p) {
+    const W = this.state.whoopsie;
+    if (!W || W.phase !== 'talk' || !p.s) return;
+    this.talkDone.add(p.name);
+  }
+
+  // The fight starts when everyone near the bird has heard it out.
+  updateTalk(dt) {
+    const W = this.state.whoopsie, m = this.whoopsie;
+    if (!W || W.phase !== 'talk' || !m || !this.talkDone.size) return;
+    this.talkWait += dt;
+    const waiting = this.net.players().filter(p => p.s && !this.talkDone.has(p.name) && Math.hypot(p.s.x - m.x, p.s.z - m.z) < V.TALK_RANGE);
+    if (waiting.length && this.talkWait < TALK_PATIENCE) {
+      const names = waiting.map(p => p.name), key = names.join();
+      if (key !== this.talkKey) { this.talkKey = key; this.net.broadcast({ t: 'talkWait', names }); }
+      return;
+    }
+    this.talkKey = null;
+    this.talkDone.clear();
+    this.enrageWhoopsie(W.talker || 'Somebody', W.egg);
+  }
+
+  calmSecondRound(byName) {
+    const W = this.state.whoopsie, m = this.whoopsie, R = W.two;
+    const left = 4 - R.eaten.length;
+    W.phase = 'calmed';
+    W.round = 1;
+    if (left <= 0) R.done = true;
+    m.aggro = false;
+    m.talkTimer = 4;
+    this.dirty = true;
+    this.net.broadcast({ t: 'sparkle', ...this.birdMiddle(m), big: true });
+    this.net.broadcast({ t: 'chat', system: true,
+      text: `🕊 ${byName ? byName + ' calmed' : 'Someone calmed'} the Whoopsie_Bird down! It sits with a thump: ` + (left > 0
+        ? `"Phew. That was a long one. I feel much better. Let us never speak of it again." (${R.eaten.length}/4 new kinds eaten.)`
+        : '"Whoopsie. I did it AGAIN, didn\'t I? Right. You have earned the GOOD blessings." Five new Blessings are open now!') });
+    this.broadcastWhoopsie();
   }
 
   // ---- StickPowMan ------------------------------------------------------------
@@ -960,7 +1220,7 @@ class Sim {
       type, x, y, z,
       vx: 0, vy: 0, vz: 0,
       yaw: rand() * Math.PI * 2,
-      hp: HOSTILE_TYPES[type] ? 20 : V.PIG_HP,
+      hp: V.MOB_HP[type],
       hurtTimer: 0, aiTimer: rand() * 2, alertTimer: 0, attackCd: 0, shootCd: 1 + rand(),
       aggro: false, target: null, onGround: false
     };
@@ -1295,12 +1555,19 @@ class Sim {
         text: `⚔ A StickPowMan guarding a Goose Egg chest was defeated${byName ? ' by ' + byName : ''}! It dropped ${n} Magic Beans.` });
       return;
     }
+    if (m.edge) {
+      const [lo, hi] = V.GUARD_BEANS;
+      this.addDrop({ x: m.x, y: m.y + 1.2, z: m.z, vy: 3.5, age: 0, itemId: V.MAGIC_BEANS_ID, count: lo + Math.floor(rand() * (hi - lo + 1)) });
+      this.removeMob(m, 'killed', byName);
+      this.edgeGuardDown(m, byName);
+      return;
+    }
     if (m.boss) {
       // One Everburning Biscuit for every player on the server.
       const n = Math.max(1, this.net.players().length);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2;
-        this.addDrop({ x: m.x + Math.cos(a) * 0.6, y: m.y + 1.2, z: m.z + Math.sin(a) * 0.6, vy: 3.5, age: 0, itemId: V.BISCUIT_ID, count: 1 });
+        this.addDrop({ x: m.x + Math.cos(a) * 0.6, y: m.y + 1.2, z: m.z + Math.sin(a) * 0.6, vy: 3.5, age: 0, itemId: V.BISCUIT_ID, count: 1, spread: 0 });
       }
       this.state.stickPowManDefeated = true;
       this.dirty = true;
@@ -1317,8 +1584,8 @@ class Sim {
     this.removeMob(m, 'killed', byName);
   }
 
-  // A player hit a mob with `dmg`.
-  onHitMob(p, id, dmg, from) {
+  // A player hit a mob with `dmg`. shove: how many times the usual knockback.
+  onHitMob(p, id, dmg, from, shove = 1) {
     const m = this.mobs.get(id);
     if (!m || !p.s) return;
     if (m.unique) {
@@ -1335,7 +1602,7 @@ class Sim {
       else this.net.send(p.ws, { t: 'mobHit', id, hp: m.hp, type: m.type });
       return;
     }
-    m.vy = 4.6;
+    m.vy = shove > 1 ? 7 : 4.6;
     if (HOSTILE_TYPES[m.type] && !p.s.m) {
       if (!m.aggro) m.alertTimer = 0.9;
       m.aggro = true;
@@ -1343,21 +1610,71 @@ class Sim {
     }
     const dx = m.x - from.x, dz = m.z - from.z;
     const len = Math.hypot(dx, dz) || 1;
-    m.vx = (dx / len) * 6.8;
-    m.vz = (dz / len) * 6.8;
+    m.vx = (dx / len) * 6.8 * shove;
+    m.vz = (dz / len) * 6.8 * shove;
     if (m.hp <= 0) this.killMob(m, p.name);
     else this.net.send(p.ws, { t: 'mobHit', id, hp: m.hp, type: m.type });
   }
 
+  // Set alight by an arrow from a bow with the Fire blessing.
+  igniteMob(m, byName) {
+    if (!this.mobs.has(m.id) || (m.unique && this.state.whoopsie.phase !== 'angry')) return;
+    m.burn = { ticks: BURN_TICKS, timer: BURN_TICK, by: byName };
+  }
+
+  updateBurningMobs(dt) {
+    for (const m of Array.from(this.mobs.values())) {
+      const b = m.burn;
+      if (!b) continue;
+      if (V.IS_WATER[this.world.getBlock(Math.floor(m.x), Math.floor(m.y + 0.3), Math.floor(m.z))]) { m.burn = null; continue; }
+      b.timer -= dt;
+      if (b.timer > 0) continue;
+      b.timer = BURN_TICK;
+      if (--b.ticks <= 0) m.burn = null;
+      if (m.unique) {
+        if (!this.hurtWhoopsie(m, BURN_DAMAGE, b.by)) m.burn = null;
+        continue;
+      }
+      m.hp -= BURN_DAMAGE;
+      m.hurtTimer = 0.2;
+      if (m.hp <= 0) this.killMob(m, b.by);
+    }
+  }
+
+  // Target Assist: if something worth shooting is close to where the arrow is
+  // headed (and in plain sight), aim it there, a little ahead if it is moving.
+  // Never at players, ridden or saddled pigs, or the bird while it is calm.
+  assistAim(p, a) {
+    const speed = Math.hypot(a.vx, a.vy, a.vz);
+    if (speed < 5) return;
+    let best = null, bestScore = Math.cos(0.26); // within about 15 degrees
+    for (const m of this.mobs.values()) {
+      if (m.saddled || (m.unique && this.state.whoopsie.phase !== 'angry')) continue;
+      const mid = m.unique ? V.WHOOPSIE_HEIGHT * 0.45 : m.boss ? 1.6 : HOSTILE_TYPES[m.type] ? 1.1 : 0.6;
+      const dx = m.x - a.x, dy = m.y + mid - a.y, dz = m.z - a.z, d = Math.hypot(dx, dy, dz);
+      if (d > 48 || d < 1) continue;
+      const cos = (dx * a.vx + dy * a.vy + dz * a.vz) / (d * speed);
+      if (cos < Math.cos(0.26)) continue;
+      const score = cos + (m.boss || m.unique || HOSTILE_TYPES[m.type] ? 0.02 : 0);
+      if (score <= bestScore || !this.lineClear(a.x, a.y, a.z, m.x, m.y + mid, m.z)) continue;
+      bestScore = score;
+      const t = d / speed;
+      best = m.boss ? [m.x, m.y + mid, m.z] : [m.x + (m.vx || 0) * t, m.y + mid, m.z + (m.vz || 0) * t];
+    }
+    if (best) Object.assign(a, V.aimArrow(a.x, a.y, a.z, ...best, speed, 0));
+  }
+
   // TNT went off: mobs take damage that falls off with distance and are
   // thrown away from it; the ones it kills drop their loot.
-  onBoom(p, x, y, z) {
+  onBoom(p, x, y, z, k) {
     const cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
     for (const m of Array.from(this.mobs.values())) {
-      const dmg = V.tntDamage(Math.hypot(m.x - cx, m.y + 0.8 - cy, m.z - cz));
+      const d = Math.hypot(m.x - cx, m.y + 0.8 - cy, m.z - cz);
+      const dmg = k === 'planted' || k === 'lolly' ? V.popDamage(d) : V.tntDamage(d);
       if (dmg <= 0) continue;
       if (m.unique) { this.hurtWhoopsie(m, dmg, p.name); continue; }
-      m.hp -= dmg;
+      // Blast damage is set for players (20 health); mobs have far more.
+      m.hp -= m.boss ? dmg : dmg * (HOSTILE_TYPES[m.type] ? 5 : m.saddled ? 2 : 2.5);
       m.hurtTimer = 0.3;
       if (m.boss) {
         if (m.hp <= 0) this.killMob(m, p.name);
@@ -1378,21 +1695,32 @@ class Sim {
     this.addDrop({ x: x + 0.5, y: y + 0.4, z: z + 0.5, vy: 3.2, age: 0, itemId, count });
   }
 
-  addDrop(d) {
+  // Items hop out in a random direction, so a pile scatters a little. `spread`
+  // scales that (0 = straight down); a thrown item brings its own vx and vz.
+  makeDrop(d) {
+    const thrown = Number.isFinite(d.vx) && Number.isFinite(d.vz);
+    const angle = rand() * Math.PI * 2, push = (0.4 + rand() * 0.9) * (d.spread ?? 1);
     const drop = {
       id: this.nextId++,
       itemId: d.itemId | 0, count: Math.max(1, d.count | 0),
-      x: d.x, y: d.y, z: d.z, vy: d.vy || 0, age: d.age || 0
+      x: d.x, y: d.y, z: d.z, vy: d.vy || 0, age: d.age || 0,
+      vx: thrown ? d.vx : Math.cos(angle) * push, vz: thrown ? d.vz : Math.sin(angle) * push
     };
     const bl = V.cleanBlessings(d.bl);
     if (bl) drop.bl = bl;
+    return drop;
+  }
+
+  addDrop(d) {
+    const drop = this.makeDrop(d);
     if (drop.itemId <= 0 || drop.itemId > 255) return;
     this.drops.set(drop.id, drop);
     this.net.broadcast({ t: 'dropAdd', d: this.dropView(drop) });
+    if (this.drops.size > MAX_DROPS) this.removeDrop(this.drops.keys().next().value);
   }
 
   dropView(d) {
-    const v = { id: d.id, itemId: d.itemId, count: d.count, x: r2(d.x), y: r2(d.y), z: r2(d.z), vy: r2(d.vy), age: r2(d.age) };
+    const v = { id: d.id, itemId: d.itemId, count: d.count, x: r2(d.x), y: r2(d.y), z: r2(d.z), vx: r2(d.vx), vy: r2(d.vy), vz: r2(d.vz), age: r2(d.age) };
     if (d.bl) v.bl = d.bl;
     return v;
   }
@@ -1406,19 +1734,32 @@ class Sim {
     this.net.broadcast({ t: 'dropDel', id }, p.ws);
   }
 
-  updateDrops(dt) {
-    const w = this.world;
+  removeDrop(id) {
+    this.drops.delete(id);
+    this.net.broadcast({ t: 'dropDel', id });
+  }
+
+  // For the world file, so closing the server doesn't lose anyone's things.
+  dropsState() {
+    return Array.from(this.drops.values(), d => this.dropView(d));
+  }
+
+  // Items wait where they are until a player is near, and their clock only
+  // runs for a living one (not while you're looking at the death screen).
+  updateDrops(dt, players) {
+    const alive = players.filter(p => !p.s.d);
+    const solid = (x, y, z) => this.world.isSolidAt(x, y, z);
     for (const d of Array.from(this.drops.values())) {
+      if (this.nearestPlayerDist(d.x, d.z, players) > V.DROP_NEAR) continue;
+      V.stepDrop(d, dt, solid);
+      if (this.nearestPlayerDist(d.x, d.z, alive) > V.DROP_NEAR) continue;
+      const warnAt = V.DROP_LIFETIME - V.DROP_WARN, wasFine = d.age <= warnAt;
       d.age += dt;
-      if (d.age > DROP_LIFETIME) {
-        this.drops.delete(d.id);
-        this.net.broadcast({ t: 'dropDel', id: d.id });
+      if (d.age > V.DROP_LIFETIME) {
+        this.removeDrop(d.id);
         continue;
       }
-      d.vy -= 18 * dt;
-      const ny = d.y + d.vy * dt;
-      if (!w.isSolidAt(Math.floor(d.x), Math.floor(ny - 0.15), Math.floor(d.z)) && ny > MIN_Y + 2) d.y = ny;
-      else d.vy = 0;
+      if (wasFine && d.age > warnAt) this.net.broadcast({ t: 'dropSoon', id: d.id });
     }
   }
 
@@ -1427,7 +1768,7 @@ class Sim {
   addArrow(a) {
     const arrow = { id: this.nextId++, age: 0, ...a };
     this.arrows.set(arrow.id, arrow);
-    this.net.broadcast({ t: 'arrow', id: arrow.id, x: r2(arrow.x), y: r2(arrow.y), z: r2(arrow.z), vx: r2(arrow.vx), vy: r2(arrow.vy), vz: r2(arrow.vz), fire: arrow.boss ? 1 : undefined });
+    this.net.broadcast({ t: 'arrow', id: arrow.id, x: r2(arrow.x), y: r2(arrow.y), z: r2(arrow.z), vx: r2(arrow.vx), vy: r2(arrow.vy), vz: r2(arrow.vz), fire: arrow.boss || arrow.flame ? 1 : undefined });
   }
 
   // A player let an arrow fly (their browser already used up the arrow).
@@ -1436,11 +1777,13 @@ class Sim {
     const power = Math.max(0, Math.min(1, Number(msg.power) || 0));
     const speed = Math.hypot(msg.vx, msg.vy, msg.vz) || 1;
     const cap = 45 / speed; // no faster than a full draw
-    this.addArrow({
+    const a = {
       x: msg.x, y: msg.y, z: msg.z,
       vx: msg.vx * Math.min(1, cap), vy: msg.vy * Math.min(1, cap), vz: msg.vz * Math.min(1, cap),
-      dmg: Math.round(4 + 11 * power), owner: p.name, ownerMob: null
-    });
+      dmg: Math.round(4 + 11 * power), owner: p.name, ownerMob: null, punch: !!msg.punch, flame: !!msg.flame // the bow's blessings
+    };
+    if (msg.aim) this.assistAim(p, a);
+    this.addArrow(a);
   }
 
   endArrow(a, how) {
@@ -1471,10 +1814,13 @@ class Sim {
 
       if (result === 'block') {
         // A player's arrow that misses can be picked up again.
-        if (a.owner) this.addDrop({ x: a.x, y: a.y, z: a.z, vy: 0, age: 0, itemId: ARROW_ID, count: 1 });
+        if (a.owner) this.addDrop({ x: a.x, y: a.y, z: a.z, vy: 0, age: 0, itemId: ARROW_ID, count: 1, spread: 0 });
         this.endArrow(a, a.owner ? 'gone' : 'stuck');
       } else if (result.mob) {
-        if (shooter) this.onHitMob(shooter, result.mob.id, a.dmg, { x: a.x - a.vx, z: a.z - a.vz });
+        if (shooter) {
+          this.onHitMob(shooter, result.mob.id, a.dmg, { x: a.x - a.vx, z: a.z - a.vz }, a.punch ? 2.4 : 1);
+          if (a.flame) this.igniteMob(result.mob, shooter.name);
+        }
         else {
           const m = result.mob;
           if (m.unique) { this.endArrow(a, 'hit'); continue; } // a skeleton's arrow doesn't bother it
@@ -1490,11 +1836,11 @@ class Sim {
         const cause = a.boss ? V.STICKPOWMAN : a.ownerMob ? 'skeleton' : 'arrow';
         // StickPowMan's arrows shove hard, throw you up off your feet and set
         // you on fire (the player's browser runs the burn).
-        const kb = a.boss ? V.STICKPOWMAN_KNOCKBACK : 0.6;
+        const kb = a.boss ? V.STICKPOWMAN_KNOCKBACK : a.punch ? 1.8 : 0.6;
         this.net.send(p.ws, {
           t: 'hurt', amount, cause, by: a.owner || undefined,
-          kx: r2(a.vx / len * kb), kz: r2(a.vz / len * kb), up: a.boss ? V.STICKPOWMAN_LIFT : undefined,
-          fire: a.boss ? 1 : undefined
+          kx: r2(a.vx / len * kb), kz: r2(a.vz / len * kb), up: a.boss ? V.STICKPOWMAN_LIFT : a.punch ? 6 : undefined,
+          fire: a.boss ? 1 : a.flame ? 2 : undefined // 2: a player's Fire bow, much milder
         });
         this.endArrow(a, 'hit');
       }
@@ -1594,12 +1940,15 @@ class Sim {
       this.world.evictFar(players);
     }
     this.updateArrows(dt, players);
+    this.updateBurningMobs(dt);
+    this.updatePillars(dt, players);
+    this.updateTalk(dt);
     if (this.flow.step(dt) > 0) {
       this.net.broadcast({ t: 'blocks', list: this.flowEdits });
       this.flowEdits = [];
       this.dirty = true;
     }
-    this.updateDrops(dt);
+    this.updateDrops(dt, players);
     this.updateFurnaces(dt);
 
     // Mob positions, 10 times a second, only the ones near each player.
@@ -1612,7 +1961,7 @@ class Sim {
           if (Math.hypot(m.x - p.s.x, m.z - p.s.z) > SNAPSHOT_RANGE) continue;
           const flags = (m.hurtTimer > 0 ? 1 : 0) | (m.aggro ? 2 : 0) | (m.alertTimer > 0 ? 4 : 0) |
             (m.peckAnim > 0 ? 8 : 0) | (m.wingAnim > 0 ? 16 : 0) |
-            (m.unique && this.state.whoopsie.phase === 'angry' ? 32 : 0) | (m.saddled ? 64 : 0);
+            (m.unique && this.state.whoopsie.phase === 'angry' ? 32 : 0) | (m.saddled ? 64 : 0) | (m.burn ? 128 : 0);
           list.push([m.id, MOB_TYPE_INDEX[m.type], r2(m.x), r2(m.y), r2(m.z), r2(m.yaw), flags]);
         }
         this.net.send(p.ws, { t: 'mobs', list });

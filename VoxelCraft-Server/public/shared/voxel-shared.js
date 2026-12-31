@@ -45,9 +45,14 @@
   // LOLLY_RADIUS the same: enough to kill, except that full diamond armor (80%
   // blocked) and full health leaves exactly one heart. A raised shield facing
   // it stops the blast; digging it up in time stops it going off and gives a
-  // Boom Lollipop, which is placed and lit like TNT.
+  // Boom Lollipop. Planted by a player, that one also waits for somebody to come
+  // close and fizzes, but it breaks no blocks and only stings (popDamage).
   const WILD_LOLLY_ID = 132, BOOM_LOLLY_ID = 133;
   const LOLLY_REACH = 3, LOLLY_FUSE = 1.5, LOLLY_RADIUS = 8, LOLLY_DAMAGE = 90;
+  const POP_RADIUS = 6, POP_DAMAGE = 10; // TNT does up to 22
+  function popDamage(d) {
+    return d >= POP_RADIUS ? 0 : Math.max(1, Math.round(POP_DAMAGE * (1 - d / POP_RADIUS)));
+  }
   const LOLLY_STICKY = 0.4; // how much of your speed is left while it fizzes at you
   const CAP_LIGHT = 22, SPROUT_LIGHT = 12;
   const BOUNCY = new Uint8Array(256); // landing on these throws you back up
@@ -60,6 +65,14 @@
   // A hunk of rock floating high over the north-east corner, hollow inside,
   // with a Rainbow Egg in the hollow and StickPowMan spinning on its top.
   const SKY_FORTRESS = { x: 1400, z: -1400, top: 66, cavityY: 54 };
+  // Sky rocks: flat slabs of the same rock, high in the sky all over the world,
+  // about one in every SKY_ROCK_CELL x SKY_ROCK_CELL square, with emeralds in
+  // them. Emeralds also sit on the very tops of some mountains.
+  const EMERALD_ORE_ID = 176, EMERALD_ID = 39;
+  const SKY_ROCK_CELL = 750, SKY_ROCK_TOP = 71, SKY_ROCK_GEMS = 16;
+  const PEAK_HEIGHT = 60, PEAK_RADIUS = 24, PEAK_CHANCE = 0.5;
+  const BONE_LUCK = 1 / 3;      // a fox or wolf given a bone brings an emerald this often
+  const BONE_FULL = 300;        // and then isn't hungry for this many seconds
   const BISCUIT_ID = 56;        // Everburning Biscuit (StickPowMan's drop)
   const EGG_ID = 57;            // Rainbow Egg
   const INCUBATOR_ID = 58;      // a campfire that keeps an egg warm
@@ -98,8 +111,23 @@
   const GOOSE_EAT_RANGE = 20;        // eating a new kind needs everyone online this close to the bird
   const MAGIC_BEANS_ID = 100;        // what a chest guard drops: they do nothing at all
   const GUARD_BEANS = [3, 6];        // how many (from, to)
-  // Blessings the bird can put on a weapon or a piece of armor.
-  const BLESSING_KEYS = ['might', 'giant', 'sparkle', 'guard', 'feather', 'deepsight'];
+  // The second round: once the first four eggs are fought over, a second book,
+  // The Tome of Rea2ons, sends players to the middle of each edge of the
+  // world. Three StickPowMen stand guard at each spot; beat all three and a
+  // glass pillar grows out of the ground with a chest of Goose Eggs on top.
+  // Before each of these fights everyone has to hear the bird out, and it has
+  // twice the health. After the fourth the second set of blessings opens.
+  const TOME2_ID = 171;
+  const GOOSE2_EGG_IDS = [172, 173, 174, 175]; // north, east, south, west; kinds 4-7
+  const EDGE_DISTANCE = 2600;        // how far out the spots are
+  const EDGE_GUARDS = 3;
+  const PILLAR_TOP = 75;             // the highest glass; the chest stands on it
+  const WHOOPSIE_ROUND2_HP = WHOOPSIE_ROUND_HP.map(hp => hp * 2);
+  const TALK_RANGE = 60;             // everyone this close to the bird has to listen
+  // Blessings the bird can put on a weapon, a bow or a piece of armor. The
+  // second line needs the second round.
+  const BLESSING_KEYS = ['might', 'giant', 'sparkle', 'guard', 'feather', 'deepsight',
+    'swift', 'extrasparkle', 'aim', 'punch', 'flame'];
   // Keep only blessing names we know, each once.
   function cleanBlessings(bl) {
     if (!Array.isArray(bl)) return null;
@@ -273,6 +301,11 @@
   const PASSIVE_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox'];
   const HOSTILE_TYPES = { zombie: true, skeleton: true };
   const MOB_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox', 'zombie', 'skeleton', 'StickPowMan', 'Whoopsie_Bird'];
+  // Health. High enough that a better weapon clearly takes fewer hits:
+  // damage per hit is 11 / 15 / 20 / 25 for a wood / stone / iron / diamond
+  // sword. A zombie takes 10 / 7 / 5 / 4 of those, a skeleton 7 / 5 / 4 / 3.
+  const PIG_HP = 30;
+  const MOB_HP = { cow: 40, pig: PIG_HP, sheep: 30, wolf: 40, fox: 25, zombie: 100, skeleton: 75 };
   // The world is too big to populate everywhere, so mobs live in a ring
   // around the player and are moved back into it when left far behind.
   const MOB_SPAWN_MIN = 16;
@@ -323,7 +356,7 @@
   // What each mob drops when killed: item id (1-2 of them; skeletons 1-3 arrows).
   // Pigs and cows drop raw meat; a furnace cooks it.
   const RAW_PORKCHOP_ID = 80, RAW_STEAK_ID = 81;
-  const MOB_DROPS = { pig: RAW_PORKCHOP_ID, cow: RAW_STEAK_ID, sheep: 21, wolf: 36, fox: 39, zombie: 31, skeleton: 37 };
+  const MOB_DROPS = { pig: RAW_PORKCHOP_ID, cow: RAW_STEAK_ID, sheep: 21, wolf: 36, zombie: 31, skeleton: 37 };
   const LEATHER_ID = 101, SADDLE_ID = 102; // cows drop leather; leather + string makes a saddle
   const ARROW_ID = 37;
   const BOW_ID = 52;
@@ -332,6 +365,7 @@
   // [[itemId, count], ...] for a mob that was just killed.
   function rollMobDrops(type) {
     const out = [];
+    if (type === 'fox') return out; // foxes are for befriending (see BONE_LUCK)
     if (type === 'skeleton') {
       out.push([ARROW_ID, 1 + Math.floor(Math.random() * 3)]);
       if (Math.random() < 0.5) out.push([BONE_ID, 1]);
@@ -345,9 +379,8 @@
   // ---- Riding pigs ----------------------------------------------------------
   // A pig with a saddle on can be ridden. The rider's browser moves the pair
   // (their position is the pig's); the server owns the pig's health.
-  const PIG_HP = 12;
-  const MOUNT_HP = 20;               // with a saddle on
-  const PIG_HEAL_SECONDS = 4;        // one health point back this often...
+  const MOUNT_HP = 40;               // a pig with a saddle on
+  const PIG_HEAL_SECONDS = 2;        // one health point back this often...
   const PIG_HEAL_WAIT = 6;           // ...once it hasn't been hurt for this long
   const MOUNT_SPEED = 12;            // 1.5 x a player's sprint (8)
   const MOUNT_SEAT = 0.25;           // how much higher a rider's body sits than standing
@@ -746,6 +779,46 @@
       vy: Math.sin(pitch) * speed,
       vz: Math.cos(yaw) * Math.cos(pitch) * speed
     };
+  }
+
+  // ---- Dropped items ----
+  // An item vanishes after DROP_LIFETIME seconds with somebody around: its
+  // clock only runs while a living player is within DROP_NEAR blocks. It
+  // blinks for the last DROP_WARN seconds.
+  const DROP_LIFETIME = 300, DROP_WARN = 10, DROP_NEAR = 64;
+  // One step of a dropped item: it falls, slides out sideways, bumps into
+  // walls and comes to rest. Small sub-steps, so a long fall can't carry it
+  // through a thin floor. Shared, so it lands in the same place for everyone.
+  function stepDrop(d, dt, isSolid) {
+    let vx = d.vx || 0, vz = d.vz || 0;
+    d.vy = Math.max(-40, d.vy - 18 * dt);
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(d.vy), Math.abs(vx), Math.abs(vz)) * dt / 0.4));
+    const step = dt / n;
+    for (let i = 0; i < n; i++) {
+      const by = Math.floor(d.y - 0.1);
+      if (vx) {
+        const edge = Math.floor(d.x + vx * step + Math.sign(vx) * 0.15);
+        if (edge !== Math.floor(d.x) && isSolid(edge, by, Math.floor(d.z))) vx *= -0.3;
+        else d.x += vx * step;
+      }
+      if (vz) {
+        const edge = Math.floor(d.z + vz * step + Math.sign(vz) * 0.15);
+        if (edge !== Math.floor(d.z) && isSolid(Math.floor(d.x), by, edge)) vz *= -0.3;
+        else d.z += vz * step;
+      }
+      const ny = d.y + d.vy * step;
+      if (!isSolid(Math.floor(d.x), Math.floor(ny - 0.15), Math.floor(d.z)) && ny > MIN_Y + 2) {
+        d.y = ny;
+      } else {
+        if (d.vy < 0) { // on the ground: slide to a stop
+          const grip = Math.exp(-10 * step);
+          vx = Math.abs(vx) < 0.05 ? 0 : vx * grip;
+          vz = Math.abs(vz) < 0.05 ? 0 : vz * grip;
+        }
+        d.vy = 0;
+      }
+    }
+    d.vx = vx; d.vz = vz;
   }
 
   // Advance an arrow; calls hit(x, y, z) after each small sub-step so fast
@@ -1540,6 +1613,8 @@
       this.growSeaPlants(data, cx, cz, colAt);
       this.growWhimsy(data, cx, cz, colAt);
       this.buildSkyFortress(data, cx, cz);
+      this.buildSkyRocks(data, cx, cz);
+      this.crownPeaks(data, cx, cz, colAt);
       return data;
     }
 
@@ -1601,6 +1676,106 @@
       put(F.x, floor, F.z, EGG_ID);
       put(F.x + 8, F.cavityY, F.z, 24);
       put(F.x - 8, F.cavityY, F.z, 24);
+    }
+
+    // The sky rock in one square of the world, or null: { x, z, r }. It keeps
+    // well clear of mountains, the start, the sky fortress and the world's edge.
+    skyRockIn(i, j) {
+      if (!this.rockCache) this.rockCache = new Map();
+      const key = `${i},${j}`;
+      let rock = this.rockCache.get(key);
+      if (rock !== undefined) return rock;
+      rock = null;
+      for (let n = 0; n < 12 && !rock; n++) {
+        const stray = 0.25 + 0.05 * n; // near the middle of its square, if there is room
+        const x = Math.round((i + 0.5 + stray * (this.hash3(i, n, j, 501) - 0.5)) * SKY_ROCK_CELL);
+        const z = Math.round((j + 0.5 + stray * (this.hash3(i, n, j, 502) - 0.5)) * SKY_ROCK_CELL);
+        if (Math.max(Math.abs(x), Math.abs(z)) > WORLD_MAX_BOUND - 60 || Math.hypot(x, z) < 200 ||
+            Math.hypot(x - SKY_FORTRESS.x, z - SKY_FORTRESS.z) < 150) continue;
+        let clear = this.getSurfaceHeight(x, z) <= 44;
+        for (let k = 0; k < 16 && clear; k++) {
+          const a = k * Math.PI / 4, d = k < 8 ? 10 : 20;
+          clear = this.getSurfaceHeight(Math.round(x + Math.cos(a) * d), Math.round(z + Math.sin(a) * d)) <= 44;
+        }
+        if (clear) rock = { x, z, r: 11 + this.hash3(i, 9, j, 503) * 3 };
+      }
+      this.rockCache.set(key, rock);
+      return rock;
+    }
+
+    // Sky rocks whose middle is within `reach` blocks of (x, z).
+    skyRocksNear(x, z, reach) {
+      const out = [], C = SKY_ROCK_CELL;
+      for (let i = Math.floor((x - reach) / C); i <= Math.floor((x + reach) / C); i++) {
+        for (let j = Math.floor((z - reach) / C); j <= Math.floor((z + reach) / C); j++) {
+          const k = this.skyRockIn(i, j);
+          if (k && Math.hypot(k.x - x, k.z - z) <= reach) out.push(k);
+        }
+      }
+      return out;
+    }
+
+    // Built like the sky fortress, but flat as a pancake and solid.
+    buildSkyRocks(data, cx, cz) {
+      const S = CHUNK_SIZE, x0 = cx * S, z0 = cz * S;
+      const idx = (lx, y, lz) => ((y - MIN_Y) * S + lz) * S + lx;
+      for (const F of this.skyRocksNear(x0 + S / 2, z0 + S / 2, 32)) {
+        // The rock in one column: [bottom, top], or null outside it.
+        const span = (wx, wz) => {
+          const d = Math.hypot(wx - F.x, wz - F.z);
+          const edge = F.r + (this.noise2D(wx * 0.17 + 3.1, wz * 0.17 - 7.7) - 0.5) * 6;
+          if (d > edge) return null;
+          const t = d / edge;
+          const top = SKY_ROCK_TOP - Math.floor(t * t * 2) + Math.floor(this.noise2D(wx * 0.3, wz * 0.3) * 2);
+          return [SKY_ROCK_TOP - 1 - Math.floor(Math.pow(1 - t, 0.5) * 5) - Math.floor(this.hash2(wx * 1.3, wz * 0.7) * 2), top];
+        };
+        for (let lz = 0; lz < S; lz++) {
+          for (let lx = 0; lx < S; lx++) {
+            const wx = x0 + lx, wz = z0 + lz, sp = span(wx, wz);
+            if (!sp) continue;
+            for (let y = sp[0]; y <= sp[1]; y++) {
+              const roll = this.hash3(wx, y, wz, 91);
+              data[idx(lx, y, lz)] = y === sp[1] ? (roll < 0.25 ? GRAVEL_ID : 3)
+                : y < sp[0] + 2 ? (roll < 0.5 ? SCORCHED_STONE_ID : 22)
+                : roll < 0.012 ? 18 : roll < 0.04 ? 17 : roll < 0.1 ? 4 : 3;
+            }
+          }
+        }
+        for (let n = 0; n < SKY_ROCK_GEMS; n++) {
+          const a = (n + this.hash3(F.x, n, F.z, 504)) / SKY_ROCK_GEMS * Math.PI * 2 * 5;
+          const d = Math.sqrt(0.02 + 0.98 * (n + 0.5) / SKY_ROCK_GEMS) * (F.r - 4);
+          const wx = Math.round(F.x + Math.cos(a) * d), wz = Math.round(F.z + Math.sin(a) * d);
+          const lx = wx - x0, lz = wz - z0;
+          if (lx < 0 || lx >= S || lz < 0 || lz >= S) continue;
+          const sp = span(wx, wz);
+          if (sp) data[idx(lx, sp[0] + Math.floor(this.hash3(F.x, n, F.z, 505) * (sp[1] - sp[0] + 1)), lz)] = EMERALD_ORE_ID;
+        }
+      }
+    }
+
+    // An emerald on the very top of about half of the high mountains: columns
+    // with nothing higher within PEAK_RADIUS (a tie goes to the last one).
+    crownPeaks(data, cx, cz, colAt) {
+      const S = CHUNK_SIZE;
+      for (let lz = 0; lz < S; lz++) {
+        for (let lx = 0; lx < S; lx++) {
+          const col = colAt(lx, lz), h = col.height;
+          if (!(col.mountain > 10) || h < PEAK_HEIGHT) continue;
+          const wx = cx * S + lx, wz = cz * S + lz;
+          if (this.hash2(wx * 0.83 + 0.4, wz * 0.61 + 0.2) >= PEAK_CHANCE) continue;
+          let peak = true;
+          for (let r = 1; r <= PEAK_RADIUS && peak; r++) {
+            for (let k = -r; k < r && peak; k++) {
+              for (const [dx, dz] of [[k, -r], [r, k], [-k, r], [-r, -k]]) {
+                const o = this.getSurfaceHeight(wx + dx, wz + dz);
+                if (o > h || (o === h && (dx > 0 || (dx === 0 && dz > 0)))) { peak = false; break; }
+              }
+            }
+          }
+          const i = ((h - MIN_Y) * S + lz) * S + lx;
+          if (peak && data[i] !== 0) data[i] = EMERALD_ORE_ID;
+        }
+      }
     }
 
     // Seagrass and kelp on the sea floor. A slow noise makes meadows where
@@ -1733,10 +1908,12 @@
   }
 
   const api = {
+    DROP_LIFETIME, DROP_WARN, DROP_NEAR, stepDrop,
     SCORCHED_STONE_ID, GRAVEL_ID, CACTUS_ID, CLAY_ID, CURRENT_GEN,
     WHIMSY, SUGAR_GRASS_ID, CANDY_CANE_ID, CHERRY_CANDY_ID, MINT_CANDY_ID, GUMDROP_ID, GUMDROP_CANDY_ID,
     MOON_MOSS_ID, GLOWCAP_STEM_ID, VIOLET_CAP_ID, AZURE_CAP_ID, GLOWCAP_SPROUT_ID, QUILT_BASE, PINK_YARN_ID, TEAL_YARN_ID, BUTTON_ID,
-    WILD_LOLLY_ID, BOOM_LOLLY_ID, LOLLY_REACH, LOLLY_FUSE, LOLLY_RADIUS, LOLLY_DAMAGE, LOLLY_STICKY,
+    WILD_LOLLY_ID, BOOM_LOLLY_ID, LOLLY_REACH, LOLLY_FUSE, LOLLY_RADIUS, LOLLY_DAMAGE, LOLLY_STICKY, POP_RADIUS, POP_DAMAGE, popDamage,
+    EMERALD_ORE_ID, EMERALD_ID, SKY_ROCK_CELL, SKY_ROCK_TOP, SKY_ROCK_GEMS, BONE_ID, BONE_LUCK, BONE_FULL,
     CAP_LIGHT, SPROUT_LIGHT, BOUNCY, SOFT, MID_MIN_BOUND, MID_MAX_BOUND,
     OLD_RADIUS_CHUNKS, OLD_MIN_BOUND, OLD_MAX_BOUND, SKY_FORTRESS,
     BISCUIT_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID, RAW_PORKCHOP_ID, RAW_STEAK_ID,
@@ -1745,6 +1922,7 @@
     HATCH_SECONDS, WHOOPSIE, WHOOPSIE_HP, WHOOPSIE_ROUND_HP, WHOOPSIE_HEIGHT, WHOOPSIE_HEIGHT_BIG, WHOOPSIE_HALF, WHOOPSIE_RANGE,
     WHOOPSIE_PECK_DAMAGE, WHOOPSIE_WING_DAMAGE, WHOOPSIE_WING_RADIUS, WHOOPSIE_FOOT, TOME_ID, GOOSE_EGG_IDS, GOOSE_EAT_RANGE, MAGIC_BEANS_ID, GUARD_BEANS,
     BLESSING_KEYS, cleanBlessings,
+    TOME2_ID, GOOSE2_EGG_IDS, EDGE_DISTANCE, EDGE_GUARDS, PILLAR_TOP, WHOOPSIE_ROUND2_HP, TALK_RANGE,
     CHEST_ID, BIRCH_LOG_ID, BIRCH_LEAVES_ID, CHEST_SLOTS,
     SIGN_ID, SIGN_BASE, SIGN_ROWS, SIGN_CHARS, IS_SIGN, signId, signYaw, cleanSignLines,
     CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
@@ -1761,7 +1939,7 @@
     ARROW_ID, BOW_ID, rollMobDrops, moveMob, MOB_JUMP,
     ARROW_GRAVITY, ARROW_LIFETIME, SKELETON_ARROW_SPEED, SKELETON_ARROW_DAMAGE, SKELETON_AIM_ERROR,
     aimArrow, stepArrow, insideBody, hostilePlan,
-    LEATHER_ID, SADDLE_ID, PIG_HP, MOUNT_HP, PIG_HEAL_SECONDS, PIG_HEAL_WAIT, MOUNT_SPEED, MOUNT_SEAT, SAFE_FALL_SPEED, pigFallDamage,
+    LEATHER_ID, SADDLE_ID, PIG_HP, MOB_HP, MOUNT_HP, PIG_HEAL_SECONDS, PIG_HEAL_WAIT, MOUNT_SPEED, MOUNT_SEAT, SAFE_FALL_SPEED, pigFallDamage,
     PASSIVE_TYPES, HOSTILE_TYPES, MOB_TYPES, MOB_SPAWN_MIN, MOB_SPAWN_MAX, MOB_LEASH, MOB_REST_CHANCE, PASSIVE_RESPAWN_INTERVAL, MOB_RESPAWN_MIN,
     NIGHT_HOSTILE_CAP, HOSTILE_SPAWN_INTERVAL, HOSTILE_SPAWN_MIN, HOSTILE_SPAWN_MAX,
     CAVE_SPAWN_MIN, CAVE_SPAWN_MAX, HOSTILE_SPAWN_TRIES, hostileSpawnRing,

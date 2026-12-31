@@ -27,8 +27,13 @@ WHAT YOU CAN DO TOGETHER
     any time. Daylight makes the ones out in the open vanish, but in a
     cave you have to fight them. Torches stop new ones appearing.
     Skeletons shoot arrows!
+    They are tough, so make a good sword: a diamond one needs less
+    than half as many hits as a wooden one.
   * Fight EACH OTHER. You can hurt each other. When you die, you drop
-    everything you were carrying, so someone can grab it.
+    everything you were carrying, so someone can grab it. Dropped
+    things last 5 minutes, but that clock only runs while someone is
+    nearby (64 blocks). Until then they wait for you, even if the
+    server is closed and opened again.
   * Chat with each other.
   * Make beds. Sleep in one at night and you come back there when you
     die. If EVERYONE gets in bed at night, the night is skipped and
@@ -49,8 +54,9 @@ WHAT YOU CAN DO TOGETHER
   * Climb up and down with ladders and ropes. Turn wool into string,
     then make ladders (sticks + string) or ropes (lots of string).
     Walk into one and go forward or jump to climb, sneak to go down.
-  * Make swords, pickaxes, bows and arrows, buckets for water,
-    furnaces and more. New recipes unlock as you pick up new
+  * Make swords, pickaxes, axes, shovels, bows and arrows, buckets
+    for water, furnaces and more. Pickaxes are for stone, axes for
+    wood, shovels for dirt, sand, gravel, clay and snow. New recipes unlock as you pick up new
     materials.
   * Wear armor: a helmet, chestplate, leggings and boots, made of
     wood (planks + 1 string), iron or diamond. Open your backpack
@@ -59,7 +65,7 @@ WHAT YOU CAN DO TOGETHER
     as shields in the top right corner and makes hits hurt less. A full
     diamond set fills all the shields. Falling still hurts!
   * Craft small things (2x2) right from your backpack. Bigger things,
-    like pickaxes, swords, armor, chests and furnaces, need the 3x3 grid:
+    like pickaxes, shovels, swords, armor, chests and furnaces, need the 3x3 grid:
     make a crafting table (4 planks), place it and right-click it. Items
     go in the right pattern, one per square. Click a recipe in the
     Recipe Book and it lays the pattern out for you. The number on the
@@ -90,13 +96,19 @@ WHAT YOU CAN DO TOGETHER
   * There are achievements for visiting every kind of land.
   * Beware of the SMALL lollipops in the Lollipop Hills. Get close and
     they fizz, then explode. You have a second and a half to dig it up
-    or face it with your shield raised. One you dig up works like TNT:
-    put it down and right-click it.
+    or face it with your shield raised. You can plant the ones you dig
+    up: they fizz at whoever comes close, even you! Those only sting,
+    and they don't break any blocks.
+  * Emeralds are rare. Look on the very tops of high mountains and in
+    the flat rocks floating high in the sky, give a bone to a fox or a
+    wolf (right-click), or give the Whoopsie_Bird some gold.
   * Follow the achievements in the menu (Esc). They lead you, one step
     at a time, to a Mysterious Egg in a far corner of the world, and
     then on to what comes after it.
   * Keep the Rainbow Egg warm in an incubator for a minute and see
     what hatches. Be nice to it. Mostly.
+  * Think you are finished with what hatched? Go and talk to it again.
+    It has written a second book. Bring friends, and LISTEN to it.
 
 
 =====================================================================
@@ -189,13 +201,16 @@ PLAY TIME RULES
 =====================================================================
 CONTROLS
 =====================================================================
-  W A S D ............ walk
+  W A S D or arrows .. walk
   Mouse .............. look around (too fast or slow? Use the
                        Look Speed slider in the menu)
   Space .............. jump (walking into a 1-block step hops up
                        by itself; turn Auto-Jump off in the menu)
-  R .................. sprint (tap it while walking, or double-tap W;
-                       lasts until you stop)
+  R .................. sprint (tap it while walking, or double-tap W
+                       or the up arrow; lasts until you stop).
+                       Don't use Ctrl: Ctrl + W closes the tab.
+                       To sprint without any key, turn on
+                       Always Sprint in the menu
   Shift .............. sneak (you won't walk off edges; raises
                        your shield if you have one; gets you
                        off a pig)
