@@ -247,11 +247,12 @@
   const RAIL_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]; // d ^ 1 is the opposite way
   const SLED_SPEED = 16;                // the fastest you can drive one: 2 x a sprint (a pig does 12)
   // A blast next to a sled hurts neither it, its rider nor the track, but
-  // shoots it away: at up to 4 x a sprint for TNT and 3 x for a lollipop.
+  // shoots it away: at up to 7 x a sprint for TNT and 4.5 x for a lollipop.
   // That is for one within SLED_BLAST_FULL blocks; it fades out to the radius.
-  const SLED_TNT_SPEED = 32, SLED_LOLLY_SPEED = 24, SLED_BLAST_FULL = 2;
+  const SLED_TNT_SPEED = 56, SLED_LOLLY_SPEED = 36, SLED_BLAST_FULL = 3;
   const SLED_TNT_RADIUS = 8, SLED_LOLLY_RADIUS = 6;
-  const SLED_BOOST_DRAG = 4;            // how fast speed beyond SLED_SPEED wears off
+  const SLED_BOOST_DRAG = 2;            // how fast speed beyond SLED_SPEED wears off: 20 s for a full TNT blast
+  const SLED_DRAG = 1.2;                // and how fast it coasts to a stop below that
   const SLED_FOOT = 0.02;               // a rider's y above the floor of the track's cell
 
   function railLinks(getBlock, x, y, z) {
@@ -285,13 +286,14 @@
             u * bx - w * ax, 2 * (w * (mid - ha) + u * (hb - mid)), u * bz - w * az];
   }
   // Roll r = { cell, a, b, u, v } (see "Riding a monorail sled" in index.html)
-  // `dist` blocks along the track, the way v points. pick(links, tx, tz) chooses
+  // `dist` blocks along the track, the way v points. That is measured flat, so
+  // a slope doesn't hold it up: it would lurch at every step. pick(links, tx, tz) chooses
   // where to go on a piece with several ways out, rolling in along (tx, tz);
   // joined() is called for every new piece. Returns null, or why it ended:
   // 'stop' at something solid, 'low' where there is no headroom, 'off' where
   // the track runs out into the open. The caller deals with the speed.
   function rollRail(getBlock, isSolid, r, dist, pick, joined) {
-    for (let i = 0; i < 60 && dist > 1e-6; i++) {
+    for (let i = 0; i < 200 && dist > 1e-6; i++) {
       const way = Math.sign(r.v);
       let out = way > 0 ? r.b : r.a;
       const [x, y, z] = r.cell;
@@ -305,7 +307,7 @@
         }
       }
       const q = railPoint(r.a, r.b, r.u);
-      const len = Math.hypot(q[3], q[4], q[5]) || 1;
+      const len = Math.hypot(q[3], q[5]) || 1;
       const step = Math.min(dist / len, 0.2);
       const u = r.u + way * step;
       dist -= step * len;
@@ -327,11 +329,71 @@
       const from = { d: out.d ^ 1, s: -out.s };
       const to = pick(railLinks(getBlock, nx, ny, nz).filter(k => k.d !== from.d), dx, dz) || railEnd(out.d);
       if (r.v < 0) { r.v = -r.v; r.face = -r.face; r.dir = -r.dir; } // always rolls in from a to b
+      dist += (way > 0 ? u - 1 : -u) * len; // what was left of this step, or it would stutter at every joint
       r.cell = [nx, ny, nz];
       r.a = from; r.b = to; r.u = 0;
       if (joined) joined();
     }
     return null;
+  }
+
+  // How close going straight from p to q comes to o.
+  function passDistance(p, q, o) {
+    const x = q.x - p.x, y = q.y - p.y, z = q.z - p.z, l = x * x + y * y + z * z;
+    const t = l ? Math.max(0, Math.min(1, ((o.x - p.x) * x + (o.y - p.y) * y + (o.z - p.z) * z) / l)) : 0;
+    return Math.hypot(p.x + x * t - o.x, p.y + y * t - o.y, p.z + z * t - o.z);
+  }
+
+  // The track goes from level to 45 degrees at once, which is rough at speed. So
+  // a ridden sled glides: it follows the average height of the track `reach`
+  // blocks behind and ahead, kept clear of the crests in between. Returns
+  // { lift: how far that is above the track itself, slope: how steep it is, going
+  // from a to b }. It depends only on where the sled is, so it never lags behind.
+  // pick: as for rollRail.
+  function railGlide(getBlock, r, reach, pick) {
+    const N = 10, h = reach / N, far = reach * 2;
+    // Corner points of the track's height, [blocks along it, height], one way.
+    const walk = (way) => {
+      const pts = [];
+      let [x, y, z] = r.cell, a = way > 0 ? r.a : r.b, b = way > 0 ? r.b : r.a, u = way > 0 ? r.u : 1 - r.u, s = 0;
+      let p = railPoint(a, b, u), high = y + p[1];
+      pts.push([0, high]);
+      for (let n = 0; n < 40; n++) {
+        for (let i = Math.floor(u * 8 + 1e-6) + 1; i <= 8; i++) {
+          const q = railPoint(a, b, i / 8);
+          s += Math.hypot(q[0] - p[0], q[2] - p[2]);
+          pts.push([s, high = y + q[1]]);
+          p = q;
+        }
+        if (s >= far || b.end) break;
+        const [dx, dz] = RAIL_DIRS[b.d];
+        const nx = x + dx, ny = y + b.s, nz = z + dz;
+        if (!IS_RAIL[getBlock(nx, ny, nz)]) break;
+        const from = { d: b.d ^ 1, s: -b.s };
+        b = pick(railLinks(getBlock, nx, ny, nz).filter(k => k.d !== from.d), dx, dz) || railEnd(b.d);
+        a = from; x = nx; y = ny; z = nz; u = 0;
+        p = railPoint(a, b, 0);
+      }
+      // Evenly spaced heights; past the end of the track it stays as it was.
+      const out = [];
+      for (let i = 0, j = 0; i <= 2 * N; i++) {
+        const t = i * h;
+        while (j < pts.length - 1 && pts[j + 1][0] < t) j++;
+        const A = pts[j], B = pts[j + 1];
+        out.push(B && B[0] > A[0] ? A[1] + (B[1] - A[1]) * (t - A[0]) / (B[0] - A[0]) : A[1]);
+      }
+      return out;
+    };
+    const back = walk(-1), ahead = walk(1);
+    const H = back.slice(1).reverse().concat(ahead); // H[2 * N] is where the sled is
+    const mean = (arr, c) => {
+      let sum = (arr[c - N] + arr[c + N]) / 2;
+      for (let i = c - N + 1; i < c + N; i++) sum += arr[i];
+      return sum / (2 * N);
+    };
+    const sunk = [];
+    for (let c = N; c <= 3 * N; c++) sunk.push(Math.max(0, H[c] - mean(H, c)));
+    return { lift: mean(H, 2 * N) - H[2 * N] + 3 * mean(sunk, N), slope: (H[3 * N] - H[N]) / (2 * reach) };
   }
 
   // What a blast in cell (bx, by, bz) does to a sled at (x, y, z): the way it is
@@ -397,8 +459,11 @@
   const DAY_LENGTH_SECONDS = 1200;
 
   // ---- Furnace smelting & fuel tables -------------------------------------
+  const RAW_IRON_ID = 180, RAW_GOLD_ID = 181; // the nuggets iron and gold ore break into
   const SMELT_RECIPES = {
-    17: { out: 40, count: 1 },   // Iron Ore      -> Iron Ingot
+    [RAW_IRON_ID]: { out: 40, count: 1 }, // Raw Iron -> Iron Ingot
+    [RAW_GOLD_ID]: { out: 41, count: 1 }, // Raw Gold -> Gold Ingot
+    17: { out: 40, count: 1 },   // Iron Ore      -> Iron Ingot (whole ore blocks from older saves)
     18: { out: 41, count: 1 },   // Gold Ore      -> Gold Ingot
     8:  { out: 10, count: 1 },   // Sand          -> Glass
     4:  { out: 3,  count: 1 },   // Cobblestone   -> Stone
@@ -453,13 +518,37 @@
 
   // ---- Mobs ---------------------------------------------------------------
   const PASSIVE_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox'];
-  const HOSTILE_TYPES = { zombie: true, skeleton: true };
-  const MOB_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox', 'zombie', 'skeleton', 'StickPowMan', 'Whoopsie_Bird', 'sled'];
+  const HOSTILE_TYPES = { zombie: true, skeleton: true, troll: true };
+  const MOB_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox', 'zombie', 'skeleton', 'StickPowMan', 'Whoopsie_Bird', 'sled', 'troll'];
   // Health. High enough that a better weapon clearly takes fewer hits:
   // damage per hit is 11 / 15 / 20 / 25 for a wood / stone / iron / diamond
   // sword. A zombie takes 10 / 7 / 5 / 4 of those, a skeleton 7 / 5 / 4 / 3.
   const PIG_HP = 30;
-  const MOB_HP = { cow: 40, pig: PIG_HP, sheep: 30, wolf: 40, fox: 25, zombie: 100, skeleton: 75 };
+  const MOB_HP = { cow: 40, pig: PIG_HP, sheep: 30, wolf: 40, fox: 25, zombie: 100, skeleton: 75, troll: 300 };
+  // The Cave Troll: twice the size of a zombie. It only turns up deep down in
+  // the dark, in the very largest cave rooms, one at a time.
+  const TROLL_HALF = 0.85, TROLL_HEIGHT = 3.8; // its body, for hitting it
+  const TROLL_MAX_Y = -28;             // never higher up than this
+  const TROLL_CHANCE = 0.2;            // per spawn beat with a good spot near you
+  const TROLL_REST = 240;              // seconds after one turns up before you can meet another
+  const TROLL_WINDUP = 0.7;            // seconds its stick is in the air: time to get away
+  // Is (x, y, z) on the floor of a very large room? Space for its body, a high
+  // ceiling, and far to the walls in nearly every direction.
+  function isHugeRoom(getBlock, x, y, z) {
+    for (let dy = 0; dy <= 8; dy++) if (getBlock(x, y + dy, z) !== 0) return false;
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = 1; dy <= 3; dy++) {
+      if (getBlock(x + dx, y + dy, z + dz) !== 0) return false;
+    }
+    let far = 0;
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4, dx = Math.cos(a), dz = Math.sin(a);
+      let d = 1;
+      while (d <= 9 && getBlock(Math.round(x + dx * d), y + 3, Math.round(z + dz * d)) === 0) d++;
+      if (d > 9) far++;
+      else if (far + 7 - i < 6) return false;
+    }
+    return far >= 6;
+  }
   // The world is too big to populate everywhere, so mobs live in a ring
   // around the player and are moved back into it when left far behind.
   const MOB_SPAWN_MIN = 16;
@@ -505,7 +594,10 @@
   const AGGRO_LOSE = 30;
   const HOSTILE_STATS = {
     zombie:   { chaseSpeed: 3.3, damage: 3, attackEvery: 1.1 },
-    skeleton: { chaseSpeed: 3.7, damage: 2, attackEvery: 0.8 }
+    skeleton: { chaseSpeed: 3.7, damage: 2, attackEvery: 0.8 },
+    // Out of 20 health: more than enough for someone without armor. A full set
+    // of iron lets through 12, so its wearer lives through one blow, not two.
+    troll:    { chaseSpeed: 3.9, damage: 30, attackEvery: 1.6, reach: 3 }
   };
   // What each mob drops when killed: item id (1-2 of them; skeletons 1-3 arrows).
   // Pigs and cows drop raw meat; a furnace cooks it.
@@ -520,6 +612,10 @@
   function rollMobDrops(type) {
     const out = [];
     if (type === 'fox') return out; // foxes are for befriending (see BONE_LUCK)
+    if (type === 'troll') { // raw iron and glowing mushrooms
+      out.push([RAW_IRON_ID, 5 + Math.floor(Math.random() * 6)], [GLOWCAP_SPROUT_ID, 2 + Math.floor(Math.random() * 3)]);
+      return out;
+    }
     if (type === 'skeleton') {
       out.push([ARROW_ID, 1 + Math.floor(Math.random() * 3)]);
       if (Math.random() < 0.5) out.push([BONE_ID, 1]);
@@ -570,6 +666,14 @@
     m.blocked = false;
     const feetY = Math.floor(m.y + 0.05);
     const open = (x, z, y) => !isSolid(x, y, z) && !isSolid(x, y + 1, z);
+    // A troll (m.big) needs room around and above it too, but not at its feet,
+    // so that it can walk over rough ground.
+    const roomy = (bx, by, bz) => {
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = 1; dy <= 3; dy++) {
+        if (isSolid(bx + dx, by + dy, bz + dz)) return false;
+      }
+      return true;
+    };
     const tryAxis = (nx, nz) => {
       if (nx <= WORLD_MIN_BOUND + 2 || nx >= WORLD_MAX_BOUND - 2 || nz <= WORLD_MIN_BOUND + 2 || nz >= WORLD_MAX_BOUND - 2) {
         m.blocked = true;
@@ -579,6 +683,11 @@
       // Land animals and monsters don't walk into water. One already in the
       // water (knocked in, or the bank gave way) may paddle back out.
       if (isWater && !swimming && (bx !== Math.floor(m.x) || bz !== Math.floor(m.z)) && leadsIntoWater(bx, feetY, bz, isSolid, isWater)) {
+        m.blocked = true;
+        return false;
+      }
+      if (m.big && (bx !== Math.floor(m.x) || bz !== Math.floor(m.z)) &&
+          !roomy(bx, feetY + (isSolid(bx, feetY, bz) ? 1 : 0), bz) && roomy(Math.floor(m.x), feetY, Math.floor(m.z))) {
         m.blocked = true;
         return false;
       }
@@ -595,6 +704,7 @@
     if (tryAxis(m.x, nz)) m.z = nz;
 
     let ny = m.y + m.vy * dt;
+    if (m.big && m.vy > 0 && isSolid(Math.floor(m.x), Math.floor(ny + TROLL_HEIGHT), Math.floor(m.z))) { ny = m.y; m.vy = 0; } // bumped its head
     // A fast fall covers more than a block per step: stop at the first solid
     // one on the way down instead of passing through it.
     for (let y = Math.floor(m.y); y > Math.floor(ny); y--) {
@@ -1017,7 +1127,7 @@
       }
       return { moveSpd, shoot, melee: false };
     }
-    return { moveSpd: dist < 0.9 ? 0 : HOSTILE_STATS[m.type].chaseSpeed, shoot: false, melee: true };
+    return { moveSpd: dist < (m.type === 'troll' ? 1.9 : 0.9) ? 0 : HOSTILE_STATS[m.type].chaseSpeed, shoot: false, melee: true };
   }
 
   function isNightTime(timeOfDay) {
@@ -2078,7 +2188,7 @@
     BLESSING_KEYS, cleanBlessings,
     TOME2_ID, GOOSE2_EGG_IDS, EDGE_DISTANCE, EDGE_GUARDS, PILLAR_TOP, WHOOPSIE_ROUND2_HP, TALK_RANGE,
     CHEST_ID, BIRCH_LOG_ID, BIRCH_LEAVES_ID, CHEST_SLOTS,
-    RAIL_ID, RAIL_Z_ID, SLED_ID, IS_RAIL, RAIL_DIRS, SLED_SPEED, SLED_FOOT, SLED_BOOST_DRAG, rollRail, sledBlast, blastAlong, railLinks, railEnd, railPairs, railPoint, railPose,
+    RAIL_ID, RAIL_Z_ID, SLED_ID, IS_RAIL, RAIL_DIRS, SLED_SPEED, SLED_FOOT, SLED_BOOST_DRAG, SLED_DRAG, rollRail, railGlide, passDistance, sledBlast, blastAlong, railLinks, railEnd, railPairs, railPoint, railPose,
     SIGN_ID, SIGN_BASE, SIGN_ROWS, SIGN_CHARS, IS_SIGN, signId, signYaw, cleanSignLines,
     CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
     STONE_LINE, SNOW_LINE, WORLD_MIN_BOUND, WORLD_MAX_BOUND,
@@ -2088,11 +2198,12 @@
     DOOR_ID, DOOR_BASE, IS_DOOR, doorId, doorPart, sameDoor, doorPanel, inDoorPanel, blocksPoint,
     STRING_ID, LADDER_ID, ROPE_ID, PASSABLE, CLIMBABLE, leadsIntoWater, shoreYaw, landSpawnY,
     EMIT, FURNACE_LIGHT, exposedToSky, blockLit, isDarkSpot, hostileSpawnY,
-    SMELT_RECIPES, FUEL_VALUES, SMELT_SECONDS, furnaceCanOutput, tickFurnace,
+    RAW_IRON_ID, RAW_GOLD_ID, SMELT_RECIPES, FUEL_VALUES, SMELT_SECONDS, furnaceCanOutput, tickFurnace,
     SEAGRASS_ID, KELP_ID, IS_SEA_PLANT,
     FLOW_BASE, FLOW_MAX, FALLING_WATER_ID, FLOW_STEP_SECONDS, IS_WATER, isFlowingWater, waterHeight, WaterFlow,
     ARROW_ID, BOW_ID, rollMobDrops, moveMob, MOB_JUMP,
     ARROW_GRAVITY, ARROW_LIFETIME, SKELETON_ARROW_SPEED, SKELETON_ARROW_DAMAGE, SKELETON_AIM_ERROR,
+    TROLL_HALF, TROLL_HEIGHT, TROLL_MAX_Y, TROLL_CHANCE, TROLL_REST, TROLL_WINDUP, isHugeRoom,
     aimArrow, stepArrow, insideBody, hostilePlan,
     LEATHER_ID, SADDLE_ID, PIG_HP, MOB_HP, MOUNT_HP, PIG_HEAL_SECONDS, PIG_HEAL_WAIT, MOUNT_SPEED, MOUNT_SEAT, SAFE_FALL_SPEED, pigFallDamage,
     PASSIVE_TYPES, HOSTILE_TYPES, MOB_TYPES, MOB_SPAWN_MIN, MOB_SPAWN_MAX, MOB_LEASH, MOB_REST_CHANCE, PASSIVE_RESPAWN_INTERVAL, MOB_RESPAWN_MIN,

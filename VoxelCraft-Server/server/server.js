@@ -944,7 +944,7 @@ const handlers = {
     const c = clients.get(ws);
     const cause = typeof msg.cause === 'string' ? msg.cause : '';
     const other = cause.includes(':') ? cause.slice(cause.indexOf(':') + 1) : null;
-    const mobName = { zombie: 'a Zombie', skeleton: 'a Skeleton', cow: 'a Cow', pig: 'a Pig', sheep: 'a Sheep', wolf: 'a Wolf', fox: 'a Fox', StickPowMan: 'StickPowMan', Whoopsie_Bird: 'the Whoopsie_Bird' };
+    const mobName = { zombie: 'a Zombie', skeleton: 'a Skeleton', troll: 'the Cave Troll', cow: 'a Cow', pig: 'a Pig', sheep: 'a Sheep', wolf: 'a Wolf', fox: 'a Fox', StickPowMan: 'StickPowMan', Whoopsie_Bird: 'the Whoopsie_Bird' };
     const text =
       cause.startsWith('player:') ? `${c.name} was slain by ${other}`
       : cause.startsWith('fall:') ? `${c.name} was knocked off a ledge by ${other}`

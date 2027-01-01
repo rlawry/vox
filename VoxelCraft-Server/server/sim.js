@@ -335,7 +335,7 @@ class Sim {
     const r = m.roll, was = { x: m.x, y: m.y, z: m.z };
     const isSolid = (x, y, z) => this.world.isSolidAt(x, y, z);
     const speed = Math.abs(r.v);
-    const drag = speed > V.SLED_SPEED ? V.SLED_BOOST_DRAG : 2.5;
+    const drag = speed > V.SLED_SPEED ? V.SLED_BOOST_DRAG : V.SLED_DRAG;
     r.v = Math.sign(r.v) * Math.max(0, speed - drag * dt);
     let end = V.IS_RAIL[this.world.getBlock(...r.cell)] ? null : 'off';
     if (!end) {
@@ -355,7 +355,7 @@ class Sim {
     // Another sled in the way stops it, like a block does.
     for (const o of this.mobs.values()) {
       if (!o.sled || o === m) continue;
-      const d = Math.hypot(o.x - m.x, o.y - m.y, o.z - m.z);
+      const d = V.passDistance(was, m, o); // (a fast one could be past it already)
       if (d < 1.5 && d < Math.hypot(o.x - was.x, o.y - was.y, o.z - was.z)) {
         Object.assign(m, was);
         end = 'stop';
@@ -1369,6 +1369,7 @@ class Sim {
       return Math.abs(x - m.x) < V.WHOOPSIE_HALF && Math.abs(z - m.z) < V.WHOOPSIE_HALF && y > m.y - 0.05 && y < m.y + tall;
     }
     if (m.boss) return Math.abs(x - m.x) < 0.8 && Math.abs(z - m.z) < 0.8 && y > m.y - 0.05 && y < m.y + V.STICKPOWMAN_HEIGHT + 0.1;
+    if (m.big) return Math.abs(x - m.x) < V.TROLL_HALF && Math.abs(z - m.z) < V.TROLL_HALF && y > m.y - 0.05 && y < m.y + V.TROLL_HEIGHT;
     return V.insideBody(x, y, z, m.x, m.y, m.z, !!HOSTILE_TYPES[m.type]);
   }
 
@@ -1420,6 +1421,7 @@ class Sim {
       hurtTimer: 0, aiTimer: rand() * 2, alertTimer: 0, attackCd: 0, shootCd: 1 + rand(),
       aggro: false, target: null, onGround: false
     };
+    if (type === 'troll') m.big = true;
     this.mobs.set(m.id, m);
     return m;
   }
@@ -1487,6 +1489,8 @@ class Sim {
       }
     }
 
+    for (const p of players) this.spawnTroll(p, dt, players);
+
     // Daytime: hostiles out under the open sky poof, one by one over a few
     // seconds. Underground (or under a roof) they stay until killed.
     for (const m of Array.from(this.mobs.values())) {
@@ -1495,6 +1499,29 @@ class Sim {
       if (m.poofIn === undefined) m.poofIn = rand() * DAWN_POOF_SPREAD;
       m.poofIn -= dt;
       if (m.poofIn <= 0) this.removeMob(m, 'poof', null);
+    }
+  }
+
+  // The Cave Troll: looks for a dark spot in a very large room near a player
+  // who is deep down, unless there is one about or they met one lately.
+  spawnTroll(p, dt, players) {
+    if (!this.trollTimers) this.trollTimers = new Map();
+    const t = (this.trollTimers.get(p.name) || 0) - dt;
+    this.trollTimers.set(p.name, t);
+    if (t > 0 || p.s.y > V.TROLL_MAX_Y + 12 || !this.canBeTargeted(p)) return;
+    this.trollTimers.set(p.name, HOSTILE_SPAWN_INTERVAL);
+    for (const m of this.mobs.values()) if (m.big && Math.hypot(m.x - p.s.x, m.z - p.s.z) < MOB_LEASH) return;
+    for (let tries = 0; tries < 12; tries++) {
+      const [x, z] = this.randomSpotNear(p, 14, 40);
+      if (this.nearestPlayerDist(x, z, players) < 14) continue;
+      const bx = Math.floor(x), bz = Math.floor(z), top = Math.min(V.TROLL_MAX_Y, Math.floor(p.s.y) + 14);
+      for (let y = Math.max(MIN_Y + 3, Math.floor(p.s.y) - 14); y <= top; y++) {
+        if (!this.world.isSolidAt(bx, y - 1, bz) || !V.isHugeRoom(this.getBlockFn, bx, y, bz)) continue;
+        if (!V.isDarkSpot(this.getBlockFn, this.emitFn, bx, y, bz, false, this.world.terrain.getSurfaceHeight(bx, bz))) continue;
+        if (rand() >= V.TROLL_CHANCE) return; // not this time
+        if (this.createMob('troll', bx + 0.5, bz + 0.5, y)) this.trollTimers.set(p.name, V.TROLL_REST);
+        return;
+      }
     }
   }
 
@@ -1526,7 +1553,7 @@ class Sim {
   }
 
   mobCanSee(m, p) {
-    return this.lineClear(m.x, m.y + 1.5, m.z, p.s.x, p.s.y + 1.5, p.s.z);
+    return this.lineClear(m.x, m.y + (m.big ? 2.9 : 1.5), m.z, p.s.x, p.s.y + 1.5, p.s.z);
   }
 
   // ---- Doors ------------------------------------------------------------------
@@ -1676,7 +1703,8 @@ class Sim {
     if (target) {
       plan = V.hostilePlan(m, dt, dist, () => this.mobCanSee(m, target));
       moveSpd = plan.moveSpd;
-      this.updateDoorUse(m, dt, target, moveSpd > 0);
+      if (m.big) { if (m.windup > 0) moveSpd = 0; } // too big for doors; stands still to swing
+      else this.updateDoorUse(m, dt, target, moveSpd > 0);
       const [gx, gz] = m.doorWay ? m.doorWay[0] : [target.s.x, target.s.z];
       if (m.doorWay) moveSpd = HOSTILE_STATS[m.type].chaseSpeed;
       const want = Math.atan2(-(gx - m.x), -(gz - m.z));
@@ -1713,6 +1741,8 @@ class Sim {
       this.addArrow({ x: m.x, y: m.y + 1.5, z: m.z, ...v, dmg: SKELETON_ARROW_DAMAGE, ownerMob: m.id, owner: null });
     }
 
+    if (m.big) { this.trollSwing(m, dt, target, dist); return; }
+
     // Melee: strike the target on the mob's own cooldown. The player's
     // browser applies the damage and knockback (and its own hurt cooldown).
     if (plan && plan.melee && dist < 1.45 && Math.abs(target.s.y - m.y) < 1.8 && !(m.attackCd > 0)) {
@@ -1730,6 +1760,33 @@ class Sim {
         kx: r2((target.s.x - m.x) / len), kz: r2((target.s.z - m.z) / len)
       });
     }
+  }
+
+  // The troll heaves its stick up, then brings it down on its target, if they
+  // are still there. (peckAnim tells the browsers that the stick is up.)
+  trollSwing(m, dt, target, dist) {
+    const st = HOSTILE_STATS.troll;
+    const near = (reach) => {
+      const dy = target.s.y - m.y;
+      return dist < reach && dy > -2.5 && dy < 4 && this.mobCanSee(m, target);
+    };
+    if (!target) m.windup = 0;
+    else if (m.windup > 0) {
+      m.windup -= dt;
+      if (m.windup <= 0) {
+        m.attackCd = st.attackEvery;
+        if (near(st.reach + 0.4)) {
+          const mount = this.mountOf(target.name);
+          if (mount && !mount.sled && rand() < 0.5) this.hurtPig(mount, st.damage);
+          else {
+            const len = dist || 1;
+            this.net.send(target.ws, { t: 'hurt', amount: st.damage, cause: 'troll', up: 6,
+              kx: r2((target.s.x - m.x) / len * 1.7), kz: r2((target.s.z - m.z) / len * 1.7) });
+          }
+        }
+      }
+    } else if (!(m.attackCd > 0) && near(st.reach)) m.windup = V.TROLL_WINDUP;
+    m.peckAnim = Math.max(0, m.windup || 0);
   }
 
   removeMob(m, how, by) {
@@ -1778,6 +1835,7 @@ class Sim {
       this.dirty = true;
     }
     this.removeMob(m, 'killed', byName);
+    if (m.big) this.net.broadcast({ t: 'chat', system: true, text: `⚔ The Cave Troll was defeated${byName ? ' by ' + byName : ''}!` });
   }
 
   // A player hit a mob with `dmg`. shove: how many times the usual knockback.
@@ -1803,7 +1861,8 @@ class Sim {
       else this.net.send(p.ws, { t: 'mobHit', id, hp: m.hp, type: m.type });
       return;
     }
-    m.vy = shove > 1 ? 7 : 4.6;
+    if (m.big) shove *= 0.25; // hard to budge
+    m.vy = m.big ? 1.5 : shove > 1 ? 7 : 4.6;
     if (HOSTILE_TYPES[m.type] && !p.s.m) {
       if (!m.aggro) m.alertTimer = 0.9;
       m.aggro = true;
@@ -1851,7 +1910,7 @@ class Sim {
     let best = null, bestScore = Math.cos(0.26); // within about 15 degrees
     for (const m of this.mobs.values()) {
       if (m.saddled || m.sled || (m.unique && this.state.whoopsie.phase !== 'angry')) continue;
-      const mid = m.unique ? V.WHOOPSIE_HEIGHT * 0.45 : m.boss ? 1.6 : HOSTILE_TYPES[m.type] ? 1.1 : 0.6;
+      const mid = m.unique ? V.WHOOPSIE_HEIGHT * 0.45 : m.boss ? 1.6 : m.big ? 2.2 : HOSTILE_TYPES[m.type] ? 1.1 : 0.6;
       const dx = m.x - a.x, dy = m.y + mid - a.y, dz = m.z - a.z, d = Math.hypot(dx, dy, dz);
       if (d > 48 || d < 1) continue;
       const cos = (dx * a.vx + dy * a.vy + dz * a.vz) / (d * speed);
@@ -1885,9 +1944,9 @@ class Sim {
         if (m.hp <= 0) this.killMob(m, p.name);
         continue;
       }
-      m.vy = 4.6;
+      m.vy = m.big ? 1.5 : 4.6;
       const dx = m.x - cx, dz = m.z - cz;
-      const len = Math.hypot(dx, dz) || 1;
+      const len = (Math.hypot(dx, dz) || 1) * (m.big ? 4 : 1);
       m.vx = (dx / len) * 6.8;
       m.vz = (dz / len) * 6.8;
       if (m.hp <= 0) this.killMob(m, p.name);

@@ -21,12 +21,20 @@ WHAT YOU CAN DO TOGETHER
     shows up for everyone, and it's all saved for next time.
   * Explore mountains, rivers, deserts, snowy forests and deep caves.
     Coal is near the surface, iron is deeper, gold is anywhere, and
-    diamonds are WAY down at the bottom.
+    diamonds are WAY down at the bottom. Iron and gold ore break into
+    1 to 3 nuggets of Raw Iron or Raw Gold: smelt those in a furnace to
+    get ingots.
   * Fight animals and monsters together. Zombies and skeletons come
     out wherever it's pitch dark: outside at night, or in unlit caves
     any time. Daylight makes the ones out in the open vanish, but in a
     cave you have to fight them. Torches stop new ones appearing.
     Skeletons shoot arrows!
+  * Beware of The Cave Troll! It lives in the very biggest rooms of the
+    deepest caves. It is twice as tall as a zombie, wears nothing but
+    underwear, and swings a stick the size of a tree. One blow is the
+    end of you without armor; full iron armor survives one, but not two.
+    When it lifts the stick, run! Beat it for Raw Iron and glowing
+    mushrooms.
     They are tough, so make a good sword: a diamond one needs less
     than half as many hits as a wooden one.
   * Fight EACH OTHER. You can hurt each other. When you die, you drop
@@ -71,6 +79,9 @@ WHAT YOU CAN DO TOGETHER
     Recipe Book and it lays the pattern out for you. The number on the
     result is how many you could make with everything you have. Each
     click makes one batch, so keep clicking until you have enough.
+  * Move a stack: tap (or click) it, then tap where it goes. Two stacks of
+    the same thing join up; different things swap places. Tap a stack
+    twice to send it straight to the hotbar, backpack, chest or furnace.
   * Split a stack: hold it, slide along the bar to choose how many, let
     go, then click or tap where they go. On crafting squares you can keep
     tapping to put down more.
@@ -95,8 +106,9 @@ WHAT YOU CAN DO TOGETHER
     never hurts, but it won't move on bare ground. Press Shift to get
     off, hit the empty sled to pack it up, and set it on a track again.
   * Blast off! Set off TNT or a lollipop right behind a sled and it
-    shoots away from it: TNT up to twice as fast as you can drive, a
-    lollipop one and a half times. The closer it is, the faster you go.
+    shoots away from it: TNT up to three and a half times as fast as you
+    can drive, a lollipop more than twice, and it keeps going for a long
+    way. The closer it is, the faster you go. Hold S to brake.
     It works on empty sleds too. The blast never hurts the sled, the
     track or anyone riding, but TNT still digs a hole in the ground.
   * Carry a shield (6 planks + 1 iron ingot) in your off hand: the
