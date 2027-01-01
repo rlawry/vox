@@ -194,6 +194,7 @@ class Sim {
     this.whoopsieSaveTimer = 0;
     this.spawnWhoopsie();
     this.spawnMounts();
+    this.spawnSleds();
   }
 
   // ---- Riding pigs ------------------------------------------------------------
@@ -219,6 +220,195 @@ class Sim {
   mountOf(name) {
     for (const m of this.mobs.values()) if (m.rider === name) return m;
     return null;
+  }
+
+  // ---- Monorail sleds ------------------------------------------------------------
+  // A sled (m.sled) is kept with the mobs so that it is sent out with them and
+  // ridden like a pig, but it has no health or mind of its own. It waits where it
+  // was left and is saved in state.sleds. The rider's browser drives it along
+  // the track (see "Riding a monorail sled" in index.html). Off the track it
+  // just lies on the ground.
+  addSled(x, y, z, yaw) {
+    const m = this.createMob('sled', x, z, y);
+    m.sled = true;
+    m.hp = 1;
+    m.yaw = Number(yaw) || 0;
+    m.loose = false;
+    m.roll = null;
+    m.railTimer = 0;
+    return m;
+  }
+
+  spawnSleds() {
+    for (const s of Array.isArray(this.state.sleds) ? this.state.sleds : []) {
+      if (s && [s.x, s.y, s.z].every(Number.isFinite)) this.addSled(s.x, s.y, s.z, s.yaw);
+    }
+  }
+
+  sledsState() {
+    return Array.from(this.mobs.values()).filter(m => m.sled)
+      .map(m => ({ x: r2(m.x), y: r2(m.y), z: r2(m.z), yaw: r2(m.yaw) }));
+  }
+
+  // A player set a sled down on the track at (x, y, z).
+  onPlaceSled(p, msg) {
+    const { x, y, z } = msg;
+    if (!p.s || p.s.d || !V.IS_RAIL[this.world.getBlock(x, y, z)]) return;
+    if (Math.hypot(x + 0.5 - p.s.x, y - p.s.y, z + 0.5 - p.s.z) > 13) return;
+    const pose = V.railPose(this.getBlockFn, x + 0.5, y, z + 0.5, Number(msg.yaw) || 0);
+    if (!pose) return;
+    for (const m of this.mobs.values()) {
+      if (m.sled && Math.hypot(m.x - pose.x, m.y - pose.y, m.z - pose.z) < 1.4) {
+        this.net.send(p.ws, { t: 'toast', text: 'There is already a sled there.' });
+        return;
+      }
+    }
+    this.addSled(pose.x, pose.y + V.SLED_FOOT, pose.z, pose.yaw);
+    this.dirty = true;
+    this.net.send(p.ws, { t: 'sledPlaced' });
+  }
+
+  // Back into an item: someone hit it.
+  packSled(m) {
+    this.addDrop({ x: m.x, y: m.y + 0.5, z: m.z, vy: 2.5, age: 0, itemId: V.SLED_ID, count: 1, spread: 0.3 });
+    this.removeMob(m, 'packed');
+    this.dirty = true;
+  }
+
+  // m.roll: how an empty sled is rolling along the track (see V.rollRail), or null.
+  // m.loose: it is off the track, flying, falling or lying on the ground.
+  updateSled(m, dt, players) {
+    if (m.rider && this.followRider(m, dt, players)) {
+      const pose = V.railPose(this.getBlockFn, m.x, m.y, m.z, m.yaw);
+      if (pose) m.yaw = pose.yaw;
+      m.roll = null;
+      m.loose = !pose;
+      m.railTimer = 0;
+      return;
+    }
+    if (m.roll) return this.rollSled(m, dt);
+    if (m.loose) return this.flySled(m, dt);
+    m.railTimer -= dt;
+    if (m.railTimer > 0) return;
+    m.railTimer = 0.4;
+    const pose = V.railPose(this.getBlockFn, m.x, m.y, m.z, m.yaw);
+    if (pose) this.seatSled(m, pose);
+    else this.looseSled(m, 0, 0, 0);
+  }
+
+  seatSled(m, pose) {
+    m.x = pose.x; m.y = pose.y + V.SLED_FOOT; m.z = pose.z;
+    m.yaw = pose.yaw;
+    m.loose = false;
+  }
+
+  startRoll(pose, v) {
+    return { cell: pose.cell, a: pose.a, b: pose.b, u: pose.u, v, face: pose.dir, dir: pose.dir };
+  }
+
+  looseSled(m, vx, vy, vz, left = null) {
+    m.roll = null;
+    m.loose = true;
+    m.vx = vx; m.vy = vy; m.vz = vz;
+    m.left = left; // the piece it shot off, not to be caught again straight away
+    m.leftFor = 0.5;
+  }
+
+  // A blast shoots an empty sled away from it, unharmed.
+  blastSled(m, x, y, z, k) {
+    const blast = V.sledBlast(m.x, m.y, m.z, x, y, z, k);
+    if (!blast) return;
+    const pose = m.loose ? null : V.railPose(this.getBlockFn, m.x, m.y, m.z, m.yaw);
+    if (pose) {
+      const r = m.roll || this.startRoll(pose, 0);
+      r.v = V.blastAlong(r, blast);
+      m.roll = r;
+    } else {
+      let vx = m.vx + blast.x * blast.speed, vz = m.vz + blast.z * blast.speed;
+      const sp = Math.hypot(vx, vz), cap = sp > blast.max ? blast.max / sp : 1;
+      this.looseSled(m, vx * cap, Math.max(m.vy, 8 * blast.near), vz * cap);
+    }
+    this.dirty = true;
+  }
+
+  rollSled(m, dt) {
+    const r = m.roll, was = { x: m.x, y: m.y, z: m.z };
+    const isSolid = (x, y, z) => this.world.isSolidAt(x, y, z);
+    const speed = Math.abs(r.v);
+    const drag = speed > V.SLED_SPEED ? V.SLED_BOOST_DRAG : 2.5;
+    r.v = Math.sign(r.v) * Math.max(0, speed - drag * dt);
+    let end = V.IS_RAIL[this.world.getBlock(...r.cell)] ? null : 'off';
+    if (!end) {
+      end = V.rollRail(this.getBlockFn, isSolid, r, Math.abs(r.v) * dt, (links, tx, tz) => {
+        const ahead = (k) => V.RAIL_DIRS[k.d][0] * tx + V.RAIL_DIRS[k.d][1] * tz;
+        return links.reduce((best, k) => (!best || ahead(k) > ahead(best) ? k : best), null);
+      });
+    }
+    const p = V.railPoint(r.a, r.b, r.u);
+    m.x = r.cell[0] + 0.5 + p[0]; m.y = r.cell[1] + p[1] + V.SLED_FOOT; m.z = r.cell[2] + 0.5 + p[2];
+    m.yaw = Math.atan2(-p[3] * r.dir, -p[5] * r.dir);
+    if (end === 'off') {
+      const v = Math.sign(r.v || 1) * Math.max(4, Math.abs(r.v)), len = Math.hypot(p[3], p[4], p[5]) || 1;
+      this.looseSled(m, p[3] / len * v, p[4] / len * v, p[5] / len * v, r.cell);
+      return;
+    }
+    // Another sled in the way stops it, like a block does.
+    for (const o of this.mobs.values()) {
+      if (!o.sled || o === m) continue;
+      const d = Math.hypot(o.x - m.x, o.y - m.y, o.z - m.z);
+      if (d < 1.5 && d < Math.hypot(o.x - was.x, o.y - was.y, o.z - was.z)) {
+        Object.assign(m, was);
+        end = 'stop';
+        break;
+      }
+    }
+    if (end || Math.abs(r.v) < 0.05) {
+      m.roll = null;
+      this.dirty = true;
+    }
+  }
+
+  // Off the track with nobody on it: it flies, falls and skids until it lies
+  // still, or comes down on a track and rolls on.
+  flySled(m, dt) {
+    const solid = (x, y, z) => this.world.isSolidAt(Math.floor(x), Math.floor(y), Math.floor(z));
+    m.leftFor -= dt;
+    m.vy = Math.max(-45, m.vy - 24 * dt);
+    const n = Math.max(1, Math.ceil(Math.hypot(m.vx, m.vy, m.vz) * dt / 0.2)), h = dt / n;
+    const was = [m.x, m.y, m.z];
+    for (let i = 0; i < n; i++) {
+      const nx = Math.max(WORLD_MIN_BOUND + 2, Math.min(WORLD_MAX_BOUND - 2, m.x + m.vx * h));
+      const nz = Math.max(WORLD_MIN_BOUND + 2, Math.min(WORLD_MAX_BOUND - 2, m.z + m.vz * h));
+      if (solid(nx, m.y, m.z)) m.vx = 0; else m.x = nx;
+      if (solid(m.x, m.y, nz)) m.vz = 0; else m.z = nz;
+      const pose = m.vy <= 0 ? V.railPose(this.getBlockFn, m.x, m.y, m.z, m.yaw) : null;
+      const justLeft = pose && m.left && m.leftFor > 0 && pose.cell.every((v, k) => v === m.left[k]);
+      if (pose && !justLeft && m.y <= pose.y + 0.3) {
+        const p = V.railPoint(pose.a, pose.b, pose.u);
+        const v = (m.vx * p[3] + m.vz * p[5]) / (Math.hypot(p[3], p[5]) || 1);
+        this.seatSled(m, pose);
+        m.roll = this.startRoll(pose, v);
+        m.vx = m.vy = m.vz = 0;
+        return;
+      }
+      const ny = m.y + m.vy * h;
+      const under = ny - V.SLED_FOOT - 0.01; // just below its runners, so lying still counts as touching
+      if (m.vy <= 0 && solid(m.x, under, m.z)) {
+        m.y = Math.floor(under) + 1 + V.SLED_FOOT;
+        m.vy = 0;
+        const sp = Math.hypot(m.vx, m.vz), k = sp > 0 ? Math.max(0, sp - 14 * h) / sp : 0;
+        m.vx *= k; m.vz *= k;
+      } else if (m.vy > 0 && solid(m.x, ny + 0.8, m.z)) m.vy = 0;
+      else m.y = ny;
+    }
+    if (Math.hypot(m.x - was[0], m.y - was[1], m.z - was[2]) > 0.005) this.dirty = true;
+  }
+
+  // The pig or sled with this id, if the player is close enough to touch it.
+  mountInReach(p, id) {
+    const m = this.mobs.get(id);
+    if (!m || !(m.saddled || m.sled) || !p.s || p.s.d) return null;
+    return Math.hypot(m.x - p.s.x, m.y - p.s.y, m.z - p.s.z) < 9 ? m : null;
   }
 
   // The pig with this id, if the player is close enough to touch it.
@@ -261,13 +451,13 @@ class Sim {
   }
 
   onMount(p, id) {
-    const m = this.pigInReach(p, id);
-    if (!m || !m.saddled || m.rider === p.name) return;
+    const m = this.mountInReach(p, id);
+    if (!m || m.rider === p.name) return;
     if (m.rider) {
-      this.net.send(p.ws, { t: 'toast', text: `${m.rider} is riding that pig.` });
+      this.net.send(p.ws, { t: 'toast', text: `${m.rider} is riding that ${m.type}.` });
       return;
     }
-    this.onDismount(p); // off any other pig first
+    this.onDismount(p); // off anything else first
     m.rider = p.name;
     m.riderGrace = 3;
     m.sentHp = m.hp;
@@ -288,7 +478,7 @@ class Sim {
   // The rider was thrown off by the landing; the pig takes the fall.
   onMountFall(p, speed) {
     const m = this.mountOf(p.name);
-    if (!m) return;
+    if (!m || m.sled) return;
     this.freeMount(m);
     this.hurtPig(m, V.pigFallDamage(Math.min(80, speed)));
   }
@@ -309,8 +499,17 @@ class Sim {
       if (m.healTimer >= V.PIG_HEAL_SECONDS) { m.healTimer = 0; m.hp++; }
     }
     m.seenHp = m.hp;
-    if (!m.rider) return false;
+    if (!m.rider || !this.followRider(m, dt, players)) return false;
+    if (m.hp !== m.sentHp) {
+      m.sentHp = m.hp;
+      const p = players.find(q => q.name === m.rider);
+      if (p) this.net.send(p.ws, { t: 'mountHp', hp: m.hp });
+    }
+    return true;
+  }
 
+  // Keeps a ridden pig or sled with its rider. Returns false once it has none.
+  followRider(m, dt, players) {
     const p = players.find(q => q.name === m.rider);
     // Following stops if they left or died, or their browser isn't riding.
     if (p && p.s.ri === m.id) m.riderGrace = 3;
@@ -321,12 +520,9 @@ class Sim {
       return false;
     }
     if (p.s.ri === m.id) {
-      m.x = p.s.x; m.y = p.s.y; m.z = p.s.z; m.yaw = p.s.yaw;
+      m.x = p.s.x; m.y = p.s.y; m.z = p.s.z;
+      if (!m.sled) m.yaw = p.s.yaw; // a sled points along its track
       m.vx = m.vy = m.vz = 0;
-    }
-    if (m.hp !== m.sentHp) {
-      m.sentHp = m.hp;
-      this.net.send(p.ws, { t: 'mountHp', hp: m.hp });
     }
     return true;
   }
@@ -1244,13 +1440,13 @@ class Sim {
     const night = V.isNightTime(this.state.timeOfDay);
 
     for (const m of Array.from(this.mobs.values())) {
-      if (!m.boss && !m.unique && !m.saddled && this.nearestPlayerDist(m.x, m.z, players) > MOB_LEASH) this.mobs.delete(m.id);
+      if (!m.boss && !m.unique && !m.saddled && !m.sled && this.nearestPlayerDist(m.x, m.z, players) > MOB_LEASH) this.mobs.delete(m.id);
     }
 
     for (const p of players) {
       let passive = 0, hostile = 0;
       for (const m of this.mobs.values()) {
-        if (m.boss || m.unique || m.saddled || Math.hypot(m.x - p.s.x, m.z - p.s.z) > MOB_SPAWN_MAX) continue;
+        if (m.boss || m.unique || m.saddled || m.sled || Math.hypot(m.x - p.s.x, m.z - p.s.z) > MOB_SPAWN_MAX) continue;
         if (HOSTILE_TYPES[m.type]) hostile++;
         else passive++;
       }
@@ -1524,7 +1720,7 @@ class Sim {
       m.attackCd = st.attackEvery;
       // Someone on a pig: about half the blows land on the pig instead.
       const mount = this.mountOf(target.name);
-      if (mount && rand() < 0.5) {
+      if (mount && !mount.sled && rand() < 0.5) {
         this.hurtPig(mount, st.damage);
         return;
       }
@@ -1588,6 +1784,11 @@ class Sim {
   onHitMob(p, id, dmg, from, shove = 1) {
     const m = this.mobs.get(id);
     if (!m || !p.s) return;
+    if (m.sled) { // one hit packs it up again
+      if (m.rider) this.net.send(p.ws, { t: 'toast', text: `${m.rider} is riding that sled.` });
+      else this.packSled(m);
+      return;
+    }
     if (m.unique) {
       if (!this.hurtWhoopsie(m, Math.max(0, Math.min(100, dmg | 0)), p.name)) {
         this.net.send(p.ws, { t: 'toast', text: "The Whoopsie_Bird ruffles its feathers at you. It doesn't want to fight." });
@@ -1649,7 +1850,7 @@ class Sim {
     if (speed < 5) return;
     let best = null, bestScore = Math.cos(0.26); // within about 15 degrees
     for (const m of this.mobs.values()) {
-      if (m.saddled || (m.unique && this.state.whoopsie.phase !== 'angry')) continue;
+      if (m.saddled || m.sled || (m.unique && this.state.whoopsie.phase !== 'angry')) continue;
       const mid = m.unique ? V.WHOOPSIE_HEIGHT * 0.45 : m.boss ? 1.6 : HOSTILE_TYPES[m.type] ? 1.1 : 0.6;
       const dx = m.x - a.x, dy = m.y + mid - a.y, dz = m.z - a.z, d = Math.hypot(dx, dy, dz);
       if (d > 48 || d < 1) continue;
@@ -1670,6 +1871,10 @@ class Sim {
     const cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
     for (const m of Array.from(this.mobs.values())) {
       const d = Math.hypot(m.x - cx, m.y + 0.8 - cy, m.z - cz);
+      if (m.sled) { // (the rider's own browser launches a ridden one)
+        if (!m.rider) this.blastSled(m, x, y, z, k);
+        continue;
+      }
       const dmg = k === 'planted' || k === 'lolly' ? V.popDamage(d) : V.tntDamage(d);
       if (dmg <= 0) continue;
       if (m.unique) { this.hurtWhoopsie(m, dmg, p.name); continue; }
@@ -1801,7 +2006,7 @@ class Sim {
       const shooter = a.owner ? players.find(p => p.name === a.owner) : null;
       const result = V.stepArrow(a, dt, (x, y, z, px, pz) => V.blocksPoint(this.world.getBlock(x, y, z), px, pz), (x, y, z) => {
         for (const m of this.mobs.values()) {
-          if (m.id === a.ownerMob || (a.owner && m.rider === a.owner)) continue; // not the pig you're on
+          if (m.sled || m.id === a.ownerMob || (a.owner && m.rider === a.owner)) continue; // not the pig you're on
           if (this.hitsMob(m, x, y, z)) return { mob: m };
         }
         for (const p of players) {
@@ -1925,7 +2130,8 @@ class Sim {
     for (const m of Array.from(this.mobs.values())) {
       if (m.boss) this.updateStickPowMan(m, dt, players);
       else if (m.unique) this.updateWhoopsie(m, dt, players);
-      else if (m.saddled && !m.rider && this.nearestPlayerDist(m.x, m.z, players) > MOB_LEASH) continue; // nobody near: it waits
+      else if ((m.saddled || (m.sled && !m.roll && !m.vx && !m.vy && !m.vz)) && !m.rider && this.nearestPlayerDist(m.x, m.z, players) > MOB_LEASH) continue; // nobody near: it waits
+      else if (m.sled) this.updateSled(m, dt, players);
       else this.updateMob(m, dt, players);
     }
     this.updateIncubators(dt);

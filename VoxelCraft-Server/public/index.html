@@ -618,6 +618,14 @@
     font: bold 26px Consolas, Menlo, "DejaVu Sans Mono", "Courier New", monospace;
   }
   .sign-board input:focus { background: rgba(255, 255, 255, 0.25); }
+  /* Monorail track: a steel beam over wooden ties */
+  .block-swatch.rail-swatch {
+    border: none;
+    box-shadow: none;
+    background:
+      linear-gradient(90deg, #7b818c, #e3e7ee 35%, #a9afba 70%, #5f6570) center 0 / 8px 100% no-repeat,
+      repeating-linear-gradient(transparent 0 2px, #8a6236 2px 6px, transparent 6px 9px) center 0 / 24px 100% no-repeat;
+  }
   /* Ladder: two rails and rungs */
   .block-swatch.ladder-swatch {
     border: none;
@@ -1434,6 +1442,7 @@
       <b>JUMP</b><span>Jump &middot; climb ladders &middot; double-tap in Creative to fly</span>
       <b>SNEAK</b><span>On / off: won't walk off ledges &middot; climb down &middot; raise shield</span>
       <b>Ride a pig</b><span>USE a saddle on a pig, USE again to get on &middot; SNEAK to get off</span>
+      <b>Monorail</b><span>USE a sled on a track, USE it to get on &middot; move the way you look &middot; hold left / right to turn at a junction &middot; ATTACK an empty sled to pack it up &middot; set off TNT or a lollipop behind it to blast off</span>
       <b>Tap a hotbar slot</b><span>Hold that item (works while running)</span>
       <b>Hold a stack</b><span>In the backpack: slide to split it, let go, then tap where it goes</span>
       <b>TALK</b><span>In voice chat: hold to speak (join voice in this menu)</span>
@@ -1449,6 +1458,7 @@
       <b>Right mouse</b><span>Place (hold and walk to lay a row) &middot; use crafting table (3x3 crafting) / furnace / door / sign / TNT &middot; eat</span>
       <b>1&ndash;9 / Scroll</b><span>Pick hotbar slot</span>
       <b>Ride a pig</b><span>Right-click a pig with a saddle, right-click again to get on &middot; Shift to get off</span>
+      <b>Monorail</b><span>Right-click a track with a sled, right-click the sled to get on &middot; W goes the way you look, S brakes and backs up &middot; hold A / D to turn at a junction &middot; hit an empty sled to pack it up &middot; set off TNT or a lollipop behind it to blast off</span>
       <b>Q</b><span>Drop held item</span>
       <b>E</b><span>Backpack &amp; 2x2 crafting (drag items; hold a stack, then slide, to split it)</span>
       <b>V (hold)</b><span>Talk, once you've joined voice in this menu</span>
@@ -1660,7 +1670,7 @@
   // The game is always played on a server: open it from the address the
   // server window shows (http://...), then join the shared world.
   // =========================================================================
-  const NET_PROTOCOL = 21; // must match PROTOCOL in server/server.js
+  const NET_PROTOCOL = 22; // must match PROTOCOL in server/server.js
   const NET_SEND_INTERVAL = 1 / 15; // position updates per second
   // Weapons are balanced for mobs (a fist counts as 10 here); against a 20-health
   // player that share keeps fights to several hits: fist 3, diamond sword 7.
@@ -1867,14 +1877,14 @@
         if (rider) {
           m.x = rider.x; m.z = rider.z;
           m.y = rider.y + (mine ? game.mount.lift : 0);
-          m.yaw = rider.yaw;
+          if (m.type !== 'sled') m.yaw = rider.yaw; // (a sled points along its track)
           if (m.hurtTimer > 0) m.hurtTimer -= dt;
           continue;
         }
         const dx = m.tx - m.x, dz = m.tz - m.z;
         if (dx * dx + dz * dz > 36) { m.x = m.tx; m.y = m.ty; m.z = m.tz; }
         else { m.x += dx * km; m.y += (m.ty - m.y) * km; m.z += dz * km; }
-        m.yaw += Math.atan2(Math.sin(m.tyaw - m.yaw), Math.cos(m.tyaw - m.yaw)) * km;
+        if (m.type !== 'sled') m.yaw += Math.atan2(Math.sin(m.tyaw - m.yaw), Math.cos(m.tyaw - m.yaw)) * km;
         if (m.hurtTimer > 0) m.hurtTimer -= dt;
         if (m.alertTimer > 0) m.alertTimer -= dt;
       }
@@ -2660,7 +2670,7 @@
         }
         if (game.mount && game.mount.id === msg.id) {
           endRiding();
-          showToast('Your pig is gone! It dropped its saddle.');
+          showToast(msg.type === 'sled' ? 'Your sled is gone!' : 'Your pig is gone! It dropped its saddle.');
         }
         const near = Math.hypot(msg.x - player.x, msg.z - player.z) < 64;
         if (msg.how === 'poof' && near) poofMob(m || msg);
@@ -2732,6 +2742,14 @@
         if (m) m.saddled = true;
         sfx.oink();
         showToast('Saddle on! Use the pig again to ride it.');
+      },
+
+      // Our sled is on the track.
+      sledPlaced() {
+        takeItems(VoxelShared.SLED_ID, 1);
+        renderHotbar();
+        sfx.blockPlace();
+        showToast('Sled on the track! Use it to climb aboard.');
       },
 
       mounted(msg) {
@@ -3101,8 +3119,15 @@
     // Cows drop leather. With string it makes a saddle: right-click a pig with
     // it to put it on, then right-click the pig to ride.
     [VoxelShared.LEATHER_ID]: { name: 'Leather', isBlock: false, iconColor: '#a8643a' },
-    [VoxelShared.SADDLE_ID]:  { name: 'Saddle',  isBlock: false, iconColor: '#8a4b26', single: true }
+    [VoxelShared.SADDLE_ID]:  { name: 'Saddle',  isBlock: false, iconColor: '#8a4b26', single: true },
+    // Track for monorail sleds (see "Monorail" in voxel-shared.js): a slim beam
+    // that bends and slopes by itself to meet the track next to it.
+    [VoxelShared.RAIL_ID]:    { name: 'Monorail Track', isBlock: true, tex: 89, drop: VoxelShared.RAIL_ID, swatch: '#a9afba', hardness: 0.9, toolClass: 'pickaxe',
+                                passable: true, swatchClass: 'rail-swatch' },
+    [VoxelShared.SLED_ID]:    { name: 'Monorail Sled', isBlock: false, iconColor: '#b8945f', single: true }
   };
+  // The same track laid the other way: a world block only.
+  ITEMS[VoxelShared.RAIL_Z_ID] = { ...ITEMS[VoxelShared.RAIL_ID] };
   // Water running out of a source (see VoxelShared.WaterFlow). These are world
   // blocks only: they can't be mined, picked up or carried.
   for (let id = VoxelShared.FLOW_BASE; id <= VoxelShared.FALLING_WATER_ID; id++) {
@@ -3151,6 +3176,7 @@
   const { DOOR_ID, IS_DOOR, doorId, doorPart, sameDoor, doorPanel, inDoorPanel } = VoxelShared;
   const { SIGN_ID, IS_SIGN, SIGN_ROWS, SIGN_CHARS, signId, signYaw } = VoxelShared;
   const { SEAGRASS_ID, KELP_ID, IS_SEA_PLANT } = VoxelShared;
+  const { RAIL_ID, RAIL_Z_ID, SLED_ID, IS_RAIL, RAIL_DIRS, railLinks, railEnd, railPairs, railPoint, railPose } = VoxelShared;
   const { BISCUIT_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID } = VoxelShared;
   const CHEST_ID = VoxelShared.CHEST_ID, CHEST_SLOTS = VoxelShared.CHEST_SLOTS;
   const BIRCH_LOG_ID = VoxelShared.BIRCH_LOG_ID, BIRCH_LEAVES_ID = VoxelShared.BIRCH_LEAVES_ID;
@@ -3206,7 +3232,9 @@
     { name: 'Ladder (x4)',        ingredients: [{ id: 30, count: 4 }, { id: 55, count: 2 }], output: { id: 74, count: 4 } },
     { name: 'Climbing Rope (x4)', ingredients: [{ id: 55, count: 8 }], output: { id: 75, count: 4 } },
     { name: 'Incubator',          ingredients: [{ id: 56, count: 1 }, { id: 31, count: 2 }, { id: 30, count: 2 }], output: { id: 58, count: 1 } },
-    { name: 'Saddle',             ingredients: [{ id: VoxelShared.LEATHER_ID, count: 3 }, { id: 55, count: 2 }], output: { id: VoxelShared.SADDLE_ID, count: 1 } }
+    { name: 'Saddle',             ingredients: [{ id: VoxelShared.LEATHER_ID, count: 3 }, { id: 55, count: 2 }], output: { id: VoxelShared.SADDLE_ID, count: 1 } },
+    { name: 'Monorail Track (x16)', ingredients: [{ id: 40, count: 6 }, { id: 30, count: 3 }], output: { id: VoxelShared.RAIL_ID, count: 16 } },
+    { name: 'Monorail Sled',      ingredients: [{ id: 40, count: 5 }, { id: 30, count: 2 }], output: { id: VoxelShared.SLED_ID, count: 1 } }
   ];
   // Armor: helmet 5, chestplate 8, leggings 7, boots 4 of the material.
   // Wooden armor is laced with a String, so it can't clash with the
@@ -3266,6 +3294,8 @@
     'Climbing Rope (x4)': ['TTT', 'T T', 'TTT'],
     'Incubator': ['KEK', 'S S'],
     'Saddle': ['HHH', 'T T'],
+    'Monorail Track (x16)': ['ISI', 'ISI', 'ISI'],
+    'Monorail Sled': ['I I', 'III', 'S S'],
     ...fillShapes(armorShapes('Wooden'), 'P', 'T'),
     ...fillShapes(armorShapes('Iron'), 'I', ' '),
     ...fillShapes(armorShapes('Diamond'), 'D', ' ')
@@ -3899,6 +3929,9 @@
     // 88: Emerald ore
     drawStoneBase(88);
     drawOre(88, STONE, [[2, 2, 0], [9, 3, 2], [4, 9, 2], [11, 11, 0]], '#22c55e', '#bbf7d0', '#0f7a3a');
+    // 89: Monorail beam: brushed steel
+    fillNoise(89, '#a9afba', 6);
+    rect(89, 0, 0, 16, 2, '#dfe3ea'); rect(89, 0, 14, 16, 2, '#737985');
 
     return c;
   }
@@ -4183,6 +4216,7 @@
   LIGHT_PASSABLE[BIRCH_LEAVES_ID] = 1;
   for (let id = 0; id < 256; id++) if (IS_TORCH[id]) LIGHT_PASSABLE[id] = 1;
   LIGHT_PASSABLE[LADDER_ID] = 1;
+  LIGHT_PASSABLE[RAIL_ID] = LIGHT_PASSABLE[RAIL_Z_ID] = 1;
   LIGHT_PASSABLE[ROPE_ID] = 1;
   LIGHT_PASSABLE[VoxelShared.GLOWCAP_SPROUT_ID] = 1;
   LIGHT_PASSABLE[VoxelShared.WILD_LOLLY_ID] = LIGHT_PASSABLE[VoxelShared.BOOM_LOLLY_ID] = 1;
@@ -4199,10 +4233,11 @@
   // Things with a shape of their own instead of a full block: looking at one
   // lights it up, where a block gets an outline.
   const IS_OBJECT = new Uint8Array(256);
-  for (const id of [LADDER_ID, ROPE_ID, CHEST_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID,
+  for (const id of [RAIL_ID, RAIL_Z_ID, LADDER_ID, ROPE_ID, CHEST_ID, EGG_ID, INCUBATOR_ID, INCUBATOR_EGG_ID,
     VoxelShared.WILD_LOLLY_ID, VoxelShared.BOOM_LOLLY_ID, VoxelShared.GLOWCAP_SPROUT_ID]) IS_OBJECT[id] = 1;
   for (let id = 0; id < 256; id++) if (IS_TORCH[id] || IS_DOOR[id] || IS_SIGN[id] || IS_SEA_PLANT[id] || bedPart(id)) IS_OBJECT[id] = 1;
   SEE_THROUGH[LADDER_ID] = 1;
+  SEE_THROUGH[RAIL_ID] = SEE_THROUGH[RAIL_Z_ID] = 1;
   SEE_THROUGH[ROPE_ID] = 1;
   SEE_THROUGH[VoxelShared.GLOWCAP_SPROUT_ID] = 1;
   SEE_THROUGH[VoxelShared.WILD_LOLLY_ID] = SEE_THROUGH[VoxelShared.BOOM_LOLLY_ID] = 1;
@@ -4992,6 +5027,70 @@
         meshOpaque.n = n;
       };
 
+      // A bar of track between two points of a cell, each [x, y, z] from the middle
+      // of its floor with the way the track runs there, [dx, dz]. Its ends are
+      // cut across the track, so the bars of a bend meet without gaps.
+      const emitBar = (wx, y, wz, p0, d0, p1, d1, half, y0, y1, tile, blockNorm, skyNorm) => {
+        const tc = tile % ATLAS_COLS, tr = Math.floor(tile / ATLAS_COLS);
+        meshOpaque.reserve(36 * VERTEX_FLOATS);
+        const out = meshOpaque.a;
+        let n = meshOpaque.n;
+        const fl = Math.hypot(p1[0] - p0[0], p1[2] - p0[2]) || 1;
+        const fx = (p1[0] - p0[0]) / fl, fz = (p1[2] - p0[2]) / fl;
+        for (let f = 0; f < 6; f++) {
+          const d = FACE_DIRS[f]; // box axes: x along the track, z to its side
+          const nx = d.dx * fx - d.dz * fz, nz = d.dx * fz + d.dz * fx;
+          const shade = d.dy ? d.shade : nx * nx * FACE_DIRS[nx > 0 ? 0 : 1].shade + nz * nz * FACE_DIRS[nz > 0 ? 4 : 5].shade;
+          for (let q = 0; q < 6; q++) {
+            const qi = QUAD_ORDER[q];
+            const v = d.verts[qi];
+            const p = v[0] ? p1 : p0, e = v[0] ? d1 : d0;
+            const l = Math.hypot(e[0], e[1]) || 1, side = (v[2] ? half : -half) / l;
+            out[n++] = wx + 0.5 + p[0] - e[1] * side;
+            out[n++] = y + p[1] + (v[1] ? y1 : y0);
+            out[n++] = wz + 0.5 + p[2] + e[0] * side;
+            out[n++] = (tc + ((qi === 0 || qi === 3) ? 0 : 1)) * uStep + ((qi === 0 || qi === 3) ? eps : -eps);
+            out[n++] = (tr + ((qi === 0 || qi === 1) ? 1 : 0)) * vStep + ((qi === 0 || qi === 1) ? -eps : eps);
+            out[n++] = shade; out[n++] = shade; out[n++] = shade; out[n++] = 1;
+            out[n++] = blockNorm;
+            out[n++] = skyNorm;
+          }
+        }
+        meshOpaque.n = n;
+      };
+      // Monorail track: a steel beam on wooden ties. A level junction is one
+      // straight arm per side, meeting at a turntable.
+      const emitRail = (wx, y, wz, id, getBlock, bl, skyN) => {
+        const links = railLinks(getBlock, wx, y, wz);
+        const beam = (p0, d0, p1, d1) => emitBar(wx, y, wz, p0, d0, p1, d1, 0.11, 0.13, 0.34, 89, bl, skyN);
+        const tie = (p, dx, dy, dz) => {
+          const l = Math.hypot(dx, dz) || 1, k = 0.08 / l, e = [dx, dz];
+          emitBar(wx, y, wz, [p[0] - dx * k, p[1] - dy * k, p[2] - dz * k], e, [p[0] + dx * k, p[1] + dy * k, p[2] + dz * k], e,
+            0.32, 0.02, 0.14, 86, bl, skyN);
+        };
+        if (links.length > 2 && !links.some(k => k.s > 0)) {
+          for (const k of links) {
+            const [dx, dz] = RAIL_DIRS[k.d], e = [dx, dz];
+            beam([0, 0, 0], e, [dx / 2, 0, dz / 2], e);
+            tie([dx * 0.36, 0, dz * 0.36], dx, 0, dz);
+          }
+          emitBar(wx, y, wz, [-0.2, 0, 0], [1, 0], [0.2, 0, 0], [1, 0], 0.2, 0.02, 0.35, 89, bl, skyN);
+          return;
+        }
+        for (const [a, b] of railPairs(links, id)) {
+          const straight = (a.d ^ 1) === b.d && !(a.s > 0 && b.s > 0);
+          const steps = straight ? 1 : 6;
+          for (let i = 0; i < steps; i++) {
+            const p = railPoint(a, b, i / steps), q = railPoint(a, b, (i + 1) / steps);
+            beam(p, [p[3], p[5]], q, [q[3], q[5]]);
+          }
+          for (const u of [0.2, 0.8]) {
+            const p = railPoint(a, b, u);
+            tie(p, p[3], p[4], p[5]);
+          }
+        }
+      };
+
       // A sea plant: two crossed planes of its tile, h tall, nudged a little
       // off centre so a meadow doesn't look like a grid.
       const emitCross = (wx, y, wz, h, tile, ox, oz, blockNorm, skyNorm) => {
@@ -5091,6 +5190,11 @@
               box(0.12, 0, 0.24, 1, 27);
               box(0.76, 0, 0.88, 1, 27);
               for (const ry of [0.12, 0.37, 0.62, 0.87]) box(0.24, ry - 0.05, 0.76, ry + 0.04, 7);
+              continue;
+            }
+            if (IS_RAIL[bId]) {
+              emitRail(wx, y, wz, bId, (x, yy, z) => (yy < MIN_Y || yy >= MAX_Y ? 0 : blocks[lIdx(x - wx + lx + pad, yy, z - wz + lz + pad)]),
+                light[padIdx] / BLOCK_LIGHT_MAX, sky[padIdx] / MAX_LIGHT);
               continue;
             }
             if (bId === ROPE_ID) {
@@ -5342,7 +5446,7 @@
     knownRecipes: new Set(), // names of recipes this player has discovered
     spawnPoint: null,        // bed {x, y, z} slept in at night; respawn there
     sleeping: null,          // { since } while lying in a bed
-    mount: null,             // the pig you are riding (see startRiding)
+    mount: null,             // the pig or sled you are riding (see startRiding, startSled)
     bowCharge: -1, // seconds the bow has been drawn; -1 when not drawing
     // In-progress dig: which cell is being chewed on and how far along it is.
     mining: { key: null, x: 0, y: 0, z: 0, blockId: 0, progress: 0, total: 0, soundTimer: 0 },
@@ -5895,7 +5999,9 @@
   // The height you see from. On a pig you sit a little higher, and the view
   // glides over the blocks the pig steps up and down.
   const RIDE_EYE = 1.85;
+  const SLED_EYE = 1.5; // sitting down
   function playerEyeY(crouched) {
+    if (game.mount && game.mount.sled) return player.y + SLED_EYE;
     if (game.mount) return player.y + RIDE_EYE + game.mount.lift;
     return player.y + (player.crouching ? crouched : 1.62);
   }
@@ -5909,12 +6015,14 @@
   const PLAYER_REACH = 10.0;
   const MOB_ATTACK_REACH = 7.0;
 
+  const blockAt = (x, y, z) => world.getBlock(x, y, z);
   function raycastBlock(maxDist = PLAYER_REACH) {
     const eyeY = playerEyeY(1.35);
     const dir = getLookDir();
     let prevX = Math.floor(player.x);
     let prevY = Math.floor(eyeY);
     let prevZ = Math.floor(player.z);
+    let curX = prevX, curY = prevY, curZ = prevZ; // the cell the ray is in; prev is the one before it
 
     const step = 0.05;
     for (let t = 0; t <= maxDist; t += step) {
@@ -5924,17 +6032,21 @@
       const bx = Math.floor(rx);
       const by = Math.floor(ry);
       const bz = Math.floor(rz);
+      if (bx !== curX || by !== curY || bz !== curZ) {
+        prevX = curX; prevY = curY; prevZ = curZ;
+        curX = bx; curY = by; curZ = bz;
+      }
 
       const bId = world.getBlock(bx, by, bz);
-      // (You can look past a door's panel, and through an open doorway.)
-      if (bId !== 0 && (!IS_WATER[bId] || IS_SEA_PLANT[bId]) && (!IS_DOOR[bId] || inDoorPanel(bId, rx, rz))) {
+      // (You can look past a door's panel, through an open doorway, and over a track.)
+      if (bId !== 0 && (!IS_WATER[bId] || IS_SEA_PLANT[bId]) && (!IS_DOOR[bId] || inDoorPanel(bId, rx, rz)) &&
+          (!IS_RAIL[bId] || ry - by < 0.4 || railLinks(blockAt, bx, by, bz).some(k => k.s > 0))) {
         return {
           x: bx, y: by, z: bz,
           nx: prevX - bx, ny: prevY - by, nz: prevZ - bz,
           blockId: bId
         };
       }
-      prevX = bx; prevY = by; prevZ = bz;
     }
     return null;
   }
@@ -6226,7 +6338,12 @@
       }
       if (near < 24) restartAnim(canvas, 'hurt-shake');
     }
-    if (game.mode === 'creative' || game.dead || !game.started) return;
+    if (game.dead || !game.started) return;
+    if (game.mount && game.mount.sled) {
+      blastSled(tx, ty, tz, k);
+      return;
+    }
+    if (game.mode === 'creative') return;
     const dx = player.x - cx, dy = (player.y + 0.9) - cy, dz = player.z - cz;
     const d = Math.hypot(dx, dy, dz);
     const lolly = !!k; // any kind of lollipop
@@ -6262,7 +6379,7 @@
           if (dx * dx + dy * dy + dz * dz > VoxelShared.TNT_BLAST_R2) continue;
           const bx = tx + dx, by = ty + dy, bz = tz + dz;
           const bId = world.getBlock(bx, by, bz);
-          if (bId === 0 || IS_WATER[bId] || ITEMS[bId]?.unbreakable) continue;
+          if (bId === 0 || IS_WATER[bId] || IS_RAIL[bId] || ITEMS[bId]?.unbreakable) continue;
           // A pop only sets off other lollipops.
           if (justPops(k) && bId !== WILD_LOLLY_ID && bId !== BOOM_LOLLY_ID) continue;
           if (EXPLOSIVE[bId]) {
@@ -6573,6 +6690,34 @@
     }
   }
 
+  // Where the next piece goes when you use a track on a track: past the last
+  // piece in the direction you face. It climbs a block that is in the way and
+  // follows the ground down a single step (sneak to keep it level instead).
+  function railExtendSpot(t) {
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    const d = Math.abs(fx) > Math.abs(fz) ? (fx > 0 ? 0 : 1) : (fz > 0 ? 2 : 3);
+    const [dx, dz] = RAIL_DIRS[d];
+    let { x, y, z } = t;
+    for (let i = 0; i < 48; i++) {
+      const next = railLinks(blockAt, x, y, z).find(k => k.d === d);
+      if (!next) break;
+      x += dx; y += next.s; z += dz;
+    }
+    const nx = x + dx, nz = z + dz;
+    const free = (yy) => { const id = blockAt(nx, yy, nz); return id === 0 || IS_WATER[id] === 1; };
+    if (Math.hypot(nx + 0.5 - player.x, nz + 0.5 - player.z) > 40) {
+      showToast('The end of this track is too far away. Go closer.');
+      return null;
+    }
+    if (free(y)) {
+      const stepDown = !player.crouching && isSolidAt(x, y - 1, z) && free(y - 1) && isSolidAt(nx, y - 2, nz);
+      return [nx, stepDown ? y - 1 : y, nz];
+    }
+    if (isSolidAt(nx, y, nz) && free(y + 1)) return [nx, y + 1, nz];
+    showToast('Something is in the way of the track there.');
+    return null;
+  }
+
   function performSecondaryPlaceOrUse() {
     stopPlaceRun();
     player.swinging = true;
@@ -6606,6 +6751,19 @@
         net.send({ t: 'saddle', id: who.id });
         return;
       }
+    }
+
+    // A sled on its track: climb aboard. Or set one down.
+    if (who && who.type === 'sled' && !game.mount) {
+      net.send({ t: 'mount', id: who.id });
+      return;
+    }
+    if (held && held.id === SLED_ID) {
+      if (t && IS_RAIL[t.blockId]) {
+        net.flush(); // the server must know the track is there first
+        net.send({ t: 'placeSled', x: t.x, y: t.y, z: t.z, yaw: Math.round(player.yaw * 1000) / 1000 });
+      } else showToast('A sled needs a Monorail Track to sit on.');
+      return;
     }
 
     const usable = t && (t.blockId === 12 || t.blockId === 13 || t.blockId === 15 || t.blockId === BOOM_LOLLY_ID || IS_BED[t.blockId] || IS_DOOR[t.blockId] || IS_SIGN[t.blockId] || t.blockId === CHEST_ID ||
@@ -6689,10 +6847,17 @@
           while (world.getBlock(t.x, y + step, t.z) === held.id && Math.abs(y - t.y) < 96) y += step;
           px = t.x; py = y + step; pz = t.z;
         }
+        // Track on a track adds to the end of it, the way you are facing.
+        if (held.id === RAIL_ID && IS_RAIL[t.blockId]) {
+          const spot = railExtendSpot(t);
+          if (!spot) return;
+          [px, py, pz] = spot;
+        }
         // Prevent placing inside player's own body (passable blocks are fine)
         const inBody = !ITEMS[held.id].passable && cellInBody(px, py, pz);
         const into = world.getBlock(px, py, pz);
         let placeId = held.id;
+        if (placeId === RAIL_ID && Math.abs(Math.cos(player.yaw)) > Math.abs(Math.sin(player.yaw))) placeId = RAIL_Z_ID;
         // A torch on the side of a block hangs on that wall, leaning out.
         if (held.id === TORCH_ID && t.ny === 0 && (t.nx !== 0 || t.nz !== 0) && px === t.x + t.nx && pz === t.z + t.nz) {
           const d = WALL_TORCH_DIRS.findIndex(([dx, dz]) => dx === -t.nx && dz === -t.nz);
@@ -6885,7 +7050,7 @@
 
   function collidesAt(px, py, pz) {
     const hw = 0.3;
-    const h = game.mount ? 1.95 : player.crouching ? 1.48 : 1.75;
+    const h = game.mount && !game.mount.sled ? 1.95 : player.crouching ? 1.48 : 1.75;
     const minX = Math.floor(px - hw), maxX = Math.floor(px + hw);
     const minY = Math.floor(py),      maxY = Math.floor(py + h);
     const minZ = Math.floor(pz - hw), maxZ = Math.floor(pz + hw);
@@ -6902,6 +7067,13 @@
         }
       }
     }
+    // A track holds you up at the floor of its cell, so you can walk along a
+    // bridge of it, but only from above: from below or the side you pass through.
+    if (player.y >= minY + 1 - 1e-6) {
+      for (let x = minX; x <= maxX; x++) {
+        for (let z = minZ; z <= maxZ; z++) if (IS_RAIL[world.getBlock(x, minY + 1, z)]) return true;
+      }
+    }
     return false;
   }
 
@@ -6911,7 +7083,7 @@
     const checkY = Math.floor(py - 0.15);
     for (const ox of [-hw, hw]) {
       for (const oz of [-hw, hw]) {
-        if (isSolidAt(Math.floor(px + ox), checkY, Math.floor(pz + oz))) {
+        if (isSolidAt(Math.floor(px + ox), checkY, Math.floor(pz + oz)) || IS_RAIL[world.getBlock(Math.floor(px + ox), checkY + 1, Math.floor(pz + oz))]) {
           return true;
         }
       }
@@ -6951,6 +7123,10 @@
       net.send({ t: 'dismount' });
       return;
     }
+    if (m.type === 'sled') {
+      startSled(m);
+      return;
+    }
     game.mount = { id: msg.id, hp: msg.hp, max: msg.max, lift: 0, glide: 18, air: 1, mayExit: false };
     // Sit where the pig stands; if that's too tight for a rider, the pig
     // comes to you instead.
@@ -6982,6 +7158,10 @@
   // Climb down beside the pig, if there is a safe place to stand.
   function getOffPig() {
     if (!game.mount) return;
+    if (game.mount.sled) {
+      getOffSled();
+      return;
+    }
     endRiding();
     net.send({ t: 'dismount' });
     player.vx = player.vz = 0;
@@ -7021,6 +7201,10 @@
     const m = game.mount;
     el.classList.toggle('hidden', !m);
     if (!m) return;
+    if (m.sled) {
+      el.textContent = m.air ? '🚝 off the track' : `🚝 ${m.shown} blocks a second`;
+      return;
+    }
     // Always ten hearts, however much health that is.
     const full = Math.max(0, Math.min(10, Math.ceil(m.hp / m.max * 10)));
     el.textContent = '🐷 ' + '🧡'.repeat(full) + '🖤'.repeat(10 - full);
@@ -7050,6 +7234,251 @@
     player.vy = 0;
     player.onGround = true;
     game.mount.air = 0;
+  }
+
+  // ---- Riding a monorail sled --------------------------------------------------
+  // This browser drives the sled along the track; the server keeps it with us.
+  // game.mount: { id, sled: true,
+  //   cell, a, b, u   the piece of track it is on, and how far along (0..1) it is
+  //                   from the side a to the side b (see railPoint)
+  //   v       speed in blocks a second, positive toward b
+  //   face    1 if you look toward b, -1 toward a; W goes that way
+  //   dir     the same for the sled's own front
+  //   yaw, pitch      how it lies on the track
+  //   air     null on the track. Once it has shot off an open end: { vx, vy, vz,
+  //           down: it has touched the ground, left: the piece it shot off,
+  //           not to be caught again for leftFor seconds }. It can't be driven then.
+  //   shown   the speed on the screen,  clack  time until the next wheel noise }
+  const SLED_PUSH = 9, SLED_BRAKE = 20, SLED_DRAG = 2.5;
+  const SLED_UPHILL = 0.65; // times SLED_SPEED
+  const SLED_GAP = 1.5; // sleds stop this far from each other
+
+  function startSled(m) {
+    const at = railPose(blockAt, m.tx, m.ty, m.tz, player.yaw);
+    const why = !at ? 'This sled is off the track. Hit it to pack it up, then set it on a track.' : isSolidAt(at.cell[0], at.cell[1] + 1, at.cell[2]) ? 'There is no room to ride here.' : null;
+    if (why) {
+      net.send({ t: 'dismount' });
+      showToast(why);
+      return;
+    }
+    game.mount = { id: m.id, sled: true, cell: at.cell, a: at.a, b: at.b, u: at.u, v: 0, face: at.dir, dir: at.dir,
+                   yaw: at.yaw, pitch: at.pitch, air: null, lift: 0, shown: 0, clack: 0, mayExit: false };
+    player.crouching = player.sprinting = false;
+    player.vx = player.vy = player.vz = player.knockX = player.knockZ = 0;
+    putOnTrack(game.mount);
+    renderMountBar();
+    sfx.blockPlace();
+    showToast(touchUI.enabled ? 'All aboard! Move the way you look. Tap SNEAK to get off.'
+      : 'All aboard! W goes the way you look, S brakes. Press Shift to get off.', 3500);
+  }
+
+  // Move the rider to where the sled is, and turn the view with the track.
+  function putOnTrack(r) {
+    const p = railPoint(r.a, r.b, r.u);
+    player.x = r.cell[0] + 0.5 + p[0];
+    player.y = r.cell[1] + p[1] + VoxelShared.SLED_FOOT;
+    player.z = r.cell[2] + 0.5 + p[2];
+    const yaw = Math.atan2(-p[3] * r.dir, -p[5] * r.dir);
+    player.yaw += Math.atan2(Math.sin(yaw - r.yaw), Math.cos(yaw - r.yaw));
+    r.yaw = yaw;
+    r.pitch = Math.atan2(p[4] * r.dir, Math.hypot(p[3], p[5]) || 1);
+  }
+
+  // Which way on from here, rolling in along (tx, tz): straight ahead if it can,
+  // unless left or right is held (sx, sz) and there is track that way.
+  function chooseRail(exits, tx, tz, sx, sz) {
+    let best = null, bestScore = -Infinity;
+    for (const k of exits) {
+      const [dx, dz] = RAIL_DIRS[k.d];
+      const score = (tx * dx + tz * dz) * 2 + (sx * dx + sz * dz) * 5 - (Math.sin(player.yaw) * dx + Math.cos(player.yaw) * dz) * 0.5;
+      if (score > bestScore) { bestScore = score; best = k; }
+    }
+    return best;
+  }
+
+  // Off the open end of the track (or the track was taken away), at the speed it had.
+  function launchSled(r, atEnd = false) {
+    // Even one that only creeps over the edge tips clear of it.
+    if (atEnd && Math.abs(r.v) < 4) r.v = 4 * Math.sign(r.v || 1);
+    const p = railPoint(r.a, r.b, r.u), len = Math.hypot(p[3], p[4], p[5]) || 1;
+    r.air = { vx: p[3] / len * r.v, vy: p[4] / len * r.v, vz: p[5] / len * r.v, down: false, left: r.cell, leftFor: 0.5 };
+    r.v = 0;
+    renderMountBar();
+  }
+
+  // Flying through the air, then skidding to a stop on the ground. Landing
+  // never hurts. Coming down onto a track, it catches it and rolls on.
+  function flySled(r, dt) {
+    const a = r.air;
+    a.leftFor -= dt;
+    const fromX = player.x, fromZ = player.z;
+    const wet = IS_WATER[blockAt(Math.floor(player.x), Math.floor(player.y + 0.3), Math.floor(player.z))] === 1;
+    a.vy = Math.max(wet ? -3 : -45, a.vy - (wet ? 9 : 24) * dt);
+    if (a.down || wet) {
+      const sp = Math.hypot(a.vx, a.vz), k = sp > 0 ? Math.max(0, sp - 14 * dt) / sp : 0;
+      a.vx *= k; a.vz *= k;
+    }
+    const n = Math.max(1, Math.ceil(Math.hypot(a.vx, a.vy, a.vz) * dt / 0.2)), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      const bump = () => { if (Math.hypot(a.vx, a.vz) > 3) sfx.shieldBlock(); };
+      const nx = Math.max(WORLD_MIN_BOUND + 1.2, Math.min(WORLD_MAX_BOUND - 0.2, player.x + a.vx * h));
+      const nz = Math.max(WORLD_MIN_BOUND + 1.2, Math.min(WORLD_MAX_BOUND - 0.2, player.z + a.vz * h));
+      if (!collidesAt(nx, player.y, player.z)) player.x = nx; else { bump(); a.vx = 0; }
+      if (!collidesAt(player.x, player.y, nz)) player.z = nz; else { bump(); a.vz = 0; }
+
+      const at = a.vy <= 0 ? railPose(blockAt, player.x, player.y, player.z, r.yaw) : null;
+      const justLeft = at && a.leftFor > 0 && at.cell.every((v, k) => v === a.left[k]);
+      if (at && !justLeft && player.y <= at.y + 0.3 && !isSolidAt(at.cell[0], at.cell[1] + 1, at.cell[2])) {
+        const p = railPoint(at.a, at.b, at.u), flat = Math.hypot(p[3], p[5]) || 1;
+        r.v = (a.vx * p[3] + a.vz * p[5]) / flat;
+        r.cell = at.cell; r.a = at.a; r.b = at.b; r.u = at.u;
+        r.face = r.dir = at.dir;
+        r.air = null;
+        putOnTrack(r);
+        sfx.blockPlace();
+        renderMountBar();
+        return;
+      }
+
+      if (!collidesAt(player.x, player.y + a.vy * h, player.z)) {
+        player.y += a.vy * h;
+        if (a.vy < -2) a.down = false; // slid over an edge: falling again
+      } else {
+        if (a.vy < 0) {
+          // Put it right down on the floor it met.
+          const floor = Math.floor(player.y + 1e-6) + VoxelShared.SLED_FOOT;
+          if (player.y > floor && !collidesAt(player.x, floor, player.z)) player.y = floor;
+          if (!a.down) {
+            a.down = true;
+            if (a.vy < -4) { sfx.noise(0.16, 420, 0.2); sfx.tone(120, 60, 0.14, 'triangle', 0.14); }
+            if (!r.told) {
+              r.told = true;
+              showToast(touchUI.enabled ? "Off the track! It won't move here. Get off, hit the sled to pack it up, and set it on a track."
+                : "Off the track! It won't move here. Press Shift, hit the sled to pack it up, and set it on a track.", 4500);
+            }
+          }
+        }
+        a.vy = 0;
+      }
+    }
+    r.pitch *= Math.exp(-4 * dt);
+    player.vx = (player.x - fromX) / dt;
+    player.vz = (player.z - fromZ) / dt;
+    player.vy = player.knockX = player.knockZ = 0;
+    player.onGround = false;
+  }
+
+  // A blast close by shoots the sled away from it. It doesn't hurt.
+  function blastSled(tx, ty, tz, k) {
+    const r = game.mount;
+    const blast = VoxelShared.sledBlast(player.x, player.y, player.z, tx, ty, tz, k);
+    if (!blast) return;
+    if (r.air) {
+      const a = r.air;
+      a.vx += blast.x * blast.speed; a.vz += blast.z * blast.speed;
+      const sp = Math.hypot(a.vx, a.vz);
+      if (sp > blast.max) { a.vx *= blast.max / sp; a.vz *= blast.max / sp; }
+      a.vy = Math.max(a.vy, 8 * blast.near);
+      a.down = false;
+      return;
+    }
+    const was = Math.abs(r.v);
+    r.v = VoxelShared.blastAlong(r, blast);
+    if (Math.abs(r.v) > was + 2) showToast(Math.abs(r.v) > VoxelShared.SLED_SPEED ? '🚀 BLAST OFF!' : 'The blast gives your sled a push!');
+  }
+
+  function updateSled(dt, forwardInput, strafeInput) {
+    const r = game.mount;
+    if (!r.air && !IS_RAIL[blockAt(...r.cell)]) launchSled(r); // the track was dug away
+    if (r.air) {
+      flySled(r, dt);
+      return;
+    }
+    r.clack -= dt;
+    const lookX = -Math.sin(player.yaw), lookZ = -Math.cos(player.yaw);
+    const sx = Math.cos(player.yaw) * strafeInput, sz = -Math.sin(player.yaw) * strafeInput;
+    const p = railPoint(r.a, r.b, r.u);
+    const flat = Math.hypot(p[3], p[5]) || 1;
+    const along = (lookX * p[3] + lookZ * p[5]) / flat;
+    if (Math.abs(along) > 0.25) r.face = Math.sign(along); // looking sideways changes nothing
+
+    // Speed: it climbs slowly, picks up quicker downhill, and coasts a long way.
+    // Only a blast gets it past SLED_SPEED, and that wears off gradually.
+    const want = forwardInput * r.face;
+    const going = Math.sign(want || r.v);
+    const grade = p[4] / flat * going;
+    const top = VoxelShared.SLED_SPEED * (grade > 0.2 ? SLED_UPHILL : 1);
+    const toward = (to, rate) => { r.v += Math.max(-rate * dt, Math.min(rate * dt, to - r.v)); };
+    if (want * r.v < 0) toward(0, SLED_BRAKE);
+    else if (Math.abs(r.v) > top) toward(going * top, VoxelShared.SLED_BOOST_DRAG * (grade > 0.2 ? 1.5 : 1));
+    else if (want) toward(want * top, SLED_PUSH * (grade < -0.2 ? 1.6 : 1));
+    else if (r.v && grade < -0.2) toward(going * top, 5); // rolling down by itself
+    else toward(0, grade > 0.2 ? SLED_DRAG * 2 : SLED_DRAG);
+
+    const before = { cell: r.cell, a: r.a, b: r.b, u: r.u, face: r.face, dir: r.dir };
+    const fromX = player.x, fromY = player.y, fromZ = player.z;
+    const end = VoxelShared.rollRail(blockAt, isSolidAt, r, Math.abs(r.v) * dt,
+      (links, tx, tz) => chooseRail(links, tx, tz, sx, sz), () => {
+        if (r.clack > 0) return;
+        r.clack = 0.13;
+        sfx.tone(150, 90, 0.05, 'triangle', 0.05);
+      });
+    if (end === 'off') {
+      putOnTrack(r);
+      launchSled(r, true);
+      return;
+    }
+    if (end) {
+      if (end === 'low' && Math.abs(r.v) > 1) showToast('It is too low to ride through here.');
+      if (Math.abs(r.v) > 3) sfx.shieldBlock();
+      r.v = 0;
+    }
+    putOnTrack(r);
+
+    // Another sled ahead: stop short of it.
+    for (const m of mobs) {
+      if (m.type !== 'sled' || m.id === r.id) continue;
+      const now = Math.hypot(m.x - player.x, m.y - player.y, m.z - player.z);
+      if (now >= SLED_GAP || now >= Math.hypot(m.x - fromX, m.y - fromY, m.z - fromZ)) continue;
+      if (Math.abs(r.v) > 2) {
+        sfx.shieldBlock();
+        showToast('Another sled is in the way.');
+      }
+      Object.assign(r, before);
+      r.v = 0;
+      putOnTrack(r);
+      break;
+    }
+
+    player.vx = (player.x - fromX) / dt;
+    player.vz = (player.z - fromZ) / dt;
+    player.vy = player.knockX = player.knockZ = 0;
+    player.onGround = false; // (or your hand would bob as if walking)
+    const shown = Math.round(Math.abs(r.v));
+    if (shown !== r.shown) {
+      r.shown = shown;
+      renderMountBar();
+    }
+  }
+
+  // Step off beside the track if there is ground there, or stand on the track.
+  function getOffSled() {
+    const r = game.mount;
+    const [x, y, z] = r.air ? [player.x - 0.5, player.y - 0.001, player.z - 0.5] : r.cell;
+    endRiding();
+    net.send({ t: 'dismount' });
+    player.vx = player.vy = player.vz = 0;
+    player.x = x + 0.5; player.y = y + 0.001; player.z = z + 0.5;
+    const c = Math.cos(player.yaw), sn = Math.sin(player.yaw);
+    for (const [a, b] of [[-1, 0], [1, 0]]) { // left, right
+      for (const dy of [0, -1, 1]) {
+        const px = player.x + c * a + sn * b, pz = player.z - sn * a + c * b;
+        if (!collidesAt(px, player.y + dy, pz) && hasGroundSupportAt(px, player.y + dy, pz)) {
+          player.x = px; player.y += dy; player.z = pz;
+          return;
+        }
+      }
+    }
   }
 
   const keys = new Set();
@@ -7272,7 +7701,8 @@
     const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyC');
     // On a pig, Sneak gets you off it.
     if (game.mount) {
-      if (!shiftHeld) game.mount.mayExit = true;
+      // (Not off a sled in mid-air: it brings you down safely.)
+      if (!shiftHeld || (game.mount.air && !game.mount.air.down && game.mount.sled)) game.mount.mayExit = !shiftHeld;
       else if (game.mount.mayExit) {
         getOffPig();
         if (touchUI.sneakOn) {
@@ -7280,6 +7710,10 @@
           document.getElementById('tbtn-sneak').classList.remove('on');
         }
       }
+    }
+    if (game.mount && game.mount.sled) {
+      updateSled(dt, forwardInput, strafeInput);
+      return;
     }
     const riding = game.mount;
     player.crouching = !player.flying && shiftHeld && !riding;
@@ -7859,6 +8293,30 @@
     };
   }
 
+  // A monorail sled: a plank deck with a low back, on iron runners that hug
+  // the beam, turned-up at the front with a lamp between them.
+  const SLED_LOOK = (() => {
+    const iron = hexRgb('#c3c8d1'), dark = hexRgb('#6b717d'), wood = hexRgb('#b8945f'), plank = hexRgb('#9a7745');
+    const parts = [[[0, 0.42, 0], [0.06, 0.03, 1.2], dark]]; // centre [side, up, forward], size, colour, glows
+    for (const s of [-1, 1]) {
+      parts.push([[0.17 * s, 0.27, 0], [0.06, 0.26, 1.1], iron]);      // the skirt beside the beam
+      parts.push([[0.27 * s, 0.4, 0.05], [0.07, 0.07, 1.3], dark]);    // runner
+      parts.push([[0.27 * s, 0.5, 0.7], [0.07, 0.24, 0.07], dark]);    // turned up at the front
+      parts.push([[0.24 * s, 0.68, -0.52], [0.05, 0.46, 0.05], iron]); // posts of the back
+    }
+    for (let i = 0; i < 5; i++) parts.push([[0, 0.46, -0.44 + i * 0.235], [0.64, 0.06, 0.215], i % 2 ? plank : wood]);
+    for (const y of [0.64, 0.82]) parts.push([[0, y, -0.52], [0.56, 0.12, 0.06], wood]);
+    parts.push([[0, 0.6, 0.7], [0.62, 0.05, 0.05], iron]);             // bar across the front
+    parts.push([[0, 0.52, 0.72], [0.13, 0.13, 0.08], hexRgb('#fde68a'), true]);
+    return parts;
+  })();
+  function appendSled(arr, m, yaw, pitch) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const R = [cy, 0, -sy], F = [-sy * cp, sp, -cy * cp], U = [sy * sp, cp, cy * sp];
+    const sky = dynSkyLight, blk = dynBlockLight, o = [m.x, m.y - VoxelShared.SLED_FOOT, m.z];
+    for (const [c, s, col, glow] of SLED_LOOK) appendOrientedBox(arr, o, R, U, F, c, s, col, sky, glow ? 1.0 : blk);
+  }
+
   // StickPowMan: a three-block spinning totem of mismatched lumps, each one
   // turning its own way, bristling with sticks, ringed with glaring eyes and
   // topped with a wobbling crown of spikes. Its shapes and colours are
@@ -8183,8 +8641,10 @@
 
   function appendPlayerModel(arr, r) {
     // Riding a pig: sat up on the saddle with a leg down each side.
+    // On a sled: sitting on its deck, legs out in front.
     const riding = !!r.ri;
-    if (riding) r = { ...r, y: r.y + VoxelShared.MOUNT_SEAT };
+    const sled = riding && (net.mobById.get(r.ri) || {}).type === 'sled';
+    if (riding) r = { ...r, y: r.y + (sled ? -0.12 : VoxelShared.MOUNT_SEAT) };
     setDynLight(r.x, r.y + 1, r.z);
     const sky = dynSkyLight, blk = dynBlockLight;
     const cyw = Math.cos(r.yaw), syw = Math.sin(r.yaw);
@@ -8212,7 +8672,7 @@
     const bodyH = 0.66, head = 0.46;
     const hip = [r.x, r.y + legLen, r.z];
     const walk = riding ? 0 : Math.sin(r.walkPhase) * 0.75 * r.walkAmt;
-    const legOut = riding ? 0.42 : 0.125, legSwing = riding ? 0.5 : 0; // how far out and forward each leg goes
+    const legOut = sled ? 0.15 : riding ? 0.42 : 0.125, legSwing = sled ? 1.4 : riding ? 0.5 : 0; // how far out and forward each leg goes
 
     // Legs
     for (const side of [-1, 1]) {
@@ -8331,6 +8791,17 @@
               [[0, -0.12, 0], [0.18, 0.03, 0.03], rung],
               [[0, 0, 0], [0.18, 0.03, 0.03], rung],
               [[0, 0.12, 0], [0.18, 0.03, 0.03], rung]];
+    }
+    if (id === RAIL_ID || id === RAIL_Z_ID) {
+      const tie = hexRgb('#8a6236');
+      return [[[0, 0, 0.012], [0.035, 0.3, 0.03], hexRgb('#a9afba')],
+              [[0, -0.09, -0.01], [0.12, 0.03, 0.02], tie],
+              [[0, 0, -0.01], [0.12, 0.03, 0.02], tie],
+              [[0, 0.09, -0.01], [0.12, 0.03, 0.02], tie]];
+    }
+    if (id === SLED_ID) { // small, standing on its tail
+      const k = 0.19;
+      return SLED_LOOK.map(([c, s, col, glow]) => [[c[0] * k, c[2] * k, (c[1] - 0.45) * k], [s[0] * k, s[2] * k, s[1] * k], col, glow]);
     }
     if (id === ROPE_ID) {
       return [[[0, 0, 0], [0.05, 0.42, 0.05], hexRgb('#b08d57')],
@@ -8928,7 +9399,12 @@
       // place a mob's parts (forward = -sin/-cos of yaw); this angle lines the
       // boxes up with it, so bodies, arms and legs point where the mob faces.
       const boxYaw = Math.PI - m.yaw;
-      if (m.type === VoxelShared.STICKPOWMAN) {
+      if (m.type === 'sled') {
+        // It lies along the track under it, pointing the way it did before.
+        const at = game.mount && game.mount.id === m.id ? game.mount : railPose(blockAt, m.x, m.y, m.z, m.yaw);
+        if (at) m.yaw = at.yaw;
+        appendSled(dynColored, m, m.yaw, at ? at.pitch : 0);
+      } else if (m.type === VoxelShared.STICKPOWMAN) {
         appendStickPowMan(dynColored, m);
       } else if (m.type === VoxelShared.WHOOPSIE) {
         appendWhoopsieBird(dynColored, m, anim);
@@ -9109,7 +9585,7 @@
     45: 'axe', 46: 'axe', 47: 'axe', 48: 'axe',
     167: 'shovel', 168: 'shovel', 169: 'shovel', 170: 'shovel',
     49: 'sword', 50: 'sword', 51: 'sword', 33: 'sword',
-    [SHIELD_ID]: 'shield', [VoxelShared.LEATHER_ID]: 'leather', [VoxelShared.SADDLE_ID]: 'saddle'
+    [SHIELD_ID]: 'shield', [VoxelShared.LEATHER_ID]: 'leather', [VoxelShared.SADDLE_ID]: 'saddle', [SLED_ID]: 'sled'
   };
   for (const tier of ARMOR_TIERS) {
     ['helmet', 'chestplate', 'leggings', 'boots'].forEach((kind, slot) => { TOOL_ART[tier.base + slot] = kind; });
@@ -9120,7 +9596,8 @@
     '#e4e4e7': ['#e8e8ea', '#ffffff', '#9a9aa2'], // iron
     '#3ad4de': ['#3ad9e3', '#b4fbff', '#13878f'], // diamond
     '#a8643a': ['#b06a3e', '#d79a6c', '#6b3a1c'], // leather
-    '#8a4b26': ['#8f4e28', '#c98a5a', '#4f2810']  // saddle
+    '#8a4b26': ['#8f4e28', '#c98a5a', '#4f2810'], // saddle
+    '#b8945f': ['#b8945f', '#dcb57c', '#6e4c22']  // monorail sled
   };
   const toolIconCache = new Map();
   function toolIconURL(id) {
@@ -9219,6 +9696,14 @@
       poly([3, 8, 7, 7, 11, 11, 20, 11, 24, 5, 29, 5, 28, 13, 23, 20, 11, 20, 6, 15], main);
       line([8, 10, 12, 13, 21, 13, 25, 8], 1.6, light);
       line([12, 17.5, 22, 17.5], 1.2, dark);
+    } else if (kind === 'sled') {
+      // Seen from the side: a deck with a back, over an iron runner and the beam.
+      line([1, 29, 31, 29], 3, '#8e949f');
+      line([5, 24, 25, 24, 29, 20, 29, 14], 4.4, OUT); line([5, 24, 25, 24, 29, 20, 29, 14], 2.2, '#c9c9d1');
+      line([9, 24, 9, 18], 3, OUT); line([21, 24, 21, 18], 3, OUT);
+      poly([3, 5, 7, 5, 8, 15, 26, 15, 26, 19, 4, 19], main);
+      line([5, 7, 6, 16], 1.3, light);
+      line([14, 16, 14, 18.4], 1.2, dark); line([20, 16, 20, 18.4], 1.2, dark);
     } else if (kind === 'shield') {
       poly([5, 5, 27, 5, 27, 17, 23, 24, 16, 29, 9, 24, 5, 17], main);
       line([12, 7, 12, 24], 1.2, dark); line([20, 7, 20, 24], 1.2, dark);
@@ -9278,6 +9763,9 @@
       } else if (id === LADDER_ID) {
         box(6, 1, 4, 30, '#5b3d1f'); box(22, 1, 4, 30, '#5b3d1f');
         for (const y of [5, 13, 21, 28]) box(10, y, 12, 3, '#b8945f');
+      } else if (IS_RAIL[id]) {
+        for (const y of [3, 13, 23]) box(4, y, 24, 5, '#8a6236');
+        box(11, 0, 10, 32, '#5f6570'); box(12, 0, 8, 32, '#a9afba'); box(14, 0, 2, 32, '#e3e7ee');
       } else if (id === ROPE_ID) {
         for (let y = 1; y < 25; y += 3) { box(13, y, 6, 3, '#b08d57'); box(13 + (y % 2 ? 0 : 3), y, 3, 2, '#7d5f35'); }
         g.fillStyle = '#8a6a3e'; g.beginPath(); g.arc(16, 27, 4.5, 0, Math.PI * 2); g.fill();
@@ -12958,7 +13446,7 @@
   net.initUI();
   // Testing aid: open the page with ?debug to reach the game state from the console.
   if (/[?&]debug\b/.test(location.search)) {
-    window.__vc = { heldDamage, checkLollipops, updatePrimedTNT, explodeTNT, fizzAt, freshLollies, applyWhoopsieState, renderBirdModal, talkToWhoopsie, tickTalk, answerTalk, getTalk: () => talk, eatGooseEgg, openBook, turnPage, blessingMisfit, BLESSINGS, advanceMining, TALKS, voice, birdFx, birdAttackLanded, tickBirdFx, STORIES, whoopsie, game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, primeTNT, primedTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS, collidesAt, playerEyeY };
+    window.__vc = { heldDamage, checkLollipops, updatePrimedTNT, explodeTNT, fizzAt, freshLollies, applyWhoopsieState, renderBirdModal, talkToWhoopsie, tickTalk, answerTalk, getTalk: () => talk, eatGooseEgg, openBook, turnPage, blessingMisfit, BLESSINGS, advanceMining, TALKS, voice, birdFx, birdAttackLanded, tickBirdFx, STORIES, whoopsie, game, player, mobs, drops, particles, net, getWorld: () => world, attackMobEntity, raycastMob, dropSelectedItem, spawnDrop, openFurnaceModal, openChestModal, closeChestModal, detonateTNT, primeTNT, primedTNT, keys, updateSimulation, updateWorldEntities, renderHotbar, performSecondaryPlaceOrUse, raycastBlock, getBreakSeconds, ITEMS, RECIPES, atlas: ATLAS_CANVAS, collidesAt, playerEyeY, railExtendSpot };
   }
   findSafeSpawn();
   setDefaultStarterInventory();

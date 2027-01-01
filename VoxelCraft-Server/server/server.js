@@ -14,7 +14,7 @@ const { Sim } = require('./sim');
 
 // Bumped whenever client and server messages change, so a browser holding a
 // stale copy of the page is told to refresh instead of misbehaving.
-const PROTOCOL = 21;
+const PROTOCOL = 22;
 const LOLLY_KINDS = new Set(['wild', 'planted', 'lolly']); // explosives that aren't TNT: a wild lollipop, one a player planted, one set off by another blast
 
 const { DAY_LENGTH_SECONDS, CURRENT_GEN, isNightTime } = require('../public/shared/voxel-shared.js');
@@ -129,6 +129,7 @@ function saveWorld() {
   try {
     world.flow = sim.flow.pending();
     world.mounts = sim.mountsState();
+    world.sleds = sim.sledsState();
     world.drops = sim.dropsState();
     writeJson(WORLD_FILE, world);
     worldDirty = false;
@@ -477,7 +478,7 @@ function cleanState(m) {
     // worn ids: helmet, chestplate, leggings, boots, off-hand shield (0 = none)
     a: [0, 1, 2, 3, 4].map(i => (Array.isArray(m.a) && Number.isInteger(m.a[i]) && m.a[i] >= 0 && m.a[i] < 256 ? m.a[i] : 0)),
     r: Number.isInteger(m.r) && m.r >= 0 && m.r < 100 ? m.r : 0, // reading a Tome: page + 1 (+ 50 in the second one)
-    ri: Number.isInteger(m.ri) && m.ri > 0 ? m.ri : 0,          // id of the pig they are riding (0 = none)
+    ri: Number.isInteger(m.ri) && m.ri > 0 ? m.ri : 0,          // id of the pig or sled they are riding (0 = none)
     b: Number.isInteger(m.b) && m.b >= 0 && m.b < 16 ? m.b : 0  // blessings others can see (1 sparkle, 2 giant weapon, 4 faint glow)
   };
 }
@@ -870,6 +871,11 @@ const handlers = {
 
   mount(ws, msg) {
     if (Number.isInteger(msg.id)) sim.onMount(playerOf(ws), msg.id);
+  },
+
+  // A monorail sled set down on a track.
+  placeSled(ws, msg) {
+    if ([msg.x, msg.y, msg.z].every(isInt)) sim.onPlaceSled(playerOf(ws), msg);
   },
 
   dismount(ws) {

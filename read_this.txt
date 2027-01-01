@@ -82,6 +82,23 @@ WHAT YOU CAN DO TOGETHER
     hearts, which heal slowly by themselves. Monsters can hurt it, and
     if it falls too far it gets hurt and throws you off. If it dies it
     drops the saddle.
+  * Build a monorail! At a crafting table, 6 iron ingots + 3 sticks make
+    16 Monorail Tracks, and 5 iron ingots + 2 sticks make a Monorail
+    Sled. Place tracks next to each other and they join up, bend round
+    corners and slope up or down one block by themselves. Right-click a
+    track with more track to add to its far end, the way you are facing
+    (even out over a gap, and you can walk along it). Right-click a
+    track with the sled, then right-click the sled to get on. W goes the
+    way you look, S brakes and backs up, and at a junction hold A or D
+    to turn. It is faster than a pig! Put a solid block at the end of the
+    line to stop the sled. Without one it flies off the end: landing
+    never hurts, but it won't move on bare ground. Press Shift to get
+    off, hit the empty sled to pack it up, and set it on a track again.
+  * Blast off! Set off TNT or a lollipop right behind a sled and it
+    shoots away from it: TNT up to twice as fast as you can drive, a
+    lollipop one and a half times. The closer it is, the faster you go.
+    It works on empty sleds too. The blast never hurts the sled, the
+    track or anyone riding, but TNT still digs a hole in the ground.
   * Carry a shield (6 planks + 1 iron ingot) in your off hand: the
     bottom slot next to the picture of you. Only a shield fits there.
     Sneak to raise it and stand up to lower it. While it's up it stops
@@ -213,7 +230,7 @@ CONTROLS
                        Always Sprint in the menu
   Shift .............. sneak (you won't walk off edges; raises
                        your shield if you have one; gets you
-                       off a pig)
+                       off a pig or a sled)
   Left mouse (hold) .. dig blocks / hit things
   Right mouse ........ place blocks, use things, open doors, eat,
                        sleep in a bed, saddle and ride a pig, shoot a bow

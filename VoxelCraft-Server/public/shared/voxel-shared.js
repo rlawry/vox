@@ -230,7 +230,161 @@
       return Array.from(s.slice(0, 200).replace(/[\u0000-\u001f\u007f]/g, '')).slice(0, SIGN_CHARS).join('').trimEnd();
     });
   }
+
+  // ---- Monorail ----------------------------------------------------------------
+  // A track block is a slim beam, not a full block. There are two ids, one laid
+  // along X and one along Z, but that only matters for a piece on its own: a
+  // piece joins every track next to it, level or one block up or down, and
+  // bends or slopes to meet it. Nothing about its shape is saved; it is always
+  // worked out from the blocks around it, so both sides agree.
+  // A "link" is a side a piece is joined on: { d: index into RAIL_DIRS,
+  // s: 1 if the track there is a block higher, -1 lower, 0 level }. One with
+  // end: true is where the track just stops.
+  const RAIL_ID = 177, RAIL_Z_ID = 178; // the item and the X one; the Z one
+  const SLED_ID = 179;                  // an item only; placed, it is a mob of type 'sled'
+  const IS_RAIL = new Uint8Array(256);
+  IS_RAIL[RAIL_ID] = IS_RAIL[RAIL_Z_ID] = 1;
+  const RAIL_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]]; // d ^ 1 is the opposite way
+  const SLED_SPEED = 16;                // the fastest you can drive one: 2 x a sprint (a pig does 12)
+  // A blast next to a sled hurts neither it, its rider nor the track, but
+  // shoots it away: at up to 4 x a sprint for TNT and 3 x for a lollipop.
+  // That is for one within SLED_BLAST_FULL blocks; it fades out to the radius.
+  const SLED_TNT_SPEED = 32, SLED_LOLLY_SPEED = 24, SLED_BLAST_FULL = 2;
+  const SLED_TNT_RADIUS = 8, SLED_LOLLY_RADIUS = 6;
+  const SLED_BOOST_DRAG = 4;            // how fast speed beyond SLED_SPEED wears off
+  const SLED_FOOT = 0.02;               // a rider's y above the floor of the track's cell
+
+  function railLinks(getBlock, x, y, z) {
+    const out = [];
+    for (let d = 0; d < 4; d++) {
+      const nx = x + RAIL_DIRS[d][0], nz = z + RAIL_DIRS[d][1];
+      if (IS_RAIL[getBlock(nx, y, nz)]) out.push({ d, s: 0 });
+      else if (IS_RAIL[getBlock(nx, y + 1, nz)] && !IS_RAIL[getBlock(x, y + 1, z)]) out.push({ d, s: 1 });
+      else if (IS_RAIL[getBlock(nx, y - 1, nz)]) out.push({ d, s: -1 });
+    }
+    return out;
+  }
+  const railEnd = (d) => ({ d, s: 0, end: true });
+  // Every way through a piece: [from, to] pairs of links.
+  function railPairs(links, id) {
+    if (!links.length) return [id === RAIL_Z_ID ? [railEnd(2), railEnd(3)] : [railEnd(0), railEnd(1)]];
+    if (links.length === 1) return [[links[0], railEnd(links[0].d ^ 1)]];
+    const out = [];
+    for (let i = 0; i < links.length; i++) for (let j = i + 1; j < links.length; j++) out.push([links[i], links[j]]);
+    return out;
+  }
+  // The point u (0..1) of the way from link a to link b, measured from the
+  // middle of the cell's floor, and how fast it moves there: a smooth curve
+  // from one edge of the cell to the other. All of a climb happens in the lower
+  // piece, so the track never cuts into the block it climbs. [x, y, z, dx, dy, dz]
+  function railPoint(a, b, u) {
+    const [ax, az] = RAIL_DIRS[a.d], [bx, bz] = RAIL_DIRS[b.d], w = 1 - u;
+    const p = w * w / 2, q = u * u / 2;
+    const ha = a.s > 0 ? 1 : 0, hb = b.s > 0 ? 1 : 0, mid = ha && hb ? 0 : (ha + hb) / 2;
+    return [p * ax + q * bx, w * w * ha + 2 * u * w * mid + u * u * hb, p * az + q * bz,
+            u * bx - w * ax, 2 * (w * (mid - ha) + u * (hb - mid)), u * bz - w * az];
+  }
+  // Roll r = { cell, a, b, u, v } (see "Riding a monorail sled" in index.html)
+  // `dist` blocks along the track, the way v points. pick(links, tx, tz) chooses
+  // where to go on a piece with several ways out, rolling in along (tx, tz);
+  // joined() is called for every new piece. Returns null, or why it ended:
+  // 'stop' at something solid, 'low' where there is no headroom, 'off' where
+  // the track runs out into the open. The caller deals with the speed.
+  function rollRail(getBlock, isSolid, r, dist, pick, joined) {
+    for (let i = 0; i < 60 && dist > 1e-6; i++) {
+      const way = Math.sign(r.v);
+      let out = way > 0 ? r.b : r.a;
+      const [x, y, z] = r.cell;
+      if (out.end) {
+        // Has the track been carried on since we got here?
+        const other = way > 0 ? r.a : r.b;
+        const more = pick(railLinks(getBlock, x, y, z).filter(k => other.end ? k.d !== (out.d ^ 1) : k.d !== other.d), ...RAIL_DIRS[out.d]);
+        if (more) {
+          out = more;
+          if (way > 0) r.b = more; else r.a = more;
+        }
+      }
+      const q = railPoint(r.a, r.b, r.u);
+      const len = Math.hypot(q[3], q[4], q[5]) || 1;
+      const step = Math.min(dist / len, 0.2);
+      const u = r.u + way * step;
+      dist -= step * len;
+      const [dx, dz] = RAIL_DIRS[out.d];
+      const nx = x + dx, ny = y + out.s, nz = z + dz;
+      // A solid block at the end of the line stops it dead, nose against it.
+      if (out.end && (way > 0 ? u >= 0.5 : u <= 0.5) && (isSolid(nx, y, nz) || isSolid(nx, y + 1, nz))) {
+        r.u = way > 0 ? Math.max(0.5, r.u) : Math.min(0.5, r.u);
+        return 'stop';
+      }
+      if (u > 0 && u < 1) {
+        r.u = u;
+        continue;
+      }
+      // Over the edge of this piece, onto the next.
+      r.u = way > 0 ? 0.999 : 0.001;
+      if (!IS_RAIL[getBlock(nx, ny, nz)]) return isSolid(nx, ny, nz) || isSolid(nx, ny + 1, nz) ? 'stop' : 'off';
+      if (isSolid(nx, ny + 1, nz) || (out.s > 0 && isSolid(x, y + 2, z)) || (out.s < 0 && isSolid(nx, ny + 2, nz))) return 'low';
+      const from = { d: out.d ^ 1, s: -out.s };
+      const to = pick(railLinks(getBlock, nx, ny, nz).filter(k => k.d !== from.d), dx, dz) || railEnd(out.d);
+      if (r.v < 0) { r.v = -r.v; r.face = -r.face; r.dir = -r.dir; } // always rolls in from a to b
+      r.cell = [nx, ny, nz];
+      r.a = from; r.b = to; r.u = 0;
+      if (joined) joined();
+    }
+    return null;
+  }
+
+  // What a blast in cell (bx, by, bz) does to a sled at (x, y, z): the way it is
+  // pushed (x, z: flat, one long), how fast, and the most such a blast can do.
+  // k: undefined for TNT, else a kind of lollipop. null if it is too far away.
+  function sledBlast(x, y, z, bx, by, bz, k) {
+    const dx = x - bx - 0.5, dy = y + 0.4 - by - 0.5, dz = z - bz - 0.5;
+    const radius = k ? SLED_LOLLY_RADIUS : SLED_TNT_RADIUS, max = k ? SLED_LOLLY_SPEED : SLED_TNT_SPEED;
+    const near = Math.min(1, (radius - Math.hypot(dx, dy, dz)) / (radius - SLED_BLAST_FULL));
+    if (near <= 0) return null;
+    const flat = Math.hypot(dx, dz);
+    return { x: flat > 0.05 ? dx / flat : 0, z: flat > 0.05 ? dz / flat : 0, near, speed: near * max, max };
+  }
+  // The speed (along r, like r.v) a sled on the track has after that blast. Within
+  // 60 degrees of straight behind or ahead it gets the full push; set off right
+  // beside it, there is no way along the track to go.
+  function blastAlong(r, blast) {
+    const p = railPoint(r.a, r.b, r.u);
+    const cos = (blast.x * p[3] + blast.z * p[5]) / (Math.hypot(p[3], p[5]) || 1);
+    const way = cos < 0 ? -1 : 1, now = r.v * way;
+    return way * Math.max(now, Math.min(blast.max, now + blast.speed * Math.min(1, Math.abs(cos) * 2)));
+  }
+
+  // The spot on the track nearest (x, y, z), or null if there is none there.
+  // yaw picks which of the two ways along the track counts as forward (and, at
+  // a junction, which track). dir: 1 if that is from a to b, -1 if from b to a.
+  function railPose(getBlock, x, y, z, yaw) {
+    const cx = Math.floor(x), cz = Math.floor(z), fy = Math.floor(y);
+    const lx = -Math.sin(yaw), lz = -Math.cos(yaw);
+    let best = null, bestCost = 0.4;
+    for (let cy = fy - 1; cy <= fy + 1; cy++) {
+      const id = getBlock(cx, cy, cz);
+      if (!IS_RAIL[id]) continue;
+      for (const [a, b] of railPairs(railLinks(getBlock, cx, cy, cz), id)) {
+        for (let i = 0; i <= 16; i++) {
+          const u = i / 16, p = railPoint(a, b, u);
+          const dx = cx + 0.5 + p[0] - x, dy = cy + p[1] - y, dz = cz + 0.5 + p[2] - z;
+          const flat = Math.hypot(p[3], p[5]) || 1;
+          const along = (p[3] * lx + p[5] * lz) / flat;
+          const cost = dx * dx + dy * dy + dz * dz + 0.02 * (1 - Math.abs(along));
+          if (cost >= bestCost) continue;
+          bestCost = cost;
+          const dir = along < 0 ? -1 : 1;
+          best = { cell: [cx, cy, cz], a, b, u, dir, x: cx + 0.5 + p[0], y: cy + p[1], z: cz + 0.5 + p[2],
+                   yaw: Math.atan2(-p[3] * dir, -p[5] * dir), pitch: Math.atan2(p[4] * dir, flat) };
+        }
+      }
+    }
+    return best;
+  }
+
   const PASSABLE = new Uint8Array(256);
+  PASSABLE[RAIL_ID] = PASSABLE[RAIL_Z_ID] = 1;
   for (let i = 0; i < 16; i++) if (i & 2) PASSABLE[DOOR_BASE + i] = 1; // an open door is never in the way
   for (let id = 0; id < 256; id++) if (IS_TORCH[id]) PASSABLE[id] = 1;
   PASSABLE[LADDER_ID] = 1;
@@ -300,7 +454,7 @@
   // ---- Mobs ---------------------------------------------------------------
   const PASSIVE_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox'];
   const HOSTILE_TYPES = { zombie: true, skeleton: true };
-  const MOB_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox', 'zombie', 'skeleton', 'StickPowMan', 'Whoopsie_Bird'];
+  const MOB_TYPES = ['cow', 'pig', 'sheep', 'wolf', 'fox', 'zombie', 'skeleton', 'StickPowMan', 'Whoopsie_Bird', 'sled'];
   // Health. High enough that a better weapon clearly takes fewer hits:
   // damage per hit is 11 / 15 / 20 / 25 for a wood / stone / iron / diamond
   // sword. A zombie takes 10 / 7 / 5 / 4 of those, a skeleton 7 / 5 / 4 / 3.
@@ -536,7 +690,7 @@
   let thruReady = false;
   function fillThru() {
     for (let id = 0; id < 256; id++) {
-      if (id === 0 || IS_WATER[id] || IS_TORCH[id] || IS_SIGN[id] || id === 10 || id === 7 || id === 73 || id === 74 || id === 75 || id === GLOWCAP_SPROUT_ID ||
+      if (id === 0 || IS_WATER[id] || IS_TORCH[id] || IS_SIGN[id] || IS_RAIL[id] || id === 10 || id === 7 || id === 73 || id === 74 || id === 75 || id === GLOWCAP_SPROUT_ID ||
           id === WILD_LOLLY_ID || id === BOOM_LOLLY_ID) {
         LIGHT_THRU[id] = 1;
         SUN_THRU[id] = 1;
@@ -1924,6 +2078,7 @@
     BLESSING_KEYS, cleanBlessings,
     TOME2_ID, GOOSE2_EGG_IDS, EDGE_DISTANCE, EDGE_GUARDS, PILLAR_TOP, WHOOPSIE_ROUND2_HP, TALK_RANGE,
     CHEST_ID, BIRCH_LOG_ID, BIRCH_LEAVES_ID, CHEST_SLOTS,
+    RAIL_ID, RAIL_Z_ID, SLED_ID, IS_RAIL, RAIL_DIRS, SLED_SPEED, SLED_FOOT, SLED_BOOST_DRAG, rollRail, sledBlast, blastAlong, railLinks, railEnd, railPairs, railPoint, railPose,
     SIGN_ID, SIGN_BASE, SIGN_ROWS, SIGN_CHARS, IS_SIGN, signId, signYaw, cleanSignLines,
     CHUNK_SIZE, WORLD_RADIUS_CHUNKS, MIN_Y, MAX_Y, CHUNK_HEIGHT, SEA_LEVEL,
     STONE_LINE, SNOW_LINE, WORLD_MIN_BOUND, WORLD_MAX_BOUND,
